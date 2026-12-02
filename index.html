@@ -37,6 +37,21 @@
 		/>
 		<link rel="stylesheet" href="css/styles.css" />
 
+		<!-- Open-Source 2D/3D Engines: Three.js + Three-VRM (3D Avatars & Lip-Sync) + Rough.js (Hand-Drawn Motion) -->
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+					"three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
+					"@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3/lib/three-vrm.module.min.js"
+				}
+			}
+		</script>
+		<script
+			defer
+			src="https://cdn.jsdelivr.net/npm/roughjs@4.6.6/bundled/rough.js"
+		></script>
+
 		<!-- Fast MP4/WebM Muxers & WASM AAC Audio Encoder for 100% mobile MP4 audio compatibility -->
 		<script
 			defer
@@ -60,6 +75,7 @@
 		<script defer src="js/utils.js"></script>
 		<script defer src="js/store.js"></script>
 		<script defer src="js/services/geminiApi.js"></script>
+		<script defer src="js/services/stage3dEngine.js"></script>
 		<script defer src="js/services/motionGraphics.js"></script>
 		<script defer src="js/services/mediaEngine.js"></script>
 		<script defer src="js/ui/toast.js"></script>
@@ -1537,8 +1553,14 @@
 									id="vs-visual-style"
 									class="w-full min-w-0 px-2.5 py-2 rounded-xl border border-amber-300 dark:border-amber-500/40 bg-amber-50/70 dark:bg-amber-500/10 text-amber-950 dark:text-amber-200 text-xs font-bold focus:outline-none focus:border-amber-500 truncate"
 								>
-									<option value="ai-layered-2d" selected>
+									<option value="3d-cinema" selected>
+										🌐 Phim 3D Three.js + Khẩu Hình 3D VRM (Đẳng Cấp &amp; Chân Thực)
+									</option>
+									<option value="ai-layered-2d">
 										🎨 Hoạt Hình 2D AI Sáng Tác Độc Bản 3 Lớp (Mỗi Cảnh Một Thế Giới)
+									</option>
+									<option value="rough-sketch">
+										✏️ Hoạt Hình Vẽ Tay Sketchbook 2D (Rough.js + AI)
 									</option>
 									<option value="motion">
 										🎬 Hoạt Hình 2D Đạo Diễn Nhanh (Khớp Giọng &amp; Khẩu Hình)
@@ -1680,6 +1702,36 @@
 								<option value="off" selected>🚫 Tắt phụ đề (Video sạch đẹp)</option>
 								<option value="on">💬 Hiện phụ đề dưới video</option>
 							</select>
+						</div>
+
+						<!-- 3D VRM Avatar Upload Row (shown when Phong cách Video = 3d-cinema) -->
+						<div
+							id="vs-vrm-options-row"
+							class="hidden flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-2xl bg-sky-50/70 dark:bg-sky-500/10 border border-sky-200 dark:border-sky-500/30"
+						>
+							<div class="min-w-0">
+								<p class="text-xs font-extrabold text-sky-900 dark:text-sky-200 flex items-center gap-1.5">
+									<i class="fa-solid fa-cubes"></i>
+									<span>Nhân vật 3D VRM / Avatar Nói Chuyện</span>
+								</p>
+								<p id="vs-vrm-status" class="text-[11px] text-sky-700 dark:text-sky-300 truncate">
+									Mặc định: MC 3D Stylized dựng sẵn (hỗ trợ tải file .vrm bất kỳ để thay nhân vật)
+								</p>
+							</div>
+							<div class="flex items-center gap-1.5 shrink-0">
+								<label class="h-8 px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap">
+									<i class="fa-solid fa-file-arrow-up"></i>
+									<span>Tải file .VRM</span>
+									<input type="file" id="vs-upload-vrm" accept=".vrm" class="hidden" />
+								</label>
+								<button
+									type="button"
+									id="btn-clear-vrm"
+									class="hidden h-8 px-2.5 rounded-xl bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300 text-xs font-bold cursor-pointer whitespace-nowrap"
+								>
+									Gỡ VRM
+								</button>
+							</div>
 						</div>
 
 						<!-- Photo Options Row (shown only when Phong cách Video = Ảnh Thật / Ảnh AI) -->

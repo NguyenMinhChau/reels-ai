@@ -827,7 +827,7 @@
 
             // Launch 1 Free Gemini AI Storyboard Director call in parallel with TTS
             const storyboardPromise =
-                hasApiKey && (visualStyle === 'motion' || visualStyle === 'ui-motion' || visualStyle === 'photo' || visualStyle === 'ai-cartoon')
+                hasApiKey && (visualStyle === '3d-cinema' || visualStyle === 'rough-sketch' || visualStyle === 'motion' || visualStyle === 'ui-motion' || visualStyle === 'photo' || visualStyle === 'ai-cartoon')
                     ? App.geminiApi.generateMultiBeatStoryboard({
                           title: videoTitle,
                           beatTexts: flatBeats.map((b) => b.text),
@@ -1118,7 +1118,48 @@
                 );
             };
 
-            if (visualStyle === 'ai-layered-2d') {
+            if (visualStyle === '3d-cinema') {
+                updateStudioProgress(58, 'Đang khởi động Studio 3D WebGL (Three.js + Three-VRM) & dựng cảnh 3D...');
+                const ready3d = App.stage3d ? await App.stage3d.ensureReady() : false;
+                if (!ready3d) {
+                    flatBeats.forEach((_, idx) => {
+                        sceneStyleOverrides[idx] = 'motion';
+                    });
+                    App.toast.show(
+                        App.stage3d?.getStatus?.().error || 'Trình duyệt/mạng chưa nạp được Three.js 3D → tự động chuyển sang Hoạt Hình 2D.',
+                        'warning',
+                        { duration: 5500 }
+                    );
+                } else if (hasApiKey && typeof App.geminiApi.generateCustomPropSvgs === 'function') {
+                    updateStudioProgress(66, `AI đang vẽ màn hình Hologram 2 pha cho ${flatBeats.length} cảnh 3D...`);
+                    try {
+                        const customPropSvgs = await App.geminiApi.generateCustomPropSvgs({
+                            title: videoTitle,
+                            beats: flatBeats,
+                            storyboard: aiStoryboard,
+                            signal
+                        });
+                        if (Array.isArray(customPropSvgs)) {
+                            await Promise.all(
+                                customPropSvgs.map(async (item, idx) => {
+                                    if (!item) return;
+                                    const url1 = typeof item === 'string' ? item : item.stage1Url;
+                                    const url2 = typeof item === 'object' && item ? item.stage2Url : '';
+                                    if (url1) {
+                                        try { sceneCustomHeroImgs[idx] = await App.mediaEngine.loadImageFromUrl(url1); } catch (_) {}
+                                    }
+                                    if (url2) {
+                                        try { sceneCustomPhase2Imgs[idx] = await App.mediaEngine.loadImageFromUrl(url2); } catch (_) {}
+                                    }
+                                })
+                            );
+                        }
+                    } catch (prop3dErr) {
+                        if (prop3dErr.name === 'AbortError' || prop3dErr.code === 'INVALID_API_KEY') throw prop3dErr;
+                    }
+                }
+                updateStudioProgress(88, `Sân khấu 3D cho ${flatBeats.length} phân cảnh khớp giọng nói đã sẵn sàng!`);
+            } else if (visualStyle === 'ai-layered-2d') {
                 updateStudioProgress(60, `AI đang tự sáng tác thế giới hoạt hình 2D đa lớp riêng cho ${flatBeats.length} cảnh...`);
                 const layeredSpecs = await App.geminiApi.generateLayeredAiScenes({
                     title: videoTitle,
@@ -1370,6 +1411,7 @@
                     customHeroImg: sceneCustomHeroImgs[beatIdx],
                     customPhase2Img: sceneCustomPhase2Imgs[beatIdx],
                     layeredAiScene: sceneLayeredData[beatIdx],
+                    world3dKey: App.stage3d ? App.stage3d.inferWorldTheme(beat.text, videoTitle, beatIdx) : 'cyber-neon',
                     speechPivot,
                     audioBuffer,
                     playbackRate: speedRate,
@@ -1825,13 +1867,45 @@
 
         const visualStyleEl = document.getElementById('vs-visual-style');
         const photoRowEl = document.getElementById('vs-photo-options-row');
+        const vrmRowEl = document.getElementById('vs-vrm-options-row');
         const syncStyleControls = () => {
-            if (!visualStyleEl || !photoRowEl) return;
-            const isPhoto = visualStyleEl.value === 'photo';
-            photoRowEl.classList.toggle('hidden', !isPhoto);
+            if (!visualStyleEl) return;
+            const val = visualStyleEl.value;
+            photoRowEl?.classList.toggle('hidden', val !== 'photo');
+            vrmRowEl?.classList.toggle('hidden', val !== '3d-cinema');
         };
         visualStyleEl?.addEventListener('change', syncStyleControls);
         syncStyleControls();
+
+        const vrmInput = document.getElementById('vs-upload-vrm');
+        const vrmStatus = document.getElementById('vs-vrm-status');
+        const vrmClearBtn = document.getElementById('btn-clear-vrm');
+        vrmInput?.addEventListener('change', async (e) => {
+            const file = e.target.files?.[0];
+            if (!file || !App.stage3d) return;
+            if (vrmStatus) vrmStatus.textContent = `Đang nạp nhân vật 3D "${file.name}"...`;
+            try {
+                const res = await App.stage3d.loadVrmFromFile(file);
+                if (res.ok) {
+                    if (vrmStatus) vrmStatus.textContent = `Đang dùng VRM 3D: ${res.name} (khớp khẩu hình & biểu cảm)`;
+                    vrmClearBtn?.classList.remove('hidden');
+                    App.toast.show(`Đã nạp nhân vật 3D VRM "${res.name}"!`);
+                    const st = App.mediaEngine.getPlaybackState();
+                    if (App.mediaEngine.getScenes().length > 0) App.mediaEngine.renderFrameAtTime(st.currentTime || 0);
+                }
+            } catch (err) {
+                if (vrmStatus) vrmStatus.textContent = 'Không thể nạp file .vrm này, dùng MC 3D mặc định.';
+                App.toast.show(err?.message || 'Lỗi đọc file .vrm', 'error');
+            }
+        });
+        vrmClearBtn?.addEventListener('click', () => {
+            App.stage3d?.clearVrmAvatar();
+            if (vrmInput) vrmInput.value = '';
+            if (vrmStatus) vrmStatus.textContent = 'Mặc định: MC 3D Stylized dựng sẵn (hỗ trợ tải file .vrm bất kỳ để thay nhân vật)';
+            vrmClearBtn.classList.add('hidden');
+            const st = App.mediaEngine.getPlaybackState();
+            if (App.mediaEngine.getScenes().length > 0) App.mediaEngine.renderFrameAtTime(st.currentTime || 0);
+        });
 
         document.getElementById('vs-subtitles')?.addEventListener('change', (e) => {
             const enabled = e.target.value === 'on';

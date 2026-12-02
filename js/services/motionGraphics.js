@@ -3888,7 +3888,42 @@
         const focusTag = String(cue.focusTag || '').trim();
 
         drawBackdrop(ctx, backdropId, progress, t, audioLevel);
-        drawKineticArtStage(ctx, currentArtTheme, backdropId, progress, t, audioLevel, sceneIdx, pivot);
+        if (visualStyle === 'rough-sketch' && typeof global.rough?.canvas === 'function') {
+            // Authentic hand-drawn sketchbook paper & 4fps Rough.js (MIT) boil linework!
+            ctx.save();
+            ctx.fillStyle = '#fdfaf0';
+            ctx.fillRect(0, 0, W, H);
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+            ctx.lineWidth = 1;
+            for (let gy = 64; gy < H; gy += 36) {
+                ctx.beginPath();
+                ctx.moveTo(0, gy);
+                ctx.lineTo(W, gy);
+                ctx.stroke();
+            }
+            const boilSeed = 101 + Math.floor(t * 4);
+            const rc = global.rough.canvas(ctx.canvas);
+            rc.rectangle(26, 128, W - 52, 650, {
+                seed: boilSeed,
+                roughness: 1.9,
+                stroke: '#1e293b',
+                strokeWidth: 2.2,
+                fill: 'rgba(254, 249, 195, 0.36)',
+                fillStyle: 'hachure',
+                hachureGap: 14
+            });
+            rc.circle(270, 415, 290 + audioLevel * 28, {
+                seed: boilSeed + 7,
+                roughness: 2.2,
+                stroke: '#3b82f6',
+                strokeWidth: 2.0,
+                fill: 'rgba(191, 219, 254, 0.30)',
+                fillStyle: 'zigzag'
+            });
+            ctx.restore();
+        } else {
+            drawKineticArtStage(ctx, currentArtTheme, backdropId, progress, t, audioLevel, sceneIdx, pivot);
+        }
 
         const pop1 = stagePop(progress, 0.02, 0.18);
         const pop2 = stagePop(progress, 0.14, 0.18);

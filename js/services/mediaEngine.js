@@ -1146,14 +1146,22 @@
         }
 
         const currentScene = studioScenes[activeIdx];
-        const isLayeredAi2d = currentScene.visualStyle === 'ai-layered-2d' && Boolean(currentScene.layeredAiScene);
-        const isSvgVisual = currentScene.visualStyle === 'ai-svg' && Boolean(currentScene.imageObj);
-        const isCartoonAiVisual = currentScene.visualStyle === 'ai-cartoon' && Boolean(currentScene.imageObj);
-        const isPhotoVisual = (currentScene.visualStyle === 'photo' || currentScene.visualStyle === 'ai-image') && Boolean(currentScene.imageObj);
-        const isMotionStyle = !isLayeredAi2d && !isSvgVisual && !isPhotoVisual && !isCartoonAiVisual && Boolean(App.motionGraphics);
+        const is3dCinema = currentScene.visualStyle === '3d-cinema' && Boolean(App.stage3d?.getStatus?.().ready);
+        const isLayeredAi2d = !is3dCinema && currentScene.visualStyle === 'ai-layered-2d' && Boolean(currentScene.layeredAiScene);
+        const isSvgVisual = !is3dCinema && currentScene.visualStyle === 'ai-svg' && Boolean(currentScene.imageObj);
+        const isCartoonAiVisual = !is3dCinema && currentScene.visualStyle === 'ai-cartoon' && Boolean(currentScene.imageObj);
+        const isPhotoVisual = !is3dCinema && (currentScene.visualStyle === 'photo' || currentScene.visualStyle === 'ai-image') && Boolean(currentScene.imageObj);
+        const isMotionStyle = !is3dCinema && !isLayeredAi2d && !isSvgVisual && !isPhotoVisual && !isCartoonAiVisual && Boolean(App.motionGraphics);
         ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
 
-        if (isLayeredAi2d) {
+        if (is3dCinema) {
+            const { audioLevel, audioViseme } = sampleSceneAudioMetrics(currentScene, sceneProgress, 0.96);
+            const drawn3d = App.stage3d.renderSceneFrame(ctx, currentScene, sceneProgress, activeIdx, elapsed, audioLevel, audioViseme);
+            if (!drawn3d && App.motionGraphics) {
+                const prevScene = activeIdx > 0 ? studioScenes[activeIdx - 1] : null;
+                App.motionGraphics.drawMotionScene(ctx, currentScene, sceneProgress, activeIdx, elapsed, prevScene, audioLevel, audioViseme);
+            }
+        } else if (isLayeredAi2d) {
             const prevScene = activeIdx > 0 ? studioScenes[activeIdx - 1] : null;
             const { audioLevel, audioViseme } = sampleSceneAudioMetrics(currentScene, sceneProgress, 0.96);
             drawAiLayeredScene(currentScene, sceneProgress, activeIdx, elapsed, prevScene, audioLevel, audioViseme);
@@ -1277,6 +1285,7 @@
         const barWidth = (CANVAS_W - 48 - (count - 1) * barGap) / count;
         const bdName = currentScene.motionCue?.backdrop;
         const useLightBar =
+            (is3dCinema && !['nature-sunrise', 'cozy-studio'].includes(currentScene.world3dKey)) ||
             isPhotoVisual ||
             isCartoonAiVisual ||
             (isLayeredAi2d && Boolean(currentScene.layeredAiScene?.isDarkBg)) ||
@@ -1289,7 +1298,7 @@
                     bdName === 'bank-vault' ||
                     bdName === 'street-rain' ||
                     bdName === 'warning-stage'));
-        const isCleanSubtitle = isLayeredAi2d || isMotionStyle || isSvgVisual || isCartoonAiVisual;
+        const isCleanSubtitle = is3dCinema || isLayeredAi2d || isMotionStyle || isSvgVisual || isCartoonAiVisual;
         for (let i = 0; i < count; i++) {
             const bx = 24 + i * (barWidth + barGap);
             ctx.fillStyle = useLightBar ? 'rgba(255,255,255,0.32)' : 'rgba(15,23,42,0.18)';
