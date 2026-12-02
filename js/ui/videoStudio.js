@@ -129,7 +129,7 @@
         const count = customImages.filter(Boolean).length;
         const label = document.getElementById('vs-img-status');
         if (!label) return;
-        label.textContent = count > 0 ? `Đã chọn ${count} ảnh thật` : 'Chế độ ảnh thật tự nhiên';
+        label.textContent = count > 0 ? `Đã chọn ${count} ảnh/video thật` : 'Tự tìm cảnh thật HD';
     }
 
     function syncPlaybackUI(playbackState) {
@@ -353,18 +353,45 @@
 
         customImages = [];
         let loaded = 0;
+        const finishOne = () => {
+            loaded++;
+            if (loaded === files.length) {
+                updateImageStatusLabel();
+                App.toast.show(`Đã tải lên ${files.length} ảnh / video thật của bạn!`);
+            }
+        };
 
         files.forEach((file, idx) => {
+            if (String(file.type || '').startsWith('video/')) {
+                const url = URL.createObjectURL(file);
+                const video = document.createElement('video');
+                video.muted = true;
+                video.playsInline = true;
+                video.loop = true;
+                video.preload = 'auto';
+                video.src = url;
+                let done = false;
+                const onReady = () => {
+                    if (done) return;
+                    done = true;
+                    customImages[idx] = { kind: 'video', videoEl: video, posterImg: null };
+                    finishOne();
+                };
+                video.addEventListener('loadeddata', onReady, { once: true });
+                video.addEventListener('error', () => {
+                    if (done) return;
+                    done = true;
+                    finishOne();
+                }, { once: true });
+                return;
+            }
+
             const reader = new FileReader();
             reader.onload = (ev) => {
                 const img = new Image();
                 img.onload = () => {
                     customImages[idx] = img;
-                    loaded++;
-                    if (loaded === files.length) {
-                        updateImageStatusLabel();
-                        App.toast.show(`Đã tải lên ${files.length} ảnh thật của bạn!`);
-                    }
+                    finishOne();
                 };
                 img.src = ev.target.result;
             };
@@ -845,7 +872,7 @@
                     : Promise.resolve(null);
 
             const needAiImagePrompts =
-                hasApiKey && (visualStyle === 'ai-image' || visualStyle === 'ai-cartoon' || (visualStyle === 'photo' && imageSourceMode !== 'stock'));
+                hasApiKey && (visualStyle === 'ai-image' || visualStyle === 'ai-cartoon' || ((visualStyle === 'real-cinema' || visualStyle === 'photo') && imageSourceMode !== 'stock'));
             const visualPromptsPromise = needAiImagePrompts
                 ? (visualStyle === 'ai-cartoon'
                       ? storyboardPromise.then((sb) =>
@@ -1097,6 +1124,7 @@
             const motionCues = buildSyncedCueSequence(flatBeats, aiStoryboard, videoTitle, visualStyle);
 
             const sceneImageObjs = new Array(flatBeats.length).fill(null);
+            const sceneVideoEls = new Array(flatBeats.length).fill(null);
             const sceneCustomHeroImgs = new Array(flatBeats.length).fill(null);
             const sceneCustomPhase2Imgs = new Array(flatBeats.length).fill(null);
             const sceneLayeredData = new Array(flatBeats.length).fill(null);
@@ -1172,11 +1200,15 @@
                     }
                 });
 
+                const missedIdx = [];
+                const compPool = ['center-stage', 'split-diagonal', 'closeup-low', 'top-down-orbit', 'comic-panel', 'minimal-panoramic'];
+                const usedRecentComps = [];
                 await Promise.all(
                     flatBeats.map(async (_, idx) => {
                         const spec = Array.isArray(layeredSpecs) ? layeredSpecs[idx] : null;
                         if (!spec || (!spec.bgUrl && !spec.heroUrl)) {
                             sceneStyleOverrides[idx] = 'motion';
+                            missedIdx.push(idx);
                             return;
                         }
                         const safeLoad = async (url) => {
@@ -1194,12 +1226,22 @@
                         ]);
                         if (!bgImg && !heroImg) {
                             sceneStyleOverrides[idx] = 'motion';
+                            missedIdx.push(idx);
                             return;
                         }
+                        let compMode = spec.compositionMode || compPool[idx % compPool.length];
+                        if (usedRecentComps.includes(compMode)) {
+                            const fresh = compPool.find((c) => !usedRecentComps.includes(c));
+                            if (fresh) compMode = fresh;
+                        }
+                        usedRecentComps.push(compMode);
+                        if (usedRecentComps.length > 3) usedRecentComps.shift();
+
                         sceneLayeredData[idx] = {
                             bgImg,
                             heroImg,
                             stage2Img,
+                            compositionMode: compMode,
                             heroMotion: spec.heroMotion || 'float',
                             stage2Motion: spec.stage2Motion || 'pop-burst',
                             cameraMove: spec.cameraMove || 'zoomIn',
@@ -1211,11 +1253,39 @@
                     })
                 );
 
+                // Upgrade any fallback scene with bespoke 2-stage AI SVG props so NO scene shows plain template stickers!
+                if (missedIdx.length > 0 && hasApiKey && typeof App.geminiApi.generateCustomPropSvgs === 'function') {
+                    try {
+                        const patchSvgs = await App.geminiApi.generateCustomPropSvgs({
+                            title: videoTitle,
+                            beats: missedIdx.map((i) => flatBeats[i]),
+                            storyboard: missedIdx.map((i) => aiStoryboard?.[i] || null),
+                            signal
+                        });
+                        if (Array.isArray(patchSvgs)) {
+                            await Promise.all(
+                                missedIdx.map(async (targetIdx, pIdx) => {
+                                    const item = patchSvgs[pIdx];
+                                    if (!item) return;
+                                    const url1 = typeof item === 'string' ? item : item.stage1Url;
+                                    const url2 = typeof item === 'object' && item ? item.stage2Url : '';
+                                    if (url1) {
+                                        try { sceneCustomHeroImgs[targetIdx] = await App.mediaEngine.loadImageFromUrl(url1); } catch (_) {}
+                                    }
+                                    if (url2) {
+                                        try { sceneCustomPhase2Imgs[targetIdx] = await App.mediaEngine.loadImageFromUrl(url2); } catch (_) {}
+                                    }
+                                })
+                            );
+                        }
+                    } catch (_) {}
+                }
+
                 const aiOkCount = sceneLayeredData.filter(Boolean).length;
                 if (aiOkCount === 0) {
-                    App.toast.show('AI vẽ đa lớp tạm quá tải → tự động dựng Hoạt Hình 2D Đạo Diễn khớp giọng đọc.', 'warning');
+                    App.toast.show('AI vẽ 3 lớp tạm quá tải → tự động dựng Hoạt Hình 2D Đạo Diễn + Minh họa AI 2 pha khớp giọng đọc.', 'warning');
                 } else if (aiOkCount < flatBeats.length) {
-                    App.toast.show(`AI đã vẽ độc bản ${aiOkCount}/${flatBeats.length} cảnh (${flatBeats.length - aiOkCount} cảnh dự phòng).`, 'info');
+                    App.toast.show(`AI đã sáng tác ${aiOkCount}/${flatBeats.length} cảnh 2D 3 lớp (${flatBeats.length - aiOkCount} cảnh dùng 2D 2 pha dự phòng).`, 'info');
                 }
             } else if (visualStyle === 'ai-svg') {
                 if (hasApiKey) {
@@ -1274,40 +1344,80 @@
                         if (!sceneImageObjs[b]) missingIndices.push(b);
                     }
                     if (missingIndices.length > 0) {
-                        // Fall back cleanly per missing scene to our crisp 2-stage cel-shaded 2D motion director!
-                        missingIndices.forEach((mIdx) => {
-                            sceneStyleOverrides[mIdx] = 'motion';
-                        });
+                        // Never revert photorealistic AI Photo requests back to cartoons! Fall back cleanly to Wikimedia real photography!
+                        const usedUrls = new Set();
+                        const usedPhotoIds = new Set();
+                        const queries = typeof App.geminiApi.generateRealSceneSearchQueries === 'function'
+                            ? await App.geminiApi.generateRealSceneSearchQueries({ title: videoTitle, beatTexts: flatBeats.map((b) => b.text), signal }).catch(() => [])
+                            : [];
+                        await Promise.all(
+                            missingIndices.map(async (mIdx) => {
+                                sceneStyleOverrides[mIdx] = 'photo';
+                                sceneImageObjs[mIdx] = await App.mediaEngine.loadRealMediaForScene(
+                                    mIdx,
+                                    videoTitle,
+                                    flatBeats[mIdx].text,
+                                    queries[mIdx] || null,
+                                    usedUrls,
+                                    usedPhotoIds,
+                                    { signal }
+                                );
+                            })
+                        );
                         if (hitRateLimit) {
                             App.toast.show(
-                                missingIndices.length === flatBeats.length
-                                    ? 'Model ảnh Nano Banana tạm giới hạn Free → tự chuyển sang Hoạt Hình 2D Kể Chuyện 2 pha!'
-                                    : `Có ${missingIndices.length} cảnh chạm hạn mức ảnh AI → tự bù bằng Hoạt Hình 2D Kể Chuyện khớp giọng.`,
+                                `Ảnh AI Nano Banana chạm hạn mức Free → tự động dùng ảnh chụp thực tế HD khớp ngữ cảnh cho ${missingIndices.length} cảnh!`,
                                 'warning',
                                 { duration: 5500 }
                             );
                         }
                     }
                 } else {
-                    flatBeats.forEach((_, idx) => {
-                        sceneStyleOverrides[idx] = 'motion';
-                    });
-                    updateStudioProgress(72, `Chưa có API Key → dùng Hoạt hình 2D Offline cho ${flatBeats.length} cảnh...`);
+                    const usedUrls = new Set();
+                    const usedPhotoIds = new Set();
+                    await Promise.all(
+                        flatBeats.map(async (beat, idx) => {
+                            sceneStyleOverrides[idx] = 'photo';
+                            sceneImageObjs[idx] = await App.mediaEngine.loadRealMediaForScene(idx, videoTitle, beat.text, null, usedUrls, usedPhotoIds, { signal });
+                        })
+                    );
+                    updateStudioProgress(72, `Chưa có API Key → dùng ảnh chụp thực tế cho ${flatBeats.length} cảnh...`);
                 }
-            } else if (visualStyle === 'photo') {
-                updateStudioProgress(64, `Đang ghép ${flatBeats.length} ảnh nền khớp từng nhịp âm thanh...`);
+            } else if (visualStyle === 'real-cinema' || visualStyle === 'photo') {
+                updateStudioProgress(62, `AI đang tìm ${flatBeats.length} cảnh người thật & bối cảnh thực tế khớp từng câu...`);
                 let completedCount = 0;
                 const usedPhotoIds = new Set();
+                const usedUrls = new Set();
+                const realQueries = hasApiKey && typeof App.geminiApi.generateRealSceneSearchQueries === 'function'
+                    ? await App.geminiApi.generateRealSceneSearchQueries({
+                          title: videoTitle,
+                          beatTexts: flatBeats.map((b) => b.text),
+                          signal
+                      }).catch(() => [])
+                    : [];
+
                 await Promise.all(
                     flatBeats.map(async (beat, beatIdx) => {
                         let imgObj = null;
-                        // Use uploaded custom photo ONLY once for its chapter's opening beat (never repeat on every beat!)
-                        if (beat.beatInChapter === 0 && customImages[beat.chapterIdx]) {
-                            imgObj = customImages[beat.chapterIdx];
+                        let vidEl = null;
+                        const uploaded = customImages[beatIdx] || (beat.beatInChapter === 0 ? customImages[beat.chapterIdx] : null);
+                        if (uploaded) {
+                            if (uploaded.kind === 'video' && uploaded.videoEl) {
+                                vidEl = uploaded.videoEl;
+                                imgObj = uploaded.posterImg || null;
+                            } else {
+                                imgObj = uploaded;
+                            }
+                        }
+
+                        const qSpec = Array.isArray(realQueries) ? realQueries[beatIdx] : null;
+                        if (qSpec?.focusTag && motionCues[beatIdx] && !motionCues[beatIdx].focusTag) {
+                            motionCues[beatIdx].focusTag = qSpec.focusTag;
                         }
 
                         const allowAiImage =
                             !imgObj &&
+                            !vidEl &&
                             needAiImagePrompts &&
                             beat.beatInChapter === 0 &&
                             (imageSourceMode === 'ai' || (imageSourceMode === 'hybrid' && (beat.chapterIdx === 0 || beat.chapterIdx === 2)));
@@ -1326,14 +1436,23 @@
                             }
                         }
 
-                        if (!imgObj) {
-                            imgObj = await App.mediaEngine.loadRealLifeStockPhoto(beatIdx, videoTitle, beat.text, usedPhotoIds);
+                        if (!imgObj && !vidEl) {
+                            imgObj = await App.mediaEngine.loadRealMediaForScene(
+                                beatIdx,
+                                videoTitle,
+                                beat.text,
+                                qSpec,
+                                usedUrls,
+                                usedPhotoIds,
+                                { signal }
+                            );
                         }
 
+                        sceneVideoEls[beatIdx] = vidEl;
                         sceneImageObjs[beatIdx] = imgObj;
                         completedCount++;
                         const pct = 64 + Math.round((completedCount / flatBeats.length) * 32);
-                        updateStudioProgress(pct, `Đã dựng ${completedCount}/${flatBeats.length} phân cảnh khớp âm thanh...`);
+                        updateStudioProgress(pct, `Đã ghép ${completedCount}/${flatBeats.length} cảnh thực tế khớp âm thanh...`);
                     })
                 );
             } else {
@@ -1408,6 +1527,7 @@
                     showSubtitles,
                     motionCue: motionCues[beatIdx],
                     imageObj: sceneImageObjs[beatIdx],
+                    videoEl: sceneVideoEls[beatIdx],
                     customHeroImg: sceneCustomHeroImgs[beatIdx],
                     customPhase2Img: sceneCustomPhase2Imgs[beatIdx],
                     layeredAiScene: sceneLayeredData[beatIdx],
@@ -1871,7 +1991,7 @@
         const syncStyleControls = () => {
             if (!visualStyleEl) return;
             const val = visualStyleEl.value;
-            photoRowEl?.classList.toggle('hidden', val !== 'photo');
+            photoRowEl?.classList.toggle('hidden', val !== 'photo' && val !== 'real-cinema');
             vrmRowEl?.classList.toggle('hidden', val !== '3d-cinema');
         };
         visualStyleEl?.addEventListener('change', syncStyleControls);

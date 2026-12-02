@@ -458,24 +458,28 @@
         }
 
         const avgBeatSamples = activeSpan / count;
-        const searchRadius = Math.max(Math.floor(sr * 1.35), Math.floor(avgBeatSamples * 0.58));
+        const searchRadius = Math.max(Math.floor(sr * 1.35), Math.floor(avgBeatSamples * 0.62));
         const cutSamples = [0];
-        let cumW = 0;
+        let remainingWeight = totalWeight;
 
         for (let k = 0; k < count - 1; k++) {
-            cumW += weights[k];
-            const expectedSample = speechStart + Math.floor(activeSpan * (cumW / totalWeight));
-            const minSample = Math.max(cutSamples[k] + minSegSamples, expectedSample - searchRadius);
+            const curStart = cutSamples[k];
+            const remSpan = Math.max(minSegSamples, speechEnd - curStart);
+            const expectedSample = curStart + Math.floor(remSpan * (weights[k] / Math.max(1, remainingWeight)));
+            remainingWeight -= weights[k];
+            const minSample = Math.max(curStart + minSegSamples, expectedSample - searchRadius);
             const maxSample = Math.min(totalSamples - minSegSamples * (count - k - 1), expectedSample + searchRadius);
 
-            let bestSample = Math.min(Math.max(expectedSample, cutSamples[k] + minSegSamples), totalSamples - 1);
+            let bestSample = Math.min(Math.max(expectedSample, curStart + minSegSamples), totalSamples - 1);
 
             if (maxSample > minSample) {
                 let bestScore = -Infinity;
                 for (const p of pauses) {
                     if (p.sample < minSample || p.sample > maxSample) continue;
                     const distNorm = Math.abs(p.sample - expectedSample) / Math.max(1, searchRadius);
-                    const score = p.quietScore * Math.exp(-1.8 * distNorm * distNorm);
+                    // Strongly favor true longer sentence/paragraph gaps (~250ms-600ms) over tiny mid-clause breaths
+                    const weightedQuiet = Math.pow(p.durFrames, 1.35) * p.quietScore;
+                    const score = weightedQuiet * Math.exp(-1.25 * distNorm * distNorm);
                     if (score > bestScore) {
                         bestScore = score;
                         bestSample = p.sample;
@@ -632,6 +636,98 @@
         } catch (_) {
             return createIllustratedFallbackCard(sceneIndex, phraseText || videoTitle);
         }
+    }
+
+    async function searchWikimediaRealMedia(query, usedUrls = null, { signal } = {}) {
+        const cleanQuery = String(query || '').trim();
+        if (!cleanQuery) return null;
+        try {
+            const params = new URLSearchParams({
+                action: 'query',
+                format: 'json',
+                formatversion: '2',
+                generator: 'search',
+                gsrnamespace: '6',
+                gsrlimit: '12',
+                gsrsearch: `${cleanQuery} -diagram -chart -logo -icon -map -coat -flag filetype:bitmap`,
+                prop: 'imageinfo',
+                iiprop: 'url|mime|size',
+                iiurlwidth: '1080',
+                origin: '*'
+            });
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), 7500);
+            const onAbort = () => ctrl.abort();
+            if (signal) signal.addEventListener('abort', onAbort, { once: true });
+
+            try {
+                const res = await fetch(`https://commons.wikimedia.org/w/api.php?${params.toString()}`, { signal: ctrl.signal });
+                if (!res.ok) return null;
+                const data = await res.json();
+                const pages = Array.isArray(data?.query?.pages) ? data.query.pages : [];
+                const badTitleRx = /logo|icon|map|chart|diagram|vector|coat_of_arms|flag|signature|screenshot|text|letter|poster|emblem|seal/i;
+                const candidates = [];
+                for (const p of pages) {
+                    const info = Array.isArray(p?.imageinfo) ? p.imageinfo[0] : null;
+                    if (!info) continue;
+                    const mime = String(info.mime || '').toLowerCase();
+                    if (!mime.startsWith('image/jpeg') && !mime.startsWith('image/png') && !mime.startsWith('image/webp')) continue;
+                    if (badTitleRx.test(String(p.title || ''))) continue;
+                    if ((info.width || 0) < 600 || (info.height || 0) < 420) continue;
+                    const finalUrl = info.thumburl || info.url;
+                    if (!finalUrl) continue;
+                    if (usedUrls instanceof Set && usedUrls.has(finalUrl)) continue;
+                    candidates.push(finalUrl);
+                }
+                for (const url of candidates) {
+                    try {
+                        const img = await loadImageFromUrl(url, 'anonymous');
+                        if (usedUrls instanceof Set) usedUrls.add(url);
+                        return img;
+                    } catch (_) {
+                        // Try next candidate if thumbnail fails CORS/load
+                    }
+                }
+            } finally {
+                clearTimeout(timer);
+                if (signal) signal.removeEventListener('abort', onAbort);
+            }
+        } catch (err) {
+            if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+        }
+        return null;
+    }
+
+    function extractLocalMediaKeywords(text, title) {
+        const lower = `${text || ''} ${title || ''}`.toLowerCase();
+        const dict = [
+            [/nấu|bếp|cơm|phở|chảo|ăn|món|đầu bếp/, 'chef cooking asian kitchen food'],
+            [/tiền|lương|ngân hàng|tiết kiệm|chi tiêu|đầu tư/, 'counting money cafe laptop finance'],
+            [/chạy|thể thao|tập gym|sức khỏe|giãn cơ/, 'athlete running sunrise outdoor fitness'],
+            [/code|lập trình|server|máy tính|công nghệ|ai/, 'software developer computer desk office'],
+            [/du lịch|biển|núi|phố|mưa|cà phê|hoàng hôn/, 'traveler scenic street sunset cafe'],
+            [/bệnh|bác sĩ|thuốc|ngủ|nghỉ ngơi/, 'doctor hospital health wellness'],
+            [/cảnh báo|lừa đảo|an toàn|cháy|điện/, 'smartphone security warning night city'],
+            [/họp|sếp|văn phòng|công ty|phỏng vấn/, 'business meeting modern office people']
+        ];
+        for (const [rx, q] of dict) {
+            if (rx.test(lower)) return q;
+        }
+        return 'candid daily life people portrait city';
+    }
+
+    async function loadRealMediaForScene(sceneIndex, videoTitle, phraseText, querySpec = null, usedUrls = null, usedPhotoIds = null, { signal } = {}) {
+        const queries = [];
+        if (querySpec?.specificQuery) queries.push(querySpec.specificQuery);
+        if (querySpec?.broadQuery) queries.push(querySpec.broadQuery);
+        const fallbackKw = extractLocalMediaKeywords(phraseText, videoTitle);
+        if (!queries.includes(fallbackKw)) queries.push(fallbackKw);
+
+        for (const q of queries) {
+            const img = await searchWikimediaRealMedia(q, usedUrls, { signal });
+            if (img) return img;
+        }
+        return loadRealLifeStockPhoto(sceneIndex, videoTitle, phraseText, usedPhotoIds);
     }
 
     function measureWrappedLines(targetCtx, text, maxWidth) {
@@ -876,22 +972,29 @@
         lines.forEach((l, i) => ctx.fillText(l, 270, 520 + i * 40));
     }
 
-    function drawImageWithMotion(img, progress, motionType = 'zoomIn', alpha = 1) {
-        if (!img || !ctx) return;
-        const imgW = img.naturalWidth || img.width || CANVAS_W;
-        const imgH = img.naturalHeight || img.height || CANVAS_H;
-        const baseScale = Math.max(CANVAS_W / imgW, CANVAS_H / imgH);
+    function drawMediaElementWithMotion(mediaEl, progress, motionType = 'zoomIn', alpha = 1, fallbackImg = null) {
+        if (!ctx) return;
+        const isVideo = Boolean(mediaEl && typeof mediaEl.readyState === 'number');
+        const activeMedia = isVideo
+            ? (mediaEl.readyState >= 2 ? mediaEl : fallbackImg)
+            : mediaEl;
+        if (!activeMedia) return;
+
+        const activeIsVid = Boolean(typeof activeMedia.readyState === 'number');
+        const imgW = activeIsVid ? (activeMedia.videoWidth || CANVAS_W) : (activeMedia.naturalWidth || activeMedia.width || CANVAS_W);
+        const imgH = activeIsVid ? (activeMedia.videoHeight || CANVAS_H) : (activeMedia.naturalHeight || activeMedia.height || CANVAS_H);
+        const baseScale = Math.max(CANVAS_W / Math.max(1, imgW), CANVAS_H / Math.max(1, imgH));
 
         let scale = baseScale * 1.04;
         let offsetX = 0;
 
-        const handheldSwayX = Math.sin(progress * Math.PI * 3) * 5;
-        const handheldSwayY = Math.cos(progress * Math.PI * 2) * 4;
+        const handheldSwayX = Math.sin(progress * Math.PI * 3) * (activeIsVid ? 1.5 : 5);
+        const handheldSwayY = Math.cos(progress * Math.PI * 2) * (activeIsVid ? 1.5 : 4);
 
         if (motionType === 'zoomIn') {
-            scale = baseScale * (1.02 + progress * 0.1);
+            scale = baseScale * (1.02 + progress * (activeIsVid ? 0.04 : 0.1));
         } else if (motionType === 'zoomOut') {
-            scale = baseScale * (1.12 - progress * 0.1);
+            scale = baseScale * ((activeIsVid ? 1.06 : 1.12) - progress * (activeIsVid ? 0.04 : 0.1));
         } else if (motionType === 'panRight') {
             scale = baseScale * 1.09;
             offsetX = (progress - 0.5) * 26;
@@ -907,8 +1010,31 @@
 
         ctx.save();
         ctx.globalAlpha = alpha;
-        ctx.drawImage(img, drawX, drawY, drawW, drawH);
+        try {
+            ctx.drawImage(activeMedia, drawX, drawY, drawW, drawH);
+        } catch (_) {
+            if (fallbackImg && fallbackImg !== activeMedia) {
+                try {
+                    ctx.drawImage(fallbackImg, 0, 0, CANVAS_W, CANVAS_H);
+                } catch (_) {}
+            }
+        }
         ctx.restore();
+    }
+
+    function drawImageWithMotion(img, progress, motionType = 'zoomIn', alpha = 1) {
+        return drawMediaElementWithMotion(img, progress, motionType, alpha, null);
+    }
+
+    function syncVideoToSceneProgress(videoEl, sceneProgress, sceneDur) {
+        if (!videoEl || typeof videoEl.readyState !== 'number' || videoEl.readyState < 1) return;
+        const vDur = Number.isFinite(videoEl.duration) && videoEl.duration > 0.2 ? videoEl.duration : Math.max(1, sceneDur || 3);
+        const targetTime = (Math.max(0, sceneProgress) * (sceneDur || 3)) % vDur;
+        if (Math.abs((videoEl.currentTime || 0) - targetTime) > 0.11) {
+            try {
+                videoEl.currentTime = targetTime;
+            } catch (_) {}
+        }
     }
 
     function updateTimerText(elapsed) {
@@ -923,17 +1049,20 @@
     function sampleSceneAudioMetrics(scene, sceneProgress, activeWindow = 0.96) {
         let audioLevel = 0;
         let audioViseme = -1;
+        let vocalAttack = 0;
         if (scene?.audioEnvelope && scene.audioEnvelope.length > 0 && sceneProgress < activeWindow) {
             const envIdx = Math.min(
                 scene.audioEnvelope.length - 1,
                 Math.floor((sceneProgress / activeWindow) * scene.audioEnvelope.length)
             );
             audioLevel = scene.audioEnvelope[envIdx] || 0;
+            const prevLevel = envIdx > 0 ? (scene.audioEnvelope[envIdx - 1] || 0) : 0;
+            vocalAttack = Math.max(0, audioLevel - prevLevel);
             if (scene.audioVisemes && envIdx < scene.audioVisemes.length) {
                 audioViseme = scene.audioVisemes[envIdx];
             }
         }
-        return { audioLevel, audioViseme };
+        return { audioLevel, audioViseme, vocalAttack };
     }
 
     function drawLayeredParticles(ctx, particleFx, t, audioLevel, sceneIdx) {
@@ -1047,14 +1176,16 @@
         return { dx, dy, scale, rot, alpha };
     }
 
-    function drawAiLayeredScene(scene, sceneProgress, activeIdx, elapsed, prevScene, audioLevel, audioViseme) {
+    function drawAiLayeredScene(scene, sceneProgress, activeIdx, elapsed, prevScene, audioLevel, audioViseme, vocalAttack = 0) {
         const layer = scene.layeredAiScene;
         if (!layer) return;
         const pivot = Number.isFinite(scene.speechPivot) ? scene.speechPivot : 0.52;
         const afterPivot = sceneProgress >= pivot;
+        const compMode = layer.compositionMode || ['center-stage', 'split-diagonal', 'closeup-low', 'top-down-orbit', 'comic-panel', 'minimal-panoramic'][activeIdx % 6];
+        const syllablePunch = vocalAttack > 0.14 ? Math.min(0.16, vocalAttack * 0.45) : 0;
 
-        // 1. Background World (540x960 bespoke AI environment) with varied camera motion
-        const camMode = layer.cameraMove || 'zoomIn';
+        // 1. Background World (540x960 bespoke AI environment) with varied camera motion & 4 distinct transitions
+        const camMode = compMode === 'minimal-panoramic' ? 'panRight' : (layer.cameraMove || 'zoomIn');
         if (layer.bgImg) {
             drawImageWithMotion(layer.bgImg, sceneProgress, camMode === 'sway' ? 'zoomIn' : camMode, 1);
         } else {
@@ -1062,62 +1193,175 @@
             ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
         }
 
-        // Cross-transition from previous scene seamlessly
         if (activeIdx > 0 && prevScene && sceneProgress < 0.14) {
             const pNorm = 1 - Math.pow(1 - Math.max(0, Math.min(1, sceneProgress / 0.14)), 3);
-            if (activeIdx % 3 === 1 && prevScene.layeredAiScene?.bgImg) {
-                drawImageWithMotion(prevScene.layeredAiScene.bgImg, 1, 'zoomIn', 1 - pNorm);
+            if (prevScene.layeredAiScene?.bgImg) {
+                if (activeIdx % 3 === 1) {
+                    drawImageWithMotion(prevScene.layeredAiScene.bgImg, 1, 'zoomIn', 1 - pNorm);
+                } else if (activeIdx % 3 === 2) {
+                    ctx.save();
+                    ctx.globalAlpha = 1 - pNorm;
+                    ctx.translate(-CANVAS_W * pNorm, 0);
+                    drawImageWithMotion(prevScene.layeredAiScene.bgImg, 1, 'zoomIn', 1);
+                    ctx.restore();
+                }
             }
         }
 
-        // 2. Topic-matched kinetic atmospheric particles
+        // 2. Topic-matched atmospheric particles + soft hero spotlight + audio pulse accents
         drawLayeredParticles(ctx, layer.particleFx, elapsed, audioLevel, activeIdx);
+        if (App.motionGraphics?.drawAudioPulseAccents) {
+            App.motionGraphics.drawAudioPulseAccents(ctx, scene.artTheme || 'comic-pop', sceneProgress, elapsed, audioLevel, activeIdx);
+        }
 
-        // 3. Foreground Hero Layer (moves smoothly + breathes with voice)
+        // Spatial composition geometry for both Hero (Stage 1) and Twist (Stage 2) so NO 2 scenes share 1 template!
+        let hx = 270;
+        let hy = 415;
+        let hScale = 1.0 + syllablePunch;
+        let hRotOffset = 0;
+        let sx = 356;
+        let sy = 355;
+        let sScale = 1.0 + syllablePunch;
+
+        if (compMode === 'split-diagonal') {
+            ctx.save();
+            ctx.strokeStyle = layer.isDarkBg ? 'rgba(250, 204, 21, 0.55)' : 'rgba(15, 23, 42, 0.25)';
+            ctx.lineWidth = 4;
+            ctx.setLineDash([12, 10]);
+            ctx.beginPath();
+            ctx.moveTo(40, 620);
+            ctx.lineTo(500, 230);
+            ctx.stroke();
+            ctx.restore();
+            hx = afterPivot && layer.stage2Img ? 158 : 205;
+            hy = 340;
+            hScale = (afterPivot && layer.stage2Img ? 0.82 : 0.96) + syllablePunch;
+            hRotOffset = -0.06;
+            sx = 382;
+            sy = 515;
+            sScale = 0.94 + syllablePunch;
+        } else if (compMode === 'closeup-low') {
+            hx = 270;
+            hy = 520;
+            hScale = 1.24 + syllablePunch;
+            sx = 270;
+            sy = 235;
+            sScale = 0.88 + syllablePunch;
+        } else if (compMode === 'top-down-orbit') {
+            hx = afterPivot && layer.stage2Img ? 168 : 270;
+            hy = afterPivot && layer.stage2Img ? 295 : 395;
+            hScale = (afterPivot && layer.stage2Img ? 0.78 : 1.02) + syllablePunch;
+            sx = 362;
+            sy = 530;
+            sScale = 1.05 + syllablePunch;
+        } else if (compMode === 'comic-panel') {
+            ctx.save();
+            ctx.translate(270, 415);
+            ctx.rotate(-0.035);
+            ctx.fillStyle = layer.isDarkBg ? 'rgba(15, 23, 42, 0.58)' : 'rgba(255, 255, 255, 0.62)';
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.roundRect(-208, -210, 416, 420, 26);
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+            hx = afterPivot && layer.stage2Img ? 185 : 270;
+            hy = 410;
+            hScale = 0.92 + syllablePunch;
+            sx = 385;
+            sy = 330;
+        } else if (compMode === 'minimal-panoramic') {
+            const glideX = -90 + sceneProgress * 180;
+            hx = 270 + glideX * 0.45;
+            hy = 445;
+            hScale = 0.80 + syllablePunch;
+            sx = 270 - glideX * 0.35;
+            sy = 270;
+            sScale = 0.78 + syllablePunch;
+        } else {
+            hx = afterPivot && layer.stage2Img ? 196 : 270;
+            hy = 415;
+            sx = 365;
+            sy = 350;
+        }
+
+        // Soft volumetric spotlight behind active hero coordinates for 2.5D depth
+        ctx.save();
+        const spotGrad = ctx.createRadialGradient(hx, hy, 24, hx, hy, 220);
+        spotGrad.addColorStop(0, layer.isDarkBg ? `rgba(56, 189, 248, ${0.22 + audioLevel * 0.16})` : `rgba(255, 255, 255, ${0.32 + audioLevel * 0.14})`);
+        spotGrad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = spotGrad;
+        ctx.fillRect(0, 110, CANVAS_W, 660);
+        ctx.restore();
+
+        // 3. Foreground Hero Layer (moves smoothly + breathes & punches on stressed vocal syllables!)
         if (layer.heroImg) {
-            const heroShiftX = afterPivot && layer.stage2Img ? -72 * Math.min(1, (sceneProgress - pivot) * 5) : 0;
             const tr = computeLayeredTransform(layer.heroMotion, sceneProgress, elapsed, audioLevel, pivot, false);
             if (tr.alpha > 0.02) {
                 ctx.save();
                 ctx.globalAlpha = tr.alpha;
-                ctx.translate(270 + heroShiftX + tr.dx, 415 + tr.dy);
-                ctx.rotate(tr.rot);
-                ctx.scale(tr.scale, tr.scale);
-                ctx.drawImage(layer.heroImg, -180, -180, 360, 360);
+                ctx.translate(hx + tr.dx, hy + tr.dy);
+                ctx.rotate(tr.rot + hRotOffset);
+                ctx.scale(tr.scale * hScale, tr.scale * hScale);
+                ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
+                ctx.beginPath();
+                ctx.ellipse(0, 152, 110, 18, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.drawImage(layer.heroImg, -184, -184, 368, 368);
                 ctx.restore();
             }
         }
 
-        // 4. Phase-2 Reaction / Payoff Layer (enters right on speechPivot!)
+        // 4. Phase-2 Reaction / Payoff Layer + Pivot Shockwave Ring Burst!
+        if (afterPivot && sceneProgress < pivot + 0.15) {
+            const ringP = (sceneProgress - pivot) / 0.15;
+            ctx.save();
+            ctx.strokeStyle = layer.isDarkBg ? `rgba(56, 189, 248, ${(1 - ringP) * 0.68})` : `rgba(245, 158, 11, ${(1 - ringP) * 0.68})`;
+            ctx.lineWidth = 7 * (1 - ringP);
+            ctx.beginPath();
+            ctx.arc(sx, sy, 35 + ringP * 195, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+        }
         if (layer.stage2Img && afterPivot) {
             const tr2 = computeLayeredTransform(layer.stage2Motion, sceneProgress, elapsed, audioLevel, pivot, true);
             if (tr2.alpha > 0.02) {
                 ctx.save();
                 ctx.globalAlpha = tr2.alpha;
-                ctx.translate((layer.heroImg ? 356 : 270) + tr2.dx, 355 + tr2.dy);
+                ctx.translate(sx + tr2.dx, sy + tr2.dy);
                 ctx.rotate(tr2.rot);
-                ctx.scale(tr2.scale, tr2.scale);
-                ctx.drawImage(layer.stage2Img, -155, -155, 310, 310);
+                ctx.scale(tr2.scale * sScale, tr2.scale * sScale);
+                ctx.drawImage(layer.stage2Img, -158, -158, 316, 316);
                 ctx.restore();
             }
         }
 
-        // 5. Sleek Audio-Driven Bottom Waveform Bars (reacts live at 30Hz to speech!)
+        // 5. Audio-Driven Kinetic Visualizer (varies between circular vocal pulse & bottom waveform so it matches composition!)
         ctx.save();
-        const barCount = 14;
-        const startX = 270 - ((barCount - 1) * 14) / 2;
-        for (let b = 0; b < barCount; b++) {
-            const amp = 4 + Math.abs(Math.sin(elapsed * 9 + b * 0.7)) * (8 + audioLevel * 24);
-            ctx.fillStyle = layer.isDarkBg ? 'rgba(56, 189, 248, 0.72)' : 'rgba(15, 23, 42, 0.52)';
+        if (activeIdx % 2 === 0) {
+            const ringR = 164 + audioLevel * 28 + syllablePunch * 40;
+            ctx.strokeStyle = layer.isDarkBg ? `rgba(56, 189, 248, ${0.18 + audioLevel * 0.35})` : `rgba(249, 115, 22, ${0.14 + audioLevel * 0.32})`;
+            ctx.lineWidth = 3 + audioLevel * 3;
             ctx.beginPath();
-            ctx.roundRect(startX + b * 14 - 3, 916 - amp, 6, amp, 3);
-            ctx.fill();
+            ctx.arc(hx, hy, ringR, 0, Math.PI * 2);
+            ctx.stroke();
+        } else {
+            const barCount = 14;
+            const startX = 270 - ((barCount - 1) * 14) / 2;
+            for (let b = 0; b < barCount; b++) {
+                const amp = 4 + Math.abs(Math.sin(elapsed * 9 + b * 0.7)) * (8 + audioLevel * 24);
+                ctx.fillStyle = layer.isDarkBg ? 'rgba(56, 189, 248, 0.72)' : 'rgba(15, 23, 42, 0.52)';
+                ctx.beginPath();
+                ctx.roundRect(startX + b * 14 - 3, 916 - amp, 6, amp, 3);
+                ctx.fill();
+            }
         }
         ctx.restore();
 
         // 6. Optional emphasis tag & selective host cameo ONLY when scene requests it (no forced clone per scene!)
         if (layer.emphasisWords && App.motionGraphics?.drawShortPillBadge) {
-            App.motionGraphics.drawShortPillBadge(ctx, layer.emphasisWords, 270, 142, '#0f172a', '#fde047', 1, scene.artTheme || 'comic-pop');
+            App.motionGraphics.drawShortPillBadge(ctx, layer.emphasisWords, 270, 134, '#0f172a', '#fde047', 1, scene.artTheme || 'comic-pop');
         }
         if (layer.showHost && scene.motionCue?.cast && App.motionGraphics?.drawNarratorCameo) {
             App.motionGraphics.drawNarratorCameo(ctx, 468, 862, elapsed, scene.motionCue.characterMood || 'happy', audioLevel, scene.motionCue.cast, audioViseme, scene.artTheme || 'comic-pop');
@@ -1150,9 +1394,16 @@
         const isLayeredAi2d = !is3dCinema && currentScene.visualStyle === 'ai-layered-2d' && Boolean(currentScene.layeredAiScene);
         const isSvgVisual = !is3dCinema && currentScene.visualStyle === 'ai-svg' && Boolean(currentScene.imageObj);
         const isCartoonAiVisual = !is3dCinema && currentScene.visualStyle === 'ai-cartoon' && Boolean(currentScene.imageObj);
-        const isPhotoVisual = !is3dCinema && (currentScene.visualStyle === 'photo' || currentScene.visualStyle === 'ai-image') && Boolean(currentScene.imageObj);
+        const isPhotoVisual =
+            !is3dCinema &&
+            (currentScene.visualStyle === 'real-cinema' || currentScene.visualStyle === 'photo' || currentScene.visualStyle === 'ai-image') &&
+            Boolean(currentScene.videoEl || currentScene.imageObj);
         const isMotionStyle = !is3dCinema && !isLayeredAi2d && !isSvgVisual && !isPhotoVisual && !isCartoonAiVisual && Boolean(App.motionGraphics);
         ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+
+        if (currentScene.videoEl) {
+            syncVideoToSceneProgress(currentScene.videoEl, sceneProgress, currentScene.duration);
+        }
 
         if (is3dCinema) {
             const { audioLevel, audioViseme } = sampleSceneAudioMetrics(currentScene, sceneProgress, 0.96);
@@ -1163,51 +1414,54 @@
             }
         } else if (isLayeredAi2d) {
             const prevScene = activeIdx > 0 ? studioScenes[activeIdx - 1] : null;
-            const { audioLevel, audioViseme } = sampleSceneAudioMetrics(currentScene, sceneProgress, 0.96);
-            drawAiLayeredScene(currentScene, sceneProgress, activeIdx, elapsed, prevScene, audioLevel, audioViseme);
+            const { audioLevel, audioViseme, vocalAttack } = sampleSceneAudioMetrics(currentScene, sceneProgress, 0.96);
+            drawAiLayeredScene(currentScene, sceneProgress, activeIdx, elapsed, prevScene, audioLevel, audioViseme, vocalAttack);
         } else if (isMotionStyle) {
             // 1. Composable 2D Motion Infographic Scene driven by 30Hz real speech envelope + visemes
             const prevScene = activeIdx > 0 ? studioScenes[activeIdx - 1] : null;
             const { audioLevel, audioViseme } = sampleSceneAudioMetrics(currentScene, sceneProgress, 0.96);
             App.motionGraphics.drawMotionScene(ctx, currentScene, sceneProgress, activeIdx, elapsed, prevScene, audioLevel, audioViseme);
         } else {
-            // 1. Custom AI Cartoon / SVG Illustration OR Real/AI Photo background + Varied Creative Transitions
-            const transitionKind = isCartoonAiVisual || isSvgVisual
-                ? ['diagonal-wipe', 'iris-circle', 'whip-slide', 'crossfade'][activeIdx % 4]
+            // 1. Real Photo/Video Cinema OR Custom AI Cartoon/SVG + Varied Creative Transitions
+            const transitionKind = isCartoonAiVisual || isSvgVisual || currentScene.visualStyle === 'real-cinema'
+                ? ['whip-slide', 'diagonal-wipe', 'iris-circle', 'crossfade'][activeIdx % 4]
                 : 'crossfade';
+            const prevVisualMedia = studioScenes[activeIdx - 1]?.videoEl || studioScenes[activeIdx - 1]?.imageObj;
+            const curVisualMedia = currentScene.videoEl || currentScene.imageObj;
             const useWipe =
-                (isCartoonAiVisual || isSvgVisual) &&
+                (isCartoonAiVisual || isSvgVisual || currentScene.visualStyle === 'real-cinema') &&
                 activeIdx > 0 &&
-                studioScenes[activeIdx - 1]?.imageObj &&
+                Boolean(prevVisualMedia) &&
+                Boolean(curVisualMedia) &&
                 sceneProgress < 0.14 &&
                 (transitionKind === 'diagonal-wipe' || transitionKind === 'iris-circle' || transitionKind === 'whip-slide');
 
             if (useWipe && transitionKind === 'iris-circle') {
                 const irisP = 1 - Math.pow(1 - Math.max(0, Math.min(1, sceneProgress / 0.14)), 3);
                 const prevSc = studioScenes[activeIdx - 1];
-                drawImageWithMotion(prevSc.imageObj, 1, prevSc.motionType, 1);
+                drawMediaElementWithMotion(prevVisualMedia, 1, prevSc.motionType, 1, prevSc.imageObj);
                 ctx.save();
                 ctx.beginPath();
                 ctx.arc(CANVAS_W / 2, CANVAS_H / 2, 30 + irisP * 760, 0, Math.PI * 2);
                 ctx.clip();
-                drawImageWithMotion(currentScene.imageObj, sceneProgress, currentScene.motionType, 1);
+                drawMediaElementWithMotion(curVisualMedia, sceneProgress, currentScene.motionType, 1, currentScene.imageObj);
                 ctx.restore();
             } else if (useWipe && transitionKind === 'whip-slide') {
                 const whipP = 1 - Math.pow(1 - Math.max(0, Math.min(1, sceneProgress / 0.14)), 3);
                 const prevSc = studioScenes[activeIdx - 1];
                 ctx.save();
                 ctx.translate(-CANVAS_W * whipP, 0);
-                drawImageWithMotion(prevSc.imageObj, 1, prevSc.motionType, 1);
+                drawMediaElementWithMotion(prevVisualMedia, 1, prevSc.motionType, 1, prevSc.imageObj);
                 ctx.restore();
                 ctx.save();
                 ctx.translate(CANVAS_W * (1 - whipP), 0);
-                drawImageWithMotion(currentScene.imageObj, sceneProgress, currentScene.motionType, 1);
+                drawMediaElementWithMotion(curVisualMedia, sceneProgress, currentScene.motionType, 1, currentScene.imageObj);
                 ctx.restore();
             } else if (useWipe) {
                 const wipeP = Math.max(0, Math.min(1, sceneProgress / 0.14));
                 const easeP = 1 - Math.pow(1 - wipeP, 3);
                 const prevSc = studioScenes[activeIdx - 1];
-                drawImageWithMotion(prevSc.imageObj, 1, prevSc.motionType, 1);
+                drawMediaElementWithMotion(prevVisualMedia, 1, prevSc.motionType, 1, prevSc.imageObj);
                 const sweepX = -260 + (CANVAS_W + 500) * easeP;
                 ctx.save();
                 ctx.fillStyle = '#0ea5e9';
@@ -1226,17 +1480,18 @@
                 ctx.lineTo(0, CANVAS_H);
                 ctx.closePath();
                 ctx.clip();
-                drawImageWithMotion(currentScene.imageObj, sceneProgress, currentScene.motionType, 1);
+                drawMediaElementWithMotion(curVisualMedia, sceneProgress, currentScene.motionType, 1, currentScene.imageObj);
                 ctx.restore();
-            } else if (currentScene.imageObj) {
-                drawImageWithMotion(currentScene.imageObj, sceneProgress, currentScene.motionType, 1);
-                if (sceneProgress < 0.14 && activeIdx > 0 && studioScenes[activeIdx - 1].imageObj) {
+            } else if (curVisualMedia) {
+                drawMediaElementWithMotion(curVisualMedia, sceneProgress, currentScene.motionType, 1, currentScene.imageObj);
+                if (sceneProgress < 0.14 && activeIdx > 0 && prevVisualMedia) {
                     const fadeOutAlpha = 1 - sceneProgress / 0.14;
-                    drawImageWithMotion(
-                        studioScenes[activeIdx - 1].imageObj,
+                    drawMediaElementWithMotion(
+                        prevVisualMedia,
                         1,
                         studioScenes[activeIdx - 1].motionType,
-                        fadeOutAlpha
+                        fadeOutAlpha,
+                        studioScenes[activeIdx - 1].imageObj
                     );
                 }
             } else {
@@ -1265,7 +1520,7 @@
                 }
             }
 
-            // 2. Subtle gradient overlay ONLY for real photos (keep clean bright colors on AI cartoon/SVG artwork!)
+            // 2. Subtle gradient overlay + voice-synced audio wave bars for Real Cinema / Photo / AI Photo
             if (!isSvgVisual && !isCartoonAiVisual) {
                 if (!cachedOverlayGrad) {
                     cachedOverlayGrad = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
@@ -1276,6 +1531,24 @@
                 }
                 ctx.fillStyle = cachedOverlayGrad;
                 ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+                if (currentScene.visualStyle === 'real-cinema') {
+                    const { audioLevel } = sampleSceneAudioMetrics(currentScene, sceneProgress, 0.96);
+                    if (currentScene.motionCue?.focusTag && App.motionGraphics?.drawShortPillBadge) {
+                        App.motionGraphics.drawShortPillBadge(ctx, currentScene.motionCue.focusTag, 270, 86, 'rgba(15, 23, 42, 0.78)', '#fde047', 1);
+                    }
+                    ctx.save();
+                    const barCount = 14;
+                    const startX = 270 - ((barCount - 1) * 14) / 2;
+                    for (let b = 0; b < barCount; b++) {
+                        const amp = 4 + Math.abs(Math.sin(elapsed * 9 + b * 0.7)) * (8 + audioLevel * 22);
+                        ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+                        ctx.beginPath();
+                        ctx.roundRect(startX + b * 14 - 3, 916 - amp, 6, amp, 3);
+                        ctx.fill();
+                    }
+                    ctx.restore();
+                }
             }
         }
 
@@ -2735,6 +3008,8 @@
         createSilentBuffer,
         loadImageFromUrl,
         loadRealLifeStockPhoto,
+        searchWikimediaRealMedia,
+        loadRealMediaForScene,
         createIllustratedFallbackCard,
         setScenes,
         getScenes,

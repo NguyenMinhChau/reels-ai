@@ -1553,17 +1553,14 @@
 									id="vs-visual-style"
 									class="w-full min-w-0 px-2.5 py-2 rounded-xl border border-amber-300 dark:border-amber-500/40 bg-amber-50/70 dark:bg-amber-500/10 text-amber-950 dark:text-amber-200 text-xs font-bold focus:outline-none focus:border-amber-500 truncate"
 								>
-									<option value="3d-cinema" selected>
-										🌐 Phim 3D Three.js + Khẩu Hình 3D VRM (Đẳng Cấp &amp; Chân Thực)
-									</option>
-									<option value="ai-layered-2d">
-										🎨 Hoạt Hình 2D AI Sáng Tác Độc Bản 3 Lớp (Mỗi Cảnh Một Thế Giới)
-									</option>
-									<option value="rough-sketch">
-										✏️ Hoạt Hình Vẽ Tay Sketchbook 2D (Rough.js + AI)
+									<option value="ai-layered-2d" selected>
+										🎨 Hoạt Hình 2D AI Sáng Tác Độc Bản 3 Lớp (Cuốn Hút • Mới Từng Cảnh)
 									</option>
 									<option value="motion">
 										🎬 Hoạt Hình 2D Đạo Diễn Nhanh (Khớp Giọng &amp; Khẩu Hình)
+									</option>
+									<option value="rough-sketch">
+										✏️ Hoạt Hình Vẽ Tay Sketchbook 2D (Rough.js + AI)
 									</option>
 									<option value="ui-motion">
 										✨ Hoạt Hình 2D Motion UI AI (Thẻ &amp; Con Trỏ Hiện Đại)
@@ -1572,12 +1569,15 @@
 										🎨 Hoạt Hình 2D Vẽ Bởi AI (Nano Banana + Nhịp Giọng)
 									</option>
 									<option value="ai-svg">
-										🖌️ Tranh Vector AI Độc Bản Toàn Khung (Không Chữ)
+										🖌️ Tranh Vector AI 2D Độc Bản Toàn Khung (Không Chữ)
+									</option>
+									<option value="3d-cinema">
+										🌐 Phim 3D Three.js + Khẩu Hình 3D VRM (Tùy Chọn)
 									</option>
 									<option value="ai-image">
 										🖼️ Ảnh AI Chân Thực (Nano Banana 2.1)
 									</option>
-									<option value="photo">📷 Ảnh Cá Nhân / Stock</option>
+									<option value="photo">📷 Ảnh / Video Thật (.MP4, .MOV)</option>
 								</select>
 							</div>
 
@@ -1773,12 +1773,12 @@
 									<label
 										class="flex-1 h-9 min-w-0 px-2.5 rounded-xl border border-dashed border-indigo-400 bg-indigo-50/60 dark:bg-indigo-500/10 hover:bg-indigo-100/70 text-indigo-700 dark:text-indigo-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition truncate"
 									>
-										<i class="fa-solid fa-image"></i>
-										<span class="truncate">Tải 1–12 ảnh</span>
+										<i class="fa-solid fa-photo-film"></i>
+										<span class="truncate">Tải ảnh / .MP4 .MOV</span>
 										<input
 											type="file"
 											id="vs-upload-images"
-											accept="image/*"
+											accept="image/*,video/*"
 											multiple
 											class="hidden"
 										/>
