@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="vi">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+		<title>Chuỗi Seri Phim — Reels Studio</title>
+		<link
+			rel="icon"
+			type="image/svg+xml"
+			href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Crect width='120' height='120' rx='32' fill='%230C1B21'/%3E%3Cpath d='M30 32L58 60L30 88' stroke='%23105AFF' stroke-width='14' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Cpath d='M90 32L62 60L90 88' stroke='%234079FF' stroke-width='14' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Ccircle cx='60' cy='60' r='10' fill='%23FF5900'/%3E%3C/svg%3E"
+		/>
+		<script>
+			try {
+				if (localStorage.getItem('reels_studio_theme') === 'dark') {
+					document.documentElement.classList.add('dark');
+				}
+			} catch (e) {}
+		</script>
+		<script src="https://cdn.tailwindcss.com"></script>
+		<script>
+			tailwind.config = {
+				darkMode: 'class',
+				theme: {
+					extend: {
+						fontFamily: {
+							sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+							mono: ['JetBrains Mono', 'Fira Code', 'ui-monospace', 'monospace'],
+						},
+						colors: {
+							xood: {
+								blue: '#105aff',
+								blue80: '#4079ff',
+								deep: '#1e31a8',
+								orange: '#ff5900',
+								orange80: '#ff7a33',
+								ink: '#0c1b21',
+								paper: '#f7f9fc',
+								line: '#e6e9ed',
+								dark: '#0e1419',
+								panel: '#161d24',
+							},
+						},
+					},
+				},
+			};
+		</script>
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+		<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+		<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+		<link rel="stylesheet" href="css/styles.css" />
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+					"three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
+					"@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3/lib/three-vrm.module.min.js"
+				}
+			}
+		</script>
+		<script>
+			setTimeout(function(){ if(document.body && !document.body.classList.contains('xood-ready')) document.body.classList.add('xood-ready'); }, 350);
+		</script>
+		<noscript><style>body{opacity:1!important}</style></noscript>
+
+		<script defer src="js/config.js"></script>
+		<script defer src="js/utils.js"></script>
+		<script defer src="js/store.js"></script>
+		<script defer src="js/services/geminiApi.js"></script>
+		<script defer src="js/ui/toast.js"></script>
+		<script defer src="js/ui/shell.js"></script>
+		<script defer src="js/ui/modals.js"></script>
+		<script defer src="js/ui/seriesModal.js"></script>
+		<script defer src="js/app.js"></script>
+	</head>
+	<body
+		data-page="series"
+		class="xood-hero-wash text-[#0c1b21] dark:text-white/90 antialiased min-h-screen flex flex-col selection:bg-[#eef4ff] selection:text-[#105aff] dark:selection:bg-[#18233d] dark:selection:text-[#709bff] transition-colors duration-200"
+	>
+		<main id="page-main" class="flex-1 min-w-0 px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-5">
+			<section id="view-series" class="space-y-4">
+<div class="xood-surface rounded-3xl overflow-hidden">
+					<div class="px-4 sm:px-6 py-4 bg-[#0c1b21] border-b border-white/10 text-white flex items-center justify-between gap-3">
+						<div class="flex items-center gap-3 min-w-0">
+							<div class="w-9 h-9 rounded-xl bg-[#ff5900]/20 border border-[#ff5900]/40 text-[#ff7a33] flex items-center justify-center shrink-0">
+								<i class="fa-solid fa-layer-group"></i>
+							</div>
+							<div class="min-w-0">
+								<h2 class="font-extrabold text-sm sm:text-base truncate">
+									Studio Dựng Chuỗi Seri Kể Chuyện Tiếp Nối
+								</h2>
+								<p class="text-[11px] text-white/65 truncate">
+									Tập sau nối tiếp diễn biến &amp; giải đáp móc câu tập trước — tự động xếp lịch đăng dần từng ngày
+								</p>
+							</div>
+						</div>
+						<button
+							type="button"
+							data-back-tab="library"
+							class="h-8 px-3 rounded-full bg-white/10 hover:bg-white/20 text-xs font-bold text-white inline-flex items-center gap-1.5 transition shrink-0 cursor-pointer"
+						>
+							<i class="fa-solid fa-arrow-left text-[11px]"></i>
+							<span class="hidden sm:inline">Quay lại</span>
+						</button>
+					</div>
+					<div class="p-4 sm:p-6 grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+						<div class="xl:col-span-5">
+					<div class="bg-[#f7f9fc] dark:bg-[#161d24] p-4 rounded-2xl border border-[#e6e9ed] dark:border-white/10 space-y-3">
+						<div>
+							<label for="series-topic-input" class="block text-xs font-bold text-[#1f2c33] dark:text-white/80 mb-1">
+								Chủ đề / Cốt truyện gốc của Seri
+							</label>
+							<input
+								type="text"
+								id="series-topic-input"
+								placeholder="VD: Hành trình ở quê lương 8 triệu vs lên thành phố lương 15 triệu..."
+								class="w-full px-3.5 py-2.5 rounded-xl border border-[#d0d5db] dark:border-white/15 bg-white dark:bg-[#0e1419] text-sm font-semibold focus:outline-none focus:border-[#ff5900]"
+							/>
+							<div class="flex flex-wrap gap-1.5 mt-2" id="series-quick-chips">
+								<button type="button" data-topic="Drama công sở thực tế: sếp khó tính, đồng nghiệp thảo mai, OT và bí quyết tăng lương" class="px-2.5 py-1 rounded-lg bg-white dark:bg-[#1d2630] border border-[#e6e9ed] dark:border-white/10 hover:border-[#ff5900] text-[11px] font-semibold text-[#1f2c33] dark:text-white/80 cursor-pointer">
+									🏢 Drama công sở &amp; tăng lương
+								</button>
+								<button type="button" data-topic="Chuyện nghề IT, Marketing và Sale thực chiến: từ cú sốc KPI đến bí quyết sống sót với nghề" class="px-2.5 py-1 rounded-lg bg-white dark:bg-[#1d2630] border border-[#e6e9ed] dark:border-white/10 hover:border-[#ff5900] text-[11px] font-semibold text-[#1f2c33] dark:text-white/80 cursor-pointer">
+									💼 Nghề IT / MKT / Sale
+								</button>
+								<button type="button" data-topic="Hành trình thoát nợ và tích lũy 100 triệu đầu tiên từ lương văn phòng" class="px-2.5 py-1 rounded-lg bg-white dark:bg-[#1d2630] border border-[#e6e9ed] dark:border-white/10 hover:border-[#ff5900] text-[11px] font-semibold text-[#1f2c33] dark:text-white/80 cursor-pointer">
+									💰 Tài chính &amp; tiết kiệm 100tr
+								</button>
+								<button type="button" data-topic="Chuỗi cảnh báo các chiêu lừa đảo công nghệ mới ai cũng dễ sập bẫy" class="px-2.5 py-1 rounded-lg bg-white dark:bg-[#1d2630] border border-[#e6e9ed] dark:border-white/10 hover:border-[#ff5900] text-[11px] font-semibold text-[#1f2c33] dark:text-white/80 cursor-pointer">
+									⚠️ Chuỗi cảnh báo lừa đảo
+								</button>
+							</div>
+						</div>
+
+						<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+							<div class="min-w-0">
+								<label for="series-ep-count" class="block text-xs font-bold text-[#1f2c33] dark:text-white/80 mb-1 truncate">Số tập ban đầu</label>
+								<select id="series-ep-count" class="w-full min-w-0 px-2.5 py-2 rounded-xl border border-[#d0d5db] dark:border-white/15 bg-white dark:bg-[#0e1419] text-xs font-bold focus:outline-none focus:border-[#ff5900]">
+									<option value="3">3 tập liên tiếp</option>
+									<option value="5" selected>5 tập liên tiếp</option>
+									<option value="7">7 tập dài kỳ</option>
+								</select>
+							</div>
+							<div class="min-w-0">
+								<label for="series-scenes-per-ep" class="block text-xs font-bold text-[#1f2c33] dark:text-white/80 mb-1 truncate">Cảnh mỗi tập</label>
+								<select id="series-scenes-per-ep" class="w-full min-w-0 px-2.5 py-2 rounded-xl border border-[#d0d5db] dark:border-white/15 bg-white dark:bg-[#0e1419] text-xs font-bold focus:outline-none focus:border-[#ff5900]">
+									<option value="6">6 cảnh (~28s)</option>
+									<option value="8" selected>8 cảnh (~38s)</option>
+									<option value="12">12 cảnh (~55s)</option>
+									<option value="15">15 cảnh (~1 phút)</option>
+									<option value="22">22 cảnh (~1.5 phút)</option>
+									<option value="28">28 cảnh (~2 phút)</option>
+								</select>
+							</div>
+							<div class="min-w-0">
+								<label for="series-tone" class="block text-xs font-bold text-[#1f2c33] dark:text-white/80 mb-1 truncate">Phong cách kể</label>
+								<select id="series-tone" class="w-full min-w-0 px-2.5 py-2 rounded-xl border border-[#d0d5db] dark:border-white/15 bg-white dark:bg-[#0e1419] text-xs font-bold focus:outline-none focus:border-[#ff5900]">
+									<option value="viral" selected>🔥 Gu Triệu View</option>
+									<option value="funny">😂 Hài Xéo Xắt</option>
+									<option value="drama">⚠️ Kịch Tính / Sốc</option>
+									<option value="healing">🌙 Tâm Sự / Chữa Lành</option>
+								</select>
+							</div>
+							<div class="min-w-0">
+								<label for="series-start-date" class="block text-xs font-bold text-[#1f2c33] dark:text-white/80 mb-1 truncate">Ngày bắt đầu đăng</label>
+								<input type="datetime-local" id="series-start-date" class="w-full min-w-0 px-2.5 py-1.5 rounded-xl border border-[#d0d5db] dark:border-white/15 bg-white dark:bg-[#0e1419] text-xs font-semibold focus:outline-none focus:border-[#ff5900]" />
+							</div>
+						</div>
+
+						<div class="flex flex-col sm:flex-row gap-2 pt-1">
+							<button
+								type="button"
+								id="btn-generate-series"
+								class="flex-1 py-2.5 px-4 rounded-xl xood-btn-accent text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+							>
+								<i class="fa-solid fa-wand-magic-sparkles"></i>
+								<span>AI Dựng Chuỗi Seri Tiếp Nối</span>
+							</button>
+							<button
+								type="button"
+								id="btn-save-series-to-planner"
+								disabled
+								class="flex-1 py-2.5 px-4 rounded-xl bg-[#16a34a] hover:bg-emerald-700 disabled:bg-[#d0d5db] dark:disabled:bg-[#25303c] disabled:cursor-not-allowed text-white text-xs sm:text-sm font-extrabold shadow-md flex items-center justify-center gap-2 transition cursor-pointer"
+							>
+								<i class="fa-solid fa-calendar-plus"></i>
+								<span>Lưu Cả Seri Vào Lịch Đăng</span>
+							</button>
+						</div>
+					</div>
+
+
+						</div>
+						<div class="xl:col-span-7">
+					<div id="series-preview-list" class="space-y-3">
+						<div class="text-center py-8 px-4 rounded-2xl border border-dashed border-[#d0d5db] dark:border-white/15 text-xs text-[#5a666c] dark:text-white/60">
+							Nhập chủ đề phía trên rồi bấm <strong>"AI Dựng Chuỗi Seri Tiếp Nối"</strong> để xem trước toàn bộ các tập liên kết nhau — bạn có thể quay ngay từng tập hoặc lưu vào Lịch Đăng dần, và bấm <strong>"+ Tập tiếp"</strong> bất cứ lúc nào để kéo dài Seri vô hạn!
+						</div>
+					</div>
+						</div>
+					</div>
+				</div>
+			</section>
+		</main>
+	</body>
+</html>

@@ -12,7 +12,7 @@
     const { MOTION_TYPES } = App.CONFIG;
     const { splitScriptIntoScenes, splitTextIntoVisualBeats, hashString, escapeHtml, copyToClipboard } = App.utils;
 
-    const MAX_DIALOGUE_SCENES = 16;
+    const MAX_DIALOGUE_SCENES = 65;
     let customImages = [];
     let currentTopicHashtags = '';
     let lastChapterAudioMeta = [];
@@ -59,12 +59,22 @@
         return Array.from(container.querySelectorAll('input[data-scene-input]'));
     }
 
+    function formatApproxDurationLabel(sec) {
+        const s = Math.max(1, Math.round(sec));
+        if (s < 60) return `~${s}s`;
+        const m = Math.floor(s / 60);
+        const rem = s % 60;
+        return rem > 0 ? `~${m}p ${String(rem).padStart(2, '0')}s` : `~${m} phút`;
+    }
+
     function updateSceneCountUI() {
         const inputs = getSceneInputs();
         const count = inputs.length;
+        const wordSum = inputs.reduce((sum, el) => sum + ((el?.value || '').trim().split(/\s+/).filter(Boolean).length || 12), 0);
+        const estSec = Math.max(count * 3.2, Math.round(wordSum * 0.35));
         const label = document.getElementById('vs-scenes-count-label');
         if (label) {
-            label.innerHTML = `<i class="fa-solid fa-microphone-lines text-indigo-600 dark:text-indigo-400 mr-1"></i> Lời thoại (${count} cảnh)`;
+            label.innerHTML = `<i class="fa-solid fa-microphone-lines text-[#105aff] dark:text-[#709bff] mr-1"></i> Lời thoại (${count} cảnh · ${formatApproxDurationLabel(estSec)})`;
         }
         const addBtn = document.getElementById('btn-add-scene');
         if (addBtn) {
@@ -84,17 +94,17 @@
             const isLast = idx === list.length - 1;
             const badgeText = isFirst ? '1. Hook' : isLast ? `${idx + 1}. Kết/CTA` : `${idx + 1}. Cảnh ${idx + 1}`;
             const badgeCls = isFirst
-                ? 'text-amber-700 dark:text-amber-300 bg-amber-100 dark:bg-amber-500/20'
+                ? 'text-[#ff5900] dark:text-[#ff7a33] bg-[#fff0e8] dark:bg-[#2a1c12]'
                 : isLast
-                    ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-500/20'
-                    : 'text-indigo-700 dark:text-indigo-300 bg-indigo-100 dark:bg-indigo-500/20';
+                    ? 'text-[#16a34a] dark:text-emerald-300 bg-[#dcfce7] dark:bg-emerald-500/20'
+                    : 'text-[#105aff] dark:text-[#709bff] bg-[#eef4ff] dark:bg-[#18233d]';
 
             const row = document.createElement('div');
             row.className = 'flex items-center gap-1.5 min-w-0';
             row.innerHTML = `
-                <span class="w-16 shrink-0 text-[10px] font-extrabold ${badgeCls} px-1.5 py-1 rounded-lg text-center truncate">${badgeText}</span>
-                <input type="text" data-scene-input="${idx}" value="${escapeHtml(sceneVal || '')}" placeholder="Nhập lời thoại cảnh ${idx + 1}..." class="w-full min-w-0 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs bg-white dark:bg-slate-900 focus:outline-none focus:border-indigo-500" />
-                <button type="button" data-remove-scene="${idx}" ${canDelete ? '' : 'disabled'} class="w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/15 disabled:opacity-30 disabled:cursor-not-allowed shrink-0 flex items-center justify-center transition cursor-pointer" title="Xóa cảnh này">
+                <span class="w-16 shrink-0 text-[10px] font-mono font-extrabold ${badgeCls} px-1.5 py-1 rounded-lg text-center truncate">${badgeText}</span>
+                <input type="text" data-scene-input="${idx}" value="${escapeHtml(sceneVal || '')}" placeholder="Nhập lời thoại cảnh ${idx + 1}..." class="w-full min-w-0 px-3 py-1.5 rounded-xl border border-[#d0d5db] dark:border-white/15 text-xs bg-white dark:bg-[#0e1419] focus:outline-none focus:border-[#105aff]" />
+                <button type="button" data-remove-scene="${idx}" ${canDelete ? '' : 'disabled'} class="w-7 h-7 rounded-lg text-[#8a949a] hover:text-[#dc2626] hover:bg-[#fee2e2] dark:hover:bg-rose-500/15 disabled:opacity-30 disabled:cursor-not-allowed shrink-0 flex items-center justify-center transition cursor-pointer" title="Xóa cảnh này">
                     <i class="fa-solid fa-xmark text-xs"></i>
                 </button>
             `;
@@ -182,8 +192,12 @@
 
         const targetSel = document.getElementById('vs-target-scenes');
         if (targetSel) {
-            if (initialScenes.length >= 11) targetSel.value = '12';
-            else if (initialScenes.length >= 9) targetSel.value = '10';
+            if (initialScenes.length >= 50) targetSel.value = '60';
+            else if (initialScenes.length >= 34) targetSel.value = '40';
+            else if (initialScenes.length >= 25) targetSel.value = '28';
+            else if (initialScenes.length >= 18) targetSel.value = '22';
+            else if (initialScenes.length >= 14) targetSel.value = '15';
+            else if (initialScenes.length >= 10) targetSel.value = '12';
             else if (initialScenes.length >= 7) targetSel.value = '8';
             else targetSel.value = '5';
         }
@@ -207,7 +221,31 @@
         document.getElementById('btn-unmute-mobile-audio')?.classList.add('hidden');
 
         App.mediaEngine.drawPlaceholderCanvas(title || 'Nhập từ khóa hoặc dán nội dung để AI dựng video');
-        document.getElementById('video-studio-modal')?.classList.remove('hidden');
+    }
+
+    function ensureWorkspaceReady() {
+        const pending = App.router?.consumeStudioHandoff?.();
+        if (pending) {
+            if (pending.type === 'template' && pending.templateId) {
+                openFromTemplate(pending.templateId);
+                return;
+            }
+            if (pending.type === 'userScript' && pending.userScriptId) {
+                openFromUserScript(pending.userScriptId);
+                return;
+            }
+            if (pending.type === 'custom' && pending.payload) {
+                open(pending.payload);
+                return;
+            }
+        }
+        const inputs = getSceneInputs();
+        if (!inputs || inputs.length === 0) {
+            openFromScratch();
+        } else if (App.mediaEngine.getScenes().length === 0) {
+            const title = document.getElementById('vs-title')?.value?.trim();
+            App.mediaEngine.drawPlaceholderCanvas(title || 'Nhập từ khóa hoặc dán nội dung để AI dựng video');
+        }
     }
 
     function openFromScratch() {
@@ -250,6 +288,9 @@
                 keyword,
                 tone,
                 targetCount,
+                onProgress: (part, total) => {
+                    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> <span>Đang viết phần ${part}/${total}...</span>`;
+                },
                 signal: keywordDumpAbortController.signal
             });
             const titleInput = document.getElementById('vs-title');
@@ -308,6 +349,10 @@
     }
 
     function cancelOngoingRequests() {
+        if (keywordDumpAbortController) {
+            keywordDumpAbortController.abort();
+            keywordDumpAbortController = null;
+        }
         if (generationAbortController) {
             generationAbortController.abort();
             generationAbortController = null;
@@ -344,7 +389,7 @@
         revokeLastExport();
         const btnGen = document.getElementById('btn-generate-ai-assets');
         if (btnGen) btnGen.disabled = false;
-        document.getElementById('video-studio-modal')?.classList.add('hidden');
+        App.router.switchBack?.();
     }
 
     function handleCustomImagesUpload(e) {
@@ -421,6 +466,9 @@
                 draftLines,
                 tone,
                 targetCount,
+                onProgress: (part, total) => {
+                    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> <span>Viết phần ${part}/${total}...</span>`;
+                },
                 signal: rewriteAbortController.signal
             });
 
@@ -767,11 +815,17 @@
         });
     }
 
+    function setCancelGenVisible(show) {
+        document.getElementById('btn-cancel-ai-gen')?.classList.toggle('hidden', !show);
+    }
+
     async function handleGenerateAssets() {
         const btn = document.getElementById('btn-generate-ai-assets');
         if (!btn || btn.disabled) return;
 
+        const prevBtnHtml = btn.innerHTML;
         btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin shrink-0"></i><span class="truncate">Đang dựng Video &amp; AI...</span>';
         const btnExport = document.getElementById('btn-export-video');
         if (btnExport) btnExport.disabled = true;
 
@@ -781,6 +835,7 @@
         if (generationAbortController) generationAbortController.abort();
         generationAbortController = new AbortController();
         const signal = generationAbortController.signal;
+        setCancelGenVisible(true);
 
         const videoTitle = document.getElementById('vs-title')?.value.trim() || 'Mẹo hay cuộc sống';
         const texts = getSceneInputs()
@@ -868,6 +923,10 @@
                           screenTypes: App.motionGraphics?.SCREEN_TYPES,
                           visualStyle: visualStyle === 'ai-cartoon' ? 'motion' : visualStyle,
                           signal
+                      }).catch((sbErr) => {
+                          if (sbErr?.name === 'AbortError' || sbErr?.code === 'INVALID_API_KEY') throw sbErr;
+                          console.warn('Storyboard fallback:', sbErr?.message);
+                          return null;
                       })
                     : Promise.resolve(null);
 
@@ -887,7 +946,12 @@
                             title: videoTitle,
                             sceneTexts: visualStyle === 'ai-image' ? flatBeats.map((b) => b.text) : texts,
                             signal
-                        }))
+                        })
+                  ).catch((vpErr) => {
+                      if (vpErr?.name === 'AbortError' || vpErr?.code === 'INVALID_API_KEY') throw vpErr;
+                      console.warn('Visual prompt fallback:', vpErr?.message);
+                      return flatBeats.map((b, idx) => `${videoTitle} - ${idx + 1}: ${b.text}`);
+                  })
                 : Promise.resolve(
                       (visualStyle === 'ai-image' || visualStyle === 'ai-cartoon' ? flatBeats.map((b) => b.text) : texts).map(
                           (t, idx) => `${videoTitle} - ${idx + 1}: ${t}`
@@ -929,15 +993,38 @@
                 }
             };
 
-            if (!hasApiKey) {
-                lastTtsError = 'Chưa nhập Gemini API Key';
-                for (let c = 0; c < chapterCount; c++) {
-                    assignChapterBufferToBeats(c, App.mediaEngine.createSilentBuffer(audioCtx, texts[c]), false);
+            const runUnifiedChunkedRestTts = async (beatTextsForTts) => {
+                if (typeof App.geminiApi.fetchCombinedTtsChunks === 'function') {
+                    const chunkedRes = await App.geminiApi.fetchCombinedTtsChunks({
+                        texts: beatTextsForTts,
+                        voiceName,
+                        ttsModel: restTtsModelId,
+                        signal,
+                        onProgress: (chunkNo, totalChunks) => {
+                            const pct = 24 + Math.round(((chunkNo - 1) / Math.max(1, totalChunks)) * 34);
+                            updateStudioProgress(pct, `Đang thu âm giọng AI chặng ${chunkNo}/${totalChunks} (${totalBeats} nhịp cảnh)...`);
+                        }
+                    });
+                    let filledAny = false;
+                    for (const ch of chunkedRes.chunks || []) {
+                        if (!ch.buffer) continue;
+                        const rateMatch = String(ch.mimeType || '').match(/rate=(\d+)/i);
+                        const parsedRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
+                        const decodedChunk = await App.mediaEngine.decodeTtsToAudioBuffer(ch.buffer, audioCtx, parsedRate || 24000);
+                        if (decodedChunk && decodedChunk.duration >= Math.max(0.5, ch.texts.length * 0.4)) {
+                            const beatTracks = App.mediaEngine.splitAudioBufferIntoBeats(decodedChunk, ch.texts, audioCtx);
+                            for (let k = 0; k < ch.texts.length; k++) {
+                                const bIdx = ch.startIdx + k;
+                                flatAudioSlices[bIdx] = beatTracks[k] || App.mediaEngine.createSilentBuffer(audioCtx, flatBeats[bIdx].text);
+                                beatHasRealTts[bIdx] = true;
+                            }
+                            filledAny = true;
+                        }
+                    }
+                    if (!filledAny && chunkedRes?.errorReason) lastTtsError = chunkedRes.errorReason;
+                    return filledAny && beatHasRealTts.every(Boolean);
                 }
-            } else if (!isLiveEngine && typeof App.geminiApi.fetchCombinedTtsPcm === 'function') {
-                // PATH A (Default): 1 single unified TTS call reading beat-by-beat with clean pauses -> ZERO voice switching & 1:1 pause alignment!
-                const beatTextsForTts = flatBeats.map((b) => b.text);
-                updateStudioProgress(26, `Đang thu âm 1 luồng đồng nhất cho ${totalBeats} phân cảnh khớp từng nhịp thoại...`);
+
                 const batchRes = await App.geminiApi.fetchCombinedTtsPcm({
                     texts: beatTextsForTts,
                     voiceName,
@@ -949,21 +1036,27 @@
                     const parsedRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
                     const decodedAll = await App.mediaEngine.decodeTtsToAudioBuffer(batchRes.buffer, audioCtx, parsedRate || 24000);
                     if (decodedAll && decodedAll.duration >= Math.max(0.8, totalBeats * 0.45)) {
-                        usedSingleStreamAudio = true;
-                        const beatTracks = App.mediaEngine.splitAudioBufferIntoBeats(
-                            decodedAll,
-                            beatTextsForTts,
-                            audioCtx
-                        );
+                        const beatTracks = App.mediaEngine.splitAudioBufferIntoBeats(decodedAll, beatTextsForTts, audioCtx);
                         for (let b = 0; b < totalBeats; b++) {
                             flatAudioSlices[b] = beatTracks[b] || App.mediaEngine.createSilentBuffer(audioCtx, flatBeats[b].text);
                             beatHasRealTts[b] = true;
                         }
+                        return true;
                     }
                 }
-                if (!usedSingleStreamAudio && batchRes?.errorReason) {
-                    lastTtsError = batchRes.errorReason;
+                if (batchRes?.errorReason) lastTtsError = batchRes.errorReason;
+                return false;
+            };
+
+            if (!hasApiKey) {
+                lastTtsError = 'Chưa nhập Gemini API Key';
+                for (let c = 0; c < chapterCount; c++) {
+                    assignChapterBufferToBeats(c, App.mediaEngine.createSilentBuffer(audioCtx, texts[c]), false);
                 }
+            } else if (!isLiveEngine) {
+                // PATH A (Default): Cohesive chunked REST TTS -> ZERO voice drift even on 3-5 minute scripts!
+                const beatTextsForTts = flatBeats.map((b) => b.text);
+                usedSingleStreamAudio = await runUnifiedChunkedRestTts(beatTextsForTts);
             }
 
             // PATH B: Cohesive per-chapter audio (Live API or REST fallback) — ALWAYS keeps ONE single engine across all chapters!
@@ -1023,31 +1116,7 @@
                 if (needUniformRestSwitch && (!isLiveEngine || liveSuccessCount < chapterCount)) {
                     const fallbackIndices = [];
                     if (isLiveEngine && liveSuccessCount < chapterCount) {
-                        // Prefer 1 unified combined REST call over mixing Live + REST voices!
-                        const beatTextsForRetry = flatBeats.map((b) => b.text);
-                        const unifiedRetry = await App.geminiApi.fetchCombinedTtsPcm({
-                            texts: beatTextsForRetry,
-                            voiceName,
-                            ttsModel: restTtsModelId,
-                            signal
-                        });
-                        if (unifiedRetry?.buffer) {
-                            const rateMatch = String(unifiedRetry.mimeType || '').match(/rate=(\d+)/i);
-                            const parsedRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
-                            const decodedAll = await App.mediaEngine.decodeTtsToAudioBuffer(unifiedRetry.buffer, audioCtx, parsedRate || 24000);
-                            if (decodedAll && decodedAll.duration >= Math.max(0.8, totalBeats * 0.45)) {
-                                usedSingleStreamAudio = true;
-                                const beatTracks = App.mediaEngine.splitAudioBufferIntoBeats(
-                                    decodedAll,
-                                    beatTextsForRetry,
-                                    audioCtx
-                                );
-                                for (let b = 0; b < totalBeats; b++) {
-                                    flatAudioSlices[b] = beatTracks[b] || App.mediaEngine.createSilentBuffer(audioCtx, flatBeats[b].text);
-                                    beatHasRealTts[b] = true;
-                                }
-                            }
-                        }
+                        usedSingleStreamAudio = await runUnifiedChunkedRestTts(flatBeats.map((b) => b.text));
                     }
 
                     if (!usedSingleStreamAudio) {
@@ -1254,7 +1323,8 @@
                 );
 
                 // Upgrade any fallback scene with bespoke 2-stage AI SVG props so NO scene shows plain template stickers!
-                if (missedIdx.length > 0 && hasApiKey && typeof App.geminiApi.generateCustomPropSvgs === 'function') {
+                const aiOkCountFirstWave = sceneLayeredData.filter(Boolean).length;
+                if (missedIdx.length > 0 && missedIdx.length <= 6 && aiOkCountFirstWave > 0 && hasApiKey && typeof App.geminiApi.generateCustomPropSvgs === 'function') {
                     try {
                         const patchSvgs = await App.geminiApi.generateCustomPropSvgs({
                             title: videoTitle,
@@ -1520,8 +1590,8 @@
                     text: beat.text,
                     visualPrompt:
                         visualStyle === 'ai-image' || visualStyle === 'ai-cartoon'
-                            ? visualPrompts[beatIdx] || beat.text
-                            : visualPrompts[beat.chapterIdx] || beat.text,
+                            ? (Array.isArray(visualPrompts) ? visualPrompts[beatIdx] : '') || beat.text
+                            : (Array.isArray(visualPrompts) ? visualPrompts[beat.chapterIdx] : '') || beat.text,
                     visualStyle: sceneStyleOverrides[beatIdx],
                     artTheme: sceneArtTheme,
                     showSubtitles,
@@ -1544,6 +1614,15 @@
             const socialRes = await socialCaptionPromise;
             setSocialCaptionPreview(socialRes);
             const totalSec = Math.round(App.mediaEngine.getTotalDuration());
+            App.store.saveRecentProject?.({
+                title: videoTitle,
+                scenes: texts,
+                visualStyle,
+                voice: voiceName,
+                bgm: bgmStyle,
+                hashtags: currentTopicHashtags || socialRes?.hashtags || '',
+                duration: totalSec
+            });
             const beatCount = builtScenes.length;
             const missingBeatCount = beatHasRealTts.filter((v) => !v).length;
 
@@ -1579,12 +1658,17 @@
             }
             await App.mediaEngine.startPlayback({ startAt: 0, bgmStyle, recordMode: false });
         } catch (err) {
-            if (err.name === 'AbortError') return;
+            if (err.name === 'AbortError') {
+                updateStudioProgress(0, 'Đã dừng xử lý AI.', 'error');
+                return;
+            }
             console.error(err);
             updateStudioProgress(0, err.message || 'Có lỗi xảy ra. Vui lòng thử lại!', 'error');
             App.toast.show(err.message || 'Lỗi tạo tài nguyên video', 'error');
         } finally {
+            setCancelGenVisible(false);
             btn.disabled = false;
+            btn.innerHTML = prevBtnHtml;
             generationAbortController = null;
         }
     }
@@ -1858,13 +1942,16 @@
         });
 
         // Global one-time gesture unlock for mobile browsers (iOS Safari & Android Chrome)
-        const unlockOnce = () => {
-            App.mediaEngine.unlockAudioSync();
-            document.removeEventListener('touchstart', unlockOnce);
-            document.removeEventListener('pointerdown', unlockOnce);
-        };
-        document.addEventListener('touchstart', unlockOnce, { passive: true, once: true });
-        document.addEventListener('pointerdown', unlockOnce, { passive: true, once: true });
+        if (!App.videoStudio._unlockBound) {
+            App.videoStudio._unlockBound = true;
+            const unlockOnce = () => {
+                App.mediaEngine.unlockAudioSync();
+                document.removeEventListener('touchstart', unlockOnce);
+                document.removeEventListener('pointerdown', unlockOnce);
+            };
+            document.addEventListener('touchstart', unlockOnce, { passive: true, once: true });
+            document.addEventListener('pointerdown', unlockOnce, { passive: true, once: true });
+        }
 
         unmuteBtn?.addEventListener('click', () => {
             App.mediaEngine.unlockAudioSync();
@@ -1887,7 +1974,6 @@
             handleTogglePlayPause();
         });
 
-        document.getElementById('btn-open-studio-scratch')?.addEventListener('click', openFromScratch);
         document.getElementById('btn-studio-dump-keyword')?.addEventListener('click', () => handleStudioDumpKeyword(false));
         document.getElementById('vs-keyword-input')?.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
@@ -1924,6 +2010,9 @@
             const all = getSceneInputs();
             all[all.length - 1]?.focus();
         });
+        document.getElementById('vs-scenes-container')?.addEventListener('input', () => {
+            updateSceneCountUI();
+        });
         document.getElementById('vs-scenes-container')?.addEventListener('click', (e) => {
             const rmBtn = e.target.closest('button[data-remove-scene]');
             if (!rmBtn || rmBtn.disabled) return;
@@ -1934,6 +2023,15 @@
             renderSceneInputs(values);
         });
         document.getElementById('btn-generate-ai-assets')?.addEventListener('click', handleGenerateAssets);
+        document.getElementById('btn-cancel-ai-gen')?.addEventListener('click', () => {
+            if (generationAbortController) {
+                generationAbortController.abort();
+                generationAbortController = null;
+            }
+            setCancelGenVisible(false);
+            updateStudioProgress(0, 'Đã hủy tiến trình AI theo yêu cầu.', 'error');
+            App.toast.show('Đã dừng tiến trình AI.', 'info');
+        });
         document.getElementById('btn-export-video')?.addEventListener('click', handleExportVideo);
         document.getElementById('btn-share-video')?.addEventListener('click', handleShareExportedVideo);
         document.getElementById('btn-regen-social')?.addEventListener('click', handleRegenSocialCaption);
@@ -2045,6 +2143,8 @@
         openFromScratch,
         openFromTemplate,
         openFromUserScript,
+        ensureWorkspaceReady,
+        abortActiveTasks: cancelOngoingRequests,
         close
     };
 })(window);

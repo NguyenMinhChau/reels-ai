@@ -13,17 +13,19 @@
     let currentSeriesResult = null;
     let seriesAbortController = null;
 
-    function open(initialTopic = '') {
-        const modal = document.getElementById('series-modal');
-        if (!modal) return;
-        const topicEl = document.getElementById('series-topic-input');
+    function ensureReady() {
         const dateEl = document.getElementById('series-start-date');
-        if (topicEl && initialTopic) topicEl.value = initialTopic;
         if (dateEl && !dateEl.value) {
             dateEl.value = getDefaultTomorrowSchedule(20, 0);
         }
-        modal.classList.remove('hidden');
-        setTimeout(() => topicEl?.focus(), 50);
+    }
+
+    function open(initialTopic = '') {
+        const topicEl = document.getElementById('series-topic-input');
+        ensureReady();
+        if (topicEl && initialTopic) topicEl.value = initialTopic;
+        App.router.switchTab('series');
+        setTimeout(() => topicEl?.focus(), 60);
     }
 
     function close() {
@@ -33,7 +35,7 @@
         }
         const btn = document.getElementById('btn-generate-series');
         if (btn) btn.disabled = false;
-        document.getElementById('series-modal')?.classList.add('hidden');
+        App.router.switchBack?.();
     }
 
     function renderSeriesPreview(seriesData) {
@@ -51,10 +53,10 @@
 
         listEl.innerHTML = `
             <div class="flex items-center justify-between gap-2 px-1">
-                <h4 class="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                <h4 class="text-sm font-extrabold text-[#0c1b21] dark:text-white truncate">
                     📚 Seri: ${escapeHtml(seriesData.seriesTitle)} (${totalEps} tập)
                 </h4>
-                <span class="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 shrink-0">Lên lịch +1 ngày/tập</span>
+                <span class="text-[11px] font-bold text-[#16a34a] dark:text-emerald-300 shrink-0">Lên lịch +1 ngày/tập</span>
             </div>
         `;
 
@@ -63,29 +65,29 @@
             const dateText = App.utils.formatDateTimeVN(epSchedule);
             const card = document.createElement('div');
             card.className =
-                'bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-2xl p-3.5 space-y-2 shadow-sm';
+                'xood-surface rounded-2xl p-3.5 space-y-2';
             card.innerHTML = `
                 <div class="flex items-start justify-between gap-2">
                     <div class="min-w-0">
                         <div class="flex items-center gap-1.5 flex-wrap mb-1">
-                            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300">Tập ${ep.episodeNumber}/${totalEps}</span>
-                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300">${ep.scenes.length} cảnh lời thoại</span>
-                            <span class="text-[11px] text-slate-500 dark:text-slate-400"><i class="fa-regular fa-clock mr-1"></i>${escapeHtml(dateText)}</span>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-[#fff0e8] dark:bg-[#2a1c12] text-[#ff5900] dark:text-[#ff7a33] border border-[#ffe2cc] dark:border-[#ff5900]/30">Tập ${ep.episodeNumber}/${totalEps}</span>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#eef4ff] dark:bg-[#18233d] text-[#105aff] dark:text-[#709bff]">${ep.scenes.length} cảnh lời thoại</span>
+                            <span class="text-[11px] font-mono text-[#5a666c] dark:text-white/60"><i class="fa-regular fa-clock mr-1"></i>${escapeHtml(dateText)}</span>
                         </div>
-                        <h5 class="font-bold text-sm text-slate-900 dark:text-white">${escapeHtml(ep.title)}</h5>
+                        <h5 class="font-bold text-sm text-[#0c1b21] dark:text-white">${escapeHtml(ep.title)}</h5>
                     </div>
-                    <button type="button" data-open-series-ep="${idx}" class="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold shrink-0 cursor-pointer flex items-center gap-1.5 transition">
+                    <button type="button" data-open-series-ep="${idx}" class="px-3 py-1.5 rounded-xl bg-[#105aff] hover:bg-[#1e31a8] text-white text-xs font-bold shrink-0 cursor-pointer flex items-center gap-1.5 transition">
                         <i class="fa-solid fa-film"></i> <span>Quay ngay</span>
                     </button>
                 </div>
-                <p class="text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-900/60 p-2 rounded-xl border border-slate-100 dark:border-slate-700/60">
+                <p class="text-xs text-[#1f2c33] dark:text-white/80 bg-[#f7f9fc] dark:bg-[#1d2630] p-2 rounded-xl border border-[#e6e9ed] dark:border-white/10">
                     <strong>Mở đầu:</strong> "${escapeHtml(ep.hook)}"
                 </p>
-                <div class="text-[11px] text-slate-500 dark:text-slate-400 space-y-1 pl-1">
+                <div class="text-[11px] text-[#5a666c] dark:text-white/65 space-y-1 pl-1">
                     ${ep.scenes.slice(0, 3).map((s, sIdx) => `<p class="truncate">• Cảnh ${sIdx + 1}: ${escapeHtml(s)}</p>`).join('')}
-                    ${ep.scenes.length > 3 ? `<p class="italic text-indigo-600 dark:text-indigo-400">+ ${ep.scenes.length - 3} cảnh tiếp theo &amp; CTA nối tập sau...</p>` : ''}
+                    ${ep.scenes.length > 3 ? `<p class="italic text-[#105aff] dark:text-[#709bff]">+ ${ep.scenes.length - 3} cảnh tiếp theo &amp; CTA nối tập sau...</p>` : ''}
                 </div>
-                ${ep.cliffhanger ? `<p class="text-[11px] font-semibold text-rose-600 dark:text-rose-400">🔗 Móc nối tập kế: ${escapeHtml(ep.cliffhanger)}</p>` : ''}
+                ${ep.cliffhanger ? `<p class="text-[11px] font-semibold text-[#ff5900] dark:text-[#ff7a33]">🔗 Móc nối tập kế: ${escapeHtml(ep.cliffhanger)}</p>` : ''}
             `;
             listEl.appendChild(card);
         });
@@ -188,7 +190,6 @@
             const idx = parseInt(btn.dataset.openSeriesEp, 10);
             const ep = currentSeriesResult.episodes[idx];
             if (!ep) return;
-            close();
             App.videoStudio.open({
                 title: ep.title,
                 scenes: ep.scenes && ep.scenes.length > 0 ? ep.scenes : [ep.hook, ep.cta]
@@ -196,5 +197,5 @@
         });
     }
 
-    App.seriesModal = { init, open, close };
+    App.seriesModal = { init, open, ensureReady, close };
 })(window);

@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="vi">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+		<title>Workflow Node Builder — Reels Studio</title>
+		<link
+			rel="icon"
+			type="image/svg+xml"
+			href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Crect width='120' height='120' rx='32' fill='%230C1B21'/%3E%3Cpath d='M30 32L58 60L30 88' stroke='%23105AFF' stroke-width='14' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Cpath d='M90 32L62 60L90 88' stroke='%234079FF' stroke-width='14' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Ccircle cx='60' cy='60' r='10' fill='%23FF5900'/%3E%3C/svg%3E"
+		/>
+		<script>
+			try {
+				if (localStorage.getItem('reels_studio_theme') === 'dark') {
+					document.documentElement.classList.add('dark');
+				}
+			} catch (e) {}
+		</script>
+		<script src="https://cdn.tailwindcss.com"></script>
+		<script>
+			tailwind.config = {
+				darkMode: 'class',
+				theme: {
+					extend: {
+						fontFamily: {
+							sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+							mono: ['JetBrains Mono', 'Fira Code', 'ui-monospace', 'monospace'],
+						},
+						colors: {
+							xood: {
+								blue: '#105aff',
+								blue80: '#4079ff',
+								deep: '#1e31a8',
+								orange: '#ff5900',
+								orange80: '#ff7a33',
+								ink: '#0c1b21',
+								paper: '#f7f9fc',
+								line: '#e6e9ed',
+								dark: '#0e1419',
+								panel: '#161d24',
+							},
+						},
+					},
+				},
+			};
+		</script>
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+		<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+		<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+		<link rel="stylesheet" href="css/styles.css" />
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+					"three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
+					"@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3/lib/three-vrm.module.min.js"
+				}
+			}
+		</script>
+		<script>
+			setTimeout(function(){ if(document.body && !document.body.classList.contains('xood-ready')) document.body.classList.add('xood-ready'); }, 350);
+		</script>
+		<noscript><style>body{opacity:1!important}</style></noscript>
+
+		<script defer src="js/config.js"></script>
+		<script defer src="js/utils.js"></script>
+		<script defer src="js/store.js"></script>
+		<script defer src="js/services/geminiApi.js"></script>
+		<script defer src="js/ui/toast.js"></script>
+		<script defer src="js/ui/shell.js"></script>
+		<script defer src="js/ui/modals.js"></script>
+		<script defer src="js/ui/workflowBuilder.js"></script>
+		<script defer src="js/app.js"></script>
+	</head>
+	<body
+		data-page="builder"
+		class="xood-hero-wash text-[#0c1b21] dark:text-white/90 antialiased min-h-screen flex flex-col selection:bg-[#eef4ff] selection:text-[#105aff] dark:selection:bg-[#18233d] dark:selection:text-[#709bff] transition-colors duration-200"
+	>
+		<main id="page-main" class="flex-1 min-w-0 px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4">
+			<section id="view-builder" class="space-y-4">
+				<!-- Builder Top Chrome Bar -->
+				<div class="xood-surface rounded-2xl p-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3">
+					<div class="flex items-center gap-3 min-w-0">
+						<div class="w-9 h-9 rounded-xl bg-[#0c1b21] text-[#709bff] border border-white/15 flex items-center justify-center shrink-0">
+							<i class="fa-solid fa-diagram-project text-sm"></i>
+						</div>
+						<div class="min-w-0">
+							<div class="flex items-center gap-2 flex-wrap">
+								<h2 class="text-sm sm:text-base font-extrabold text-[#0c1b21] dark:text-white truncate">builder / studio / reels-2d-pipeline</h2>
+								<span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#eef4ff] dark:bg-[#18233d] text-[#105aff] dark:text-[#709bff]">NODE FLOW</span>
+							</div>
+							<p class="text-[11px] text-[#5a666c] dark:text-white/60 truncate">Kéo-thả các Node để sắp xếp, bấm vào từng Node để chỉnh thông số hoặc chạy Pipeline AI tự động.</p>
+						</div>
+					</div>
+					<div class="flex items-center gap-2 flex-wrap shrink-0">
+						<button type="button" id="btn-wb-reset" class="h-9 px-3 rounded-xl bg-[#f7f9fc] dark:bg-[#1d2630] border border-[#e6e9ed] dark:border-white/10 text-xs font-bold text-[#5a666c] dark:text-white/75 hover:text-[#0c1b21] cursor-pointer inline-flex items-center gap-1.5">
+							<i class="fa-solid fa-rotate-left text-[11px]"></i><span>Đặt lại</span>
+						</button>
+						<button type="button" id="btn-wb-open-studio" class="hidden h-9 px-3.5 rounded-xl bg-[#0c1b21] hover:bg-[#1f2c33] text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1.5">
+							<i class="fa-solid fa-film text-[11px]"></i><span>Mở Studio 2D</span>
+						</button>
+						<button type="button" id="btn-wb-open-editor" class="hidden h-9 px-3.5 rounded-xl xood-btn-accent text-xs font-bold cursor-pointer inline-flex items-center gap-1.5">
+							<i class="fa-solid fa-sliders text-[11px]"></i><span>Mở Video Editor</span>
+						</button>
+						<button type="button" id="btn-wb-run" class="h-9 px-4 rounded-xl xood-btn-primary text-xs font-extrabold cursor-pointer inline-flex items-center gap-1.5">
+							<i class="fa-solid fa-play text-[10px]"></i><span>Chạy Workflow AI</span>
+						</button>
+					</div>
+				</div>
+
+				<!-- Split Node Graph Stage + Right Inspector -->
+				<div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+					<div class="xl:col-span-8 xood-builder-stage rounded-3xl border border-[#e6e9ed] dark:border-white/10 overflow-x-auto">
+						<div id="wb-canvas" class="relative min-w-[820px] h-[420px] sm:h-[460px]">
+							<svg id="wb-edges-svg" class="absolute inset-0 w-full h-full pointer-events-none"></svg>
+							<div id="wb-nodes-layer" class="absolute inset-0"></div>
+						</div>
+					</div>
+					<aside class="xl:col-span-4 xood-surface rounded-3xl p-4 sm:p-5">
+						<div id="wb-inspector-body"></div>
+					</aside>
+				</div>
+			</section>
+		</main>
+	</body>
+</html>

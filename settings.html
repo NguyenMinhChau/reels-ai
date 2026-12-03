@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="vi">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+		<title>Cài Đặt AI & Sao Lưu — Reels Studio</title>
+		<link
+			rel="icon"
+			type="image/svg+xml"
+			href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Crect width='120' height='120' rx='32' fill='%230C1B21'/%3E%3Cpath d='M30 32L58 60L30 88' stroke='%23105AFF' stroke-width='14' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Cpath d='M90 32L62 60L90 88' stroke='%234079FF' stroke-width='14' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Ccircle cx='60' cy='60' r='10' fill='%23FF5900'/%3E%3C/svg%3E"
+		/>
+		<script>
+			try {
+				if (localStorage.getItem('reels_studio_theme') === 'dark') {
+					document.documentElement.classList.add('dark');
+				}
+			} catch (e) {}
+		</script>
+		<script src="https://cdn.tailwindcss.com"></script>
+		<script>
+			tailwind.config = {
+				darkMode: 'class',
+				theme: {
+					extend: {
+						fontFamily: {
+							sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+							mono: ['JetBrains Mono', 'Fira Code', 'ui-monospace', 'monospace'],
+						},
+						colors: {
+							xood: {
+								blue: '#105aff',
+								blue80: '#4079ff',
+								deep: '#1e31a8',
+								orange: '#ff5900',
+								orange80: '#ff7a33',
+								ink: '#0c1b21',
+								paper: '#f7f9fc',
+								line: '#e6e9ed',
+								dark: '#0e1419',
+								panel: '#161d24',
+							},
+						},
+					},
+				},
+			};
+		</script>
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+		<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+		<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+		<link rel="stylesheet" href="css/styles.css" />
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+					"three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
+					"@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3/lib/three-vrm.module.min.js"
+				}
+			}
+		</script>
+		<script>
+			setTimeout(function(){ if(document.body && !document.body.classList.contains('xood-ready')) document.body.classList.add('xood-ready'); }, 350);
+		</script>
+		<noscript><style>body{opacity:1!important}</style></noscript>
+
+		<script defer src="js/config.js"></script>
+		<script defer src="js/utils.js"></script>
+		<script defer src="js/store.js"></script>
+		<script defer src="js/services/geminiApi.js"></script>
+		<script defer src="js/ui/toast.js"></script>
+		<script defer src="js/ui/shell.js"></script>
+		<script defer src="js/ui/modals.js"></script>
+
+		<script defer src="js/app.js"></script>
+	</head>
+	<body
+		data-page="settings"
+		class="xood-hero-wash text-[#0c1b21] dark:text-white/90 antialiased min-h-screen flex flex-col selection:bg-[#eef4ff] selection:text-[#105aff] dark:selection:bg-[#18233d] dark:selection:text-[#709bff] transition-colors duration-200"
+	>
+		<main id="page-main" class="flex-1 min-w-0 px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-5">
+			<section id="view-settings" class="space-y-5">
+<div class="xood-home-band rounded-3xl p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+					<div class="space-y-1 min-w-0">
+						<div class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-white/85 dark:bg-[#0e1419]/80 border border-[#e6e9ed] dark:border-white/10 text-[10px] font-mono font-bold text-[#105aff] dark:text-[#709bff]">
+							<i class="fa-solid fa-key text-[9px]"></i>
+							<span>WORKSPACE SETTINGS • LOCAL PRIVACY</span>
+						</div>
+						<h2 class="text-lg sm:text-2xl font-black text-[#0c1b21] dark:text-white tracking-tight">
+							Cài Đặt AI, Model Free Tier &amp; Sao Lưu Dữ Liệu
+						</h2>
+						<p class="text-xs text-[#5a666c] dark:text-white/65">
+							API Key được lưu cục bộ 100% trên trình duyệt của bạn, hỗ trợ tự quét model Gemini/Gemma Free tốc độ cao.
+						</p>
+					</div>
+					<button
+						type="button"
+						data-back-tab="library"
+						class="h-9 px-3.5 rounded-full bg-white dark:bg-[#1d2630] border border-[#e6e9ed] dark:border-white/15 hover:bg-[#eef1f6] text-xs font-bold text-[#0c1b21] dark:text-white inline-flex items-center gap-1.5 transition shrink-0 self-start sm:self-center cursor-pointer"
+					>
+						<i class="fa-solid fa-arrow-left text-[11px]"></i>
+						<span>Về Trang chủ</span>
+					</button>
+				</div>
+
+				<div class="xood-surface rounded-3xl p-5 sm:p-6 max-w-3xl space-y-6">
+					<form id="settings-form" class="space-y-3">
+						<div>
+							<div class="flex items-center justify-between gap-2 mb-1 flex-wrap">
+								<label
+									for="input-gemini-api-key"
+									class="block text-xs font-bold text-[#1f2c33] dark:text-white/80"
+									>Gemini API Key Miễn Phí (Lưu cục bộ trên trình duyệt)</label
+								>
+								<a
+									href="https://aistudio.google.com/apikey"
+									target="_blank"
+									rel="noopener noreferrer"
+									class="text-[11px] font-extrabold text-[#105aff] dark:text-[#709bff] hover:underline flex items-center gap-1"
+								>
+									<i class="fa-solid fa-up-right-from-square text-[10px]"></i>
+									<span>Lấy Key Free tại Google AI Studio</span>
+								</a>
+							</div>
+							<div class="relative flex items-center">
+								<input
+									type="password"
+									id="input-gemini-api-key"
+									autocomplete="off"
+									placeholder="AIzaSy..."
+									class="w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-[#d0d5db] dark:border-white/15 bg-white dark:bg-[#0e1419] text-sm font-mono focus:outline-none focus:border-[#105aff]"
+								/>
+								<button
+									type="button"
+									id="btn-toggle-api-key"
+									class="absolute right-3 text-[#8a949a] hover:text-[#0c1b21] dark:hover:text-white cursor-pointer"
+									title="Hiện / Ẩn"
+								>
+									<i id="icon-toggle-api-key" class="fa-regular fa-eye"></i>
+								</button>
+							</div>
+							<p class="text-[11px] text-[#5a666c] dark:text-white/60 mt-1.5">
+								Dùng để tự động Dump kịch bản mới, viết lại lời thoại, tạo giọng
+								đọc AI &amp; hoạt hình 2D. Đã tích hợp cache &amp; giới hạn đồng
+								thời để không bao giờ spam API.
+							</p>
+						</div>
+
+						<div>
+							<div class="flex items-center justify-between gap-2 mb-1 flex-wrap">
+								<label
+									for="setting-text-model"
+									class="block text-xs font-bold text-[#1f2c33] dark:text-white/80"
+									>Model AI Viết Kịch Bản (Free Tier)</label
+								>
+								<span id="setting-models-status" class="text-[11px] font-bold text-[#16a34a] dark:text-emerald-300">Tự quét model khả dụng</span>
+							</div>
+							<select
+								id="setting-text-model"
+								class="w-full h-10 px-3 rounded-xl border border-[#d0d5db] dark:border-white/15 bg-white dark:bg-[#0e1419] text-xs font-bold text-[#0c1b21] dark:text-white focus:outline-none focus:border-[#105aff]"
+							>
+								<option value="auto" selected>🤖 Tự động chọn Model Free tốt nhất trên Key (Khuyên dùng)</option>
+								<option value="gemini-4-hydrogen">⚡ Gemini 4 Hydrogen (Cân bằng nhanh, 1M context)</option>
+								<option value="gemini-3.5-flash-lite">🚀 Gemini 3.5 Flash-Lite (Siêu nhanh, Quota Free cao)</option>
+								<option value="gemini-3.1-flash-lite">💨 Gemini 3.1 Flash-Lite (Nhẹ, Phản hồi tức thì)</option>
+								<option value="gemini-4-argon">🧠 Gemini 4 Argon (Viết kịch bản sắc bén)</option>
+								<option value="gemini-4-neon">✨ Gemini 4 Neon (Tư duy nhanh thế hệ mới)</option>
+								<option value="gemma-4-31b-it">💎 Gemma 4 31B IT (Free 100%, Hạn mức cực rộng)</option>
+								<option value="gemma-4-26b-a4b-it">⚡ Gemma 4 26B MoE (Free 100%, Tốc độ cao)</option>
+							</select>
+							<p class="text-[11px] text-[#5a666c] dark:text-white/60 mt-1">
+								Ở chế độ Tự động, nếu model chính bận/không hỗ trợ trên Key của bạn, hệ thống tự quét toàn bộ model Free trên API Key để chạy tiếp (tối đa 22s/lần thử, không xoay treo).
+							</p>
+						</div>
+
+						<label
+							class="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#f7f9fc] dark:bg-[#1d2630] border border-[#e6e9ed] dark:border-white/10 cursor-pointer"
+						>
+							<div>
+								<span
+									class="block text-xs font-bold text-[#0c1b21] dark:text-white"
+									>Tự động AI Dump mỗi lần mở trang</span
+								>
+								<span
+									class="block text-[11px] text-[#5a666c] dark:text-white/60"
+									>Tự động sáng tạo 3 kịch bản mới (chỉ 1 lần/phiên mở trang,
+									không lặp lại)</span
+								>
+							</div>
+							<input
+								type="checkbox"
+								id="toggle-auto-dump-boot"
+								checked
+								class="w-4 h-4 accent-[#105aff] rounded cursor-pointer shrink-0"
+							/>
+						</label>
+
+						<div class="flex flex-wrap items-center gap-2">
+							<button
+								type="submit"
+								class="h-9 px-4 rounded-xl bg-[#105aff] hover:bg-[#1e31a8] text-white text-xs font-bold inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
+							>
+								Lưu Key
+							</button>
+							<button
+								type="button"
+								id="btn-test-api-key"
+								class="h-9 px-4 rounded-xl bg-[#dcfce7] dark:bg-emerald-500/15 hover:bg-emerald-100 text-[#16a34a] dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 text-xs font-bold cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+							>
+								<i class="fa-solid fa-plug-circle-check"></i>
+								<span>Kiểm tra kết nối</span>
+							</button>
+							<button
+								type="button"
+								id="btn-clear-api-key"
+								class="h-9 px-3.5 rounded-xl bg-[#f7f9fc] dark:bg-[#1d2630] border border-[#e6e9ed] dark:border-white/10 hover:bg-[#fee2e2] hover:text-[#dc2626] text-[#5a666c] dark:text-white/75 text-xs font-bold inline-flex items-center justify-center whitespace-nowrap cursor-pointer"
+							>
+								Xóa Key
+							</button>
+						</div>
+					</form>
+
+					<div
+						class="pt-4 border-t border-[#e6e9ed] dark:border-white/10 space-y-2.5"
+					>
+						<h4
+							class="text-xs font-extrabold uppercase tracking-wider text-[#8a949a]"
+						>
+							Sao lưu &amp; Khôi phục dữ liệu
+						</h4>
+						<div class="flex flex-wrap items-center gap-2">
+							<button
+								type="button"
+								id="btn-export-backup"
+								class="h-9 px-3.5 rounded-xl bg-[#f7f9fc] dark:bg-[#1d2630] border border-[#e6e9ed] dark:border-white/10 hover:bg-[#eef1f6] dark:hover:bg-[#25303c] text-xs font-bold text-[#0c1b21] dark:text-white cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+							>
+								<i class="fa-solid fa-file-export text-[#105aff]"></i> Xuất
+								JSON Backup
+							</button>
+							<label
+								class="h-9 px-3.5 rounded-xl bg-[#f7f9fc] dark:bg-[#1d2630] border border-[#e6e9ed] dark:border-white/10 hover:bg-[#eef1f6] dark:hover:bg-[#25303c] text-xs font-bold text-[#0c1b21] dark:text-white cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+							>
+								<i class="fa-solid fa-file-import text-[#16a34a]"></i> Khôi
+								phục từ JSON
+								<input
+									type="file"
+									id="input-import-backup"
+									accept="application/json,.json"
+									class="hidden"
+								/>
+							</label>
+							<button
+								type="button"
+								id="btn-reset-templates"
+								class="h-9 px-3.5 rounded-xl bg-[#fee2e2] dark:bg-rose-500/15 hover:bg-rose-200 text-[#dc2626] dark:text-rose-300 text-xs font-bold cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+							>
+								<i class="fa-solid fa-trash-can"></i> Xóa sạch kho kịch bản
+							</button>
+						</div>
+					</div>
+
+				</div>
+			</section>
+		</main>
+	</body>
+</html>

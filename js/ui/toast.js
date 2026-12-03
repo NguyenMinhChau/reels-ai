@@ -19,12 +19,12 @@
         const toast = document.createElement('div');
         const bgClass =
             type === 'success'
-                ? 'bg-slate-900 dark:bg-slate-800 text-white border border-slate-700/60'
+                ? 'bg-[#0c1b21] dark:bg-[#161d24] text-white border border-white/15'
                 : type === 'error'
-                    ? 'bg-rose-600 text-white border border-rose-500/60'
+                    ? 'bg-[#dc2626] text-white border border-rose-500/60'
                     : type === 'warning'
-                        ? 'bg-amber-500 text-slate-950 border border-amber-400/60'
-                        : 'bg-indigo-600 text-white border border-indigo-500/60';
+                        ? 'bg-[#ff5900] text-white border border-[#ff7a33]'
+                        : 'bg-[#105aff] text-white border border-[#4079ff]';
 
         const iconClass =
             type === 'success'
@@ -32,8 +32,8 @@
                 : type === 'error'
                     ? 'fa-circle-exclamation text-white'
                     : type === 'warning'
-                        ? 'fa-triangle-exclamation text-slate-950'
-                        : 'fa-circle-info text-indigo-100';
+                        ? 'fa-triangle-exclamation text-white'
+                        : 'fa-circle-info text-white';
 
         toast.className = `${bgClass} px-4 py-3 rounded-2xl shadow-xl text-xs sm:text-sm font-semibold flex items-center justify-between gap-3 transform transition-all duration-300 translate-y-2 opacity-0 pointer-events-auto max-w-sm`;
 

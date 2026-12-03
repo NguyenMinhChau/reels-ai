@@ -30,10 +30,16 @@
         return { views: 0, follows: 0 };
     }
 
+    function loadInitialRecentProjects() {
+        const saved = safeStorage.get(STORAGE_KEYS.RECENT_PROJECTS, null);
+        return Array.isArray(saved) ? saved.slice(0, 20) : [];
+    }
+
     const state = {
         templates: loadInitialTemplates(),
         userScripts: loadInitialScripts(),
         userGoals: loadInitialGoals(),
+        recentProjects: loadInitialRecentProjects(),
         activeTab: 'library',
         currentCategory: 'all',
         searchQuery: '',
@@ -49,6 +55,7 @@
         templates: new Set(),
         scripts: new Set(),
         goals: new Set(),
+        projects: new Set(),
         tab: new Set(),
         apiKey: new Set(),
         theme: new Set()
@@ -250,6 +257,38 @@
             const next = Boolean(enabled);
             state.autoDumpOnBoot = next;
             safeStorage.set(STORAGE_KEYS.AUTO_DUMP_ON_BOOT, next);
+        },
+
+        saveRecentProject(project) {
+            if (!project || !project.title) return null;
+            const cleanTitle = String(project.title).trim();
+            const entry = {
+                id: project.id || `proj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                title: cleanTitle,
+                scenes: Array.isArray(project.scenes) ? project.scenes.filter(Boolean).slice(0, 16) : [],
+                visualStyle: project.visualStyle || 'ai-layered-2d',
+                voice: project.voice || 'Aoede',
+                bgm: project.bgm || 'upbeat',
+                hashtags: project.hashtags || '',
+                duration: Number(project.duration) || 0,
+                updatedAt: new Date().toISOString()
+            };
+            const filtered = state.recentProjects.filter((p) => p.title.toLowerCase() !== cleanTitle.toLowerCase());
+            state.recentProjects = [entry, ...filtered].slice(0, 20);
+            safeStorage.set(STORAGE_KEYS.RECENT_PROJECTS, state.recentProjects);
+            notify('projects');
+            return entry;
+        },
+
+        removeRecentProject(id) {
+            const before = state.recentProjects.length;
+            state.recentProjects = state.recentProjects.filter((p) => p.id !== id);
+            if (state.recentProjects.length !== before) {
+                safeStorage.set(STORAGE_KEYS.RECENT_PROJECTS, state.recentProjects);
+                notify('projects');
+                return true;
+            }
+            return false;
         },
 
         exportBackup() {

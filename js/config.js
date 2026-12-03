@@ -16,7 +16,8 @@
             API_KEY: 'reels_studio_gemini_api_key',
             TEXT_MODEL: 'reels_studio_text_model',
             THEME: 'reels_studio_theme',
-            AUTO_DUMP_ON_BOOT: 'reels_studio_auto_dump_boot'
+            AUTO_DUMP_ON_BOOT: 'reels_studio_auto_dump_boot',
+            RECENT_PROJECTS: 'reels_studio_recent_projects_v1'
         },
         MAX_TEMPLATES: 120,
 
@@ -53,58 +54,58 @@
             MAX_RETRIES: 1,
             DUMP_COOLDOWN_MS: 3000,
             REWRITE_COOLDOWN_MS: 2000,
-            MAX_CACHE_ENTRIES: 40
+            MAX_CACHE_ENTRIES: 120
         },
 
         CATEGORY_BADGES: {
             office: {
                 label: '🏢 Công sở & Drama',
-                cls: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/30'
+                cls: 'bg-[#eef4ff] text-[#105aff] border-[#c0d4ff] dark:bg-[#18233d] dark:text-[#709bff] dark:border-[#2c3a66]'
             },
             career: {
                 label: '💼 IT / MKT / Sale',
-                cls: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/30'
+                cls: 'bg-[#eef4ff] text-[#1e31a8] border-[#c0d4ff] dark:bg-[#18233d] dark:text-[#709bff] dark:border-[#2c3a66]'
             },
             finance: {
                 label: '💰 Tài chính',
-                cls: 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-500/15 dark:text-teal-300 dark:border-teal-500/30'
+                cls: 'bg-[#dcfce7]/65 text-[#16a34a] border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
             },
             humor: {
                 label: '😂 Hài hước',
-                cls: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30'
+                cls: 'bg-[#fff0e8] text-[#ff5900] border-[#ffe2cc] dark:bg-[#2a1c12] dark:text-[#ff7a33] dark:border-[#ff5900]/30'
             },
             lifehack: {
                 label: '💡 Mẹo vặt',
-                cls: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
+                cls: 'bg-[#dcfce7]/65 text-[#16a34a] border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
             },
             warning: {
                 label: '⚠️ Cảnh báo',
-                cls: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30'
+                cls: 'bg-[#fee2e2]/70 text-[#dc2626] border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30'
             },
             reminder: {
                 label: '🔔 Nhắc nhở',
-                cls: 'bg-cyan-50 text-cyan-700 border-cyan-200 dark:bg-cyan-500/15 dark:text-cyan-300 dark:border-cyan-500/30'
+                cls: 'bg-[#eef4ff] text-[#105aff] border-[#c0d4ff] dark:bg-[#18233d] dark:text-[#709bff] dark:border-[#2c3a66]'
             },
             music: {
                 label: '🎵 Nhạc & Mood',
-                cls: 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200 dark:bg-fuchsia-500/15 dark:text-fuchsia-300 dark:border-fuchsia-500/30'
+                cls: 'bg-[#fff0e8] text-[#ff5900] border-[#ffe2cc] dark:bg-[#2a1c12] dark:text-[#ff7a33] dark:border-[#ff5900]/30'
             },
             vlog: {
                 label: '☕ Mini Vlog',
-                cls: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/15 dark:text-blue-300 dark:border-blue-500/30'
+                cls: 'bg-[#f7f9fc] text-[#1f2c33] border-[#e6e9ed] dark:bg-[#1d2630] dark:text-white/80 dark:border-white/15'
             },
             bts: {
                 label: '🎬 Sự thật',
-                cls: 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-500/15 dark:text-purple-300 dark:border-purple-500/30'
+                cls: 'bg-[#f7f9fc] text-[#1f2c33] border-[#e6e9ed] dark:bg-[#1d2630] dark:text-white/80 dark:border-white/15'
             }
         },
 
         SCENE_META: [
-            { badge: '1. Hook', cls: 'text-amber-700 bg-amber-100 dark:text-amber-300 dark:bg-amber-500/20', placeholder: 'Câu mở đầu 3 giây đầu gây tò mò...' },
-            { badge: '2. Bối cảnh', cls: 'text-indigo-700 bg-indigo-100 dark:text-indigo-300 dark:bg-indigo-500/20', placeholder: 'Thực trạng đời thường ai cũng gặp...' },
-            { badge: '3. Bước 1', cls: 'text-indigo-700 bg-indigo-100 dark:text-indigo-300 dark:bg-indigo-500/20', placeholder: 'Diễn biến / Cách làm chi tiết 1...' },
-            { badge: '4. Bước 2', cls: 'text-indigo-700 bg-indigo-100 dark:text-indigo-300 dark:bg-indigo-500/20', placeholder: 'Bí quyết đắt giá / Diễn biến 2...' },
-            { badge: '5. Kết/CTA', cls: 'text-emerald-700 bg-emerald-100 dark:text-emerald-300 dark:bg-emerald-500/20', placeholder: 'Thành quả & Kêu gọi Follow...' }
+            { badge: '1. Hook', cls: 'text-[#ff5900] bg-[#fff0e8] dark:text-[#ff7a33] dark:bg-[#2a1c12]', placeholder: 'Câu mở đầu 3 giây đầu gây tò mò...' },
+            { badge: '2. Bối cảnh', cls: 'text-[#105aff] bg-[#eef4ff] dark:text-[#709bff] dark:bg-[#18233d]', placeholder: 'Thực trạng đời thường ai cũng gặp...' },
+            { badge: '3. Bước 1', cls: 'text-[#105aff] bg-[#eef4ff] dark:text-[#709bff] dark:bg-[#18233d]', placeholder: 'Diễn biến / Cách làm chi tiết 1...' },
+            { badge: '4. Bước 2', cls: 'text-[#105aff] bg-[#eef4ff] dark:text-[#709bff] dark:bg-[#18233d]', placeholder: 'Bí quyết đắt giá / Diễn biến 2...' },
+            { badge: '5. Kết/CTA', cls: 'text-[#16a34a] bg-[#dcfce7] dark:text-emerald-300 dark:bg-emerald-500/20', placeholder: 'Thành quả & Kêu gọi Follow...' }
         ],
 
         MOTION_TYPES: ['zoomIn', 'panRight', 'zoomOut', 'panLeft', 'zoomIn', 'panRight'],

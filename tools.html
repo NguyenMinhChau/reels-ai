@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="vi">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+		<title>AI Creative Tools Hub — Reels Studio</title>
+		<link
+			rel="icon"
+			type="image/svg+xml"
+			href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Crect width='120' height='120' rx='32' fill='%230C1B21'/%3E%3Cpath d='M30 32L58 60L30 88' stroke='%23105AFF' stroke-width='14' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Cpath d='M90 32L62 60L90 88' stroke='%234079FF' stroke-width='14' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Ccircle cx='60' cy='60' r='10' fill='%23FF5900'/%3E%3C/svg%3E"
+		/>
+		<script>
+			try {
+				if (localStorage.getItem('reels_studio_theme') === 'dark') {
+					document.documentElement.classList.add('dark');
+				}
+			} catch (e) {}
+		</script>
+		<script src="https://cdn.tailwindcss.com"></script>
+		<script>
+			tailwind.config = {
+				darkMode: 'class',
+				theme: {
+					extend: {
+						fontFamily: {
+							sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+							mono: ['JetBrains Mono', 'Fira Code', 'ui-monospace', 'monospace'],
+						},
+						colors: {
+							xood: {
+								blue: '#105aff',
+								blue80: '#4079ff',
+								deep: '#1e31a8',
+								orange: '#ff5900',
+								orange80: '#ff7a33',
+								ink: '#0c1b21',
+								paper: '#f7f9fc',
+								line: '#e6e9ed',
+								dark: '#0e1419',
+								panel: '#161d24',
+							},
+						},
+					},
+				},
+			};
+		</script>
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+		<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+		<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+		<link rel="stylesheet" href="css/styles.css" />
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+					"three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
+					"@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3/lib/three-vrm.module.min.js"
+				}
+			}
+		</script>
+		<script>
+			setTimeout(function(){ if(document.body && !document.body.classList.contains('xood-ready')) document.body.classList.add('xood-ready'); }, 350);
+		</script>
+		<noscript><style>body{opacity:1!important}</style></noscript>
+
+		<script defer src="js/config.js"></script>
+		<script defer src="js/utils.js"></script>
+		<script defer src="js/store.js"></script>
+		<script defer src="js/services/geminiApi.js"></script>
+		<script defer src="js/ui/toast.js"></script>
+		<script defer src="js/ui/shell.js"></script>
+		<script defer src="js/ui/modals.js"></script>
+		<script defer src="js/ui/toolsHub.js"></script>
+		<script defer src="js/app.js"></script>
+	</head>
+	<body
+		data-page="tools"
+		class="xood-hero-wash text-[#0c1b21] dark:text-white/90 antialiased min-h-screen flex flex-col selection:bg-[#eef4ff] selection:text-[#105aff] dark:selection:bg-[#18233d] dark:selection:text-[#709bff] transition-colors duration-200"
+	>
+		<main id="page-main" class="flex-1 min-w-0 px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-5">
+			<section id="view-tools" class="space-y-5">
+				<!-- Hero Header -->
+				<div class="xood-home-band rounded-3xl p-4 sm:p-6 lg:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+					<div class="space-y-1.5 min-w-0">
+						<div class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-white/85 dark:bg-[#0e1419]/80 border border-[#e6e9ed] dark:border-white/10 text-[10px] font-mono font-bold text-[#105aff] dark:text-[#709bff]">
+							<span class="w-1.5 h-1.5 rounded-full bg-[#ff5900]"></span>
+							<span>XOOD AI TOOLS SUITE • REELS STUDIO</span>
+						</div>
+						<h2 class="text-xl sm:text-3xl font-black text-[#0c1b21] dark:text-white tracking-tight">
+							Kho Công Cụ AI Sáng Tạo Video Reels
+						</h2>
+						<p class="text-xs sm:text-sm text-[#5a666c] dark:text-white/65 max-w-2xl">
+							Chuyên biệt từng công cụ: Tạo Hook 3s đầu, Tách bài viết thành nhịp hoạt hình 2D, Kiểm duyệt chính sách &amp; Tạo Caption chuẩn Viral.
+						</p>
+					</div>
+					<div id="tools-cat-bar" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+						<button type="button" data-tool-cat="all" class="shrink-0 h-8 px-3.5 rounded-full text-xs font-bold bg-[#0c1b21] dark:bg-[#105aff] text-white cursor-pointer">Tất cả</button>
+						<button type="button" data-tool-cat="script" class="shrink-0 h-8 px-3.5 rounded-full text-xs font-bold bg-[#f7f9fc] dark:bg-[#1d2630] border border-[#e6e9ed] dark:border-white/10 text-[#5a666c] dark:text-white/75 hover:border-[#105aff] cursor-pointer">Kịch bản &amp; Hook</button>
+						<button type="button" data-tool-cat="video" class="shrink-0 h-8 px-3.5 rounded-full text-xs font-bold bg-[#f7f9fc] dark:bg-[#1d2630] border border-[#e6e9ed] dark:border-white/10 text-[#5a666c] dark:text-white/75 hover:border-[#105aff] cursor-pointer">Video &amp; 2D</button>
+						<button type="button" data-tool-cat="audit" class="shrink-0 h-8 px-3.5 rounded-full text-xs font-bold bg-[#f7f9fc] dark:bg-[#1d2630] border border-[#e6e9ed] dark:border-white/10 text-[#5a666c] dark:text-white/75 hover:border-[#105aff] cursor-pointer">Duyệt Chính Sách</button>
+					</div>
+				</div>
+
+				<!-- Tools Card Grid -->
+				<div id="tools-hub-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+
+				<!-- Live Tool Workbench -->
+				<div id="tool-workbench" class="xood-surface rounded-3xl overflow-hidden">
+					<div class="px-4 sm:px-6 py-3.5 bg-[#0c1b21] text-white flex flex-wrap items-center justify-between gap-2">
+						<div class="min-w-0">
+							<span class="text-[10px] font-mono font-bold text-[#ff7a33] uppercase tracking-wider">LIVE TOOL WORKBENCH</span>
+							<h3 id="tool-wb-title" class="text-sm sm:text-base font-extrabold truncate">AI Hook &amp; Tiêu Đề Triệu View</h3>
+							<p id="tool-wb-desc" class="text-[11px] text-white/65 truncate"></p>
+						</div>
+						<div class="flex items-center gap-2 shrink-0 flex-wrap">
+							<button type="button" id="btn-tool-to-studio" class="hidden h-8 px-3 rounded-full bg-[#105aff] hover:bg-[#1e31a8] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
+								<i class="fa-solid fa-film text-[10px]"></i><span>Mở Studio 2D</span>
+							</button>
+							<button type="button" id="btn-tool-to-editor" class="hidden h-8 px-3 rounded-full bg-[#ff5900] hover:bg-[#e04d00] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
+								<i class="fa-solid fa-sliders text-[10px]"></i><span>Mở Video Editor</span>
+							</button>
+						</div>
+					</div>
+					<div class="p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+						<div class="lg:col-span-5 space-y-3">
+							<div>
+								<label id="tool-wb-input-label" for="tool-wb-input" class="block text-xs font-bold text-[#1f2c33] dark:text-white/80 mb-1.5">Nhập nội dung đầu vào</label>
+								<textarea id="tool-wb-input" rows="5" class="w-full px-3.5 py-2.5 rounded-xl border border-[#d0d5db] dark:border-white/15 bg-[#f7f9fc] dark:bg-[#0e1419] text-xs sm:text-sm focus:outline-none focus:border-[#105aff]"></textarea>
+							</div>
+							<div id="tool-wb-extra" class="flex items-center gap-2 flex-wrap">
+								<select id="tool-wb-tone" class="h-10 px-3 rounded-xl border border-[#e6e9ed] dark:border-white/15 bg-white dark:bg-[#161d24] text-xs font-bold flex-1 min-w-[140px]">
+									<option value="viral" selected>🔥 Gu Triệu View</option>
+									<option value="funny">😂 Hài Xéo Xắt</option>
+									<option value="drama">⚠️ Kịch Tính / Sốc</option>
+									<option value="healing">🌙 Tâm Sự / Chữa Lành</option>
+								</select>
+								<select id="tool-wb-scenes" class="h-10 px-3 rounded-xl border border-[#e6e9ed] dark:border-white/15 bg-[#eef4ff] dark:bg-[#18233d] text-xs font-mono font-bold text-[#105aff] dark:text-[#709bff]">
+									<option value="5" selected>5 Hook (~30s)</option>
+									<option value="15">Kịch bản ~1 phút (15 cảnh)</option>
+									<option value="28">Kịch bản ~2 phút (28 cảnh)</option>
+									<option value="40">Kịch bản ~3 phút (40 cảnh)</option>
+								</select>
+							</div>
+							<button type="button" id="btn-tool-run" class="w-full h-10 px-4 rounded-xl xood-btn-primary text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer">
+								<i class="fa-solid fa-wand-magic-sparkles"></i>
+								<span>Chạy Công Cụ AI</span>
+							</button>
+						</div>
+						<div class="lg:col-span-7 xood-builder-stage rounded-2xl border border-[#e6e9ed] dark:border-white/10 p-4 min-h-[240px]">
+							<div id="tool-wb-output" class="space-y-2.5"></div>
+						</div>
+					</div>
+				</div>
+			</section>
+		</main>
+	</body>
+</html>

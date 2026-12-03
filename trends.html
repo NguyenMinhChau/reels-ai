@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="vi">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+		<title>Radar Tin Hot & Trend — Reels Studio</title>
+		<link
+			rel="icon"
+			type="image/svg+xml"
+			href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Crect width='120' height='120' rx='32' fill='%230C1B21'/%3E%3Cpath d='M30 32L58 60L30 88' stroke='%23105AFF' stroke-width='14' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Cpath d='M90 32L62 60L90 88' stroke='%234079FF' stroke-width='14' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Ccircle cx='60' cy='60' r='10' fill='%23FF5900'/%3E%3C/svg%3E"
+		/>
+		<script>
+			try {
+				if (localStorage.getItem('reels_studio_theme') === 'dark') {
+					document.documentElement.classList.add('dark');
+				}
+			} catch (e) {}
+		</script>
+		<script src="https://cdn.tailwindcss.com"></script>
+		<script>
+			tailwind.config = {
+				darkMode: 'class',
+				theme: {
+					extend: {
+						fontFamily: {
+							sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+							mono: ['JetBrains Mono', 'Fira Code', 'ui-monospace', 'monospace'],
+						},
+						colors: {
+							xood: {
+								blue: '#105aff',
+								blue80: '#4079ff',
+								deep: '#1e31a8',
+								orange: '#ff5900',
+								orange80: '#ff7a33',
+								ink: '#0c1b21',
+								paper: '#f7f9fc',
+								line: '#e6e9ed',
+								dark: '#0e1419',
+								panel: '#161d24',
+							},
+						},
+					},
+				},
+			};
+		</script>
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+		<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+		<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+		<link rel="stylesheet" href="css/styles.css" />
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+					"three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
+					"@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3/lib/three-vrm.module.min.js"
+				}
+			}
+		</script>
+		<script>
+			setTimeout(function(){ if(document.body && !document.body.classList.contains('xood-ready')) document.body.classList.add('xood-ready'); }, 350);
+		</script>
+		<noscript><style>body{opacity:1!important}</style></noscript>
+
+		<script defer src="js/config.js"></script>
+		<script defer src="js/utils.js"></script>
+		<script defer src="js/store.js"></script>
+		<script defer src="js/services/geminiApi.js"></script>
+		<script defer src="js/ui/toast.js"></script>
+		<script defer src="js/ui/shell.js"></script>
+		<script defer src="js/ui/modals.js"></script>
+		<script defer src="js/ui/libraryView.js"></script>
+		<script defer src="js/app.js"></script>
+	</head>
+	<body
+		data-page="trends"
+		class="xood-hero-wash text-[#0c1b21] dark:text-white/90 antialiased min-h-screen flex flex-col selection:bg-[#eef4ff] selection:text-[#105aff] dark:selection:bg-[#18233d] dark:selection:text-[#709bff] transition-colors duration-200"
+	>
+		<main id="page-main" class="flex-1 min-w-0 px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-5">
+			<section id="view-trends" class="space-y-4">
+<div class="xood-home-band rounded-3xl p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+					<div class="space-y-1 min-w-0">
+						<div class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-white/85 dark:bg-[#0e1419]/80 border border-[#e6e9ed] dark:border-white/10 text-[10px] font-mono font-bold text-[#105aff] dark:text-[#709bff]">
+							<span class="w-1.5 h-1.5 rounded-full bg-[#ff5900] animate-pulse"></span>
+							<span>GOOGLE SEARCH GROUNDED • POLICY SAFE</span>
+						</div>
+						<h2 class="text-lg sm:text-2xl font-black text-[#0c1b21] dark:text-white tracking-tight">
+							Radar Tin Nóng &amp; Xu Hướng Hôm Nay
+						</h2>
+						<p class="text-xs text-[#5a666c] dark:text-white/65">
+							Tổng hợp sự kiện nóng từ báo chí chính thống &amp; Google Search theo ngành, sẵn sàng dựng video 2D chỉ với 1 click.
+						</p>
+					</div>
+					<button
+						type="button"
+						data-back-tab="library"
+						class="h-9 px-3.5 rounded-full bg-white dark:bg-[#1d2630] border border-[#e6e9ed] dark:border-white/15 hover:bg-[#eef1f6] text-xs font-bold text-[#0c1b21] dark:text-white inline-flex items-center gap-1.5 transition shrink-0 self-start sm:self-center cursor-pointer"
+					>
+						<i class="fa-solid fa-arrow-left text-[11px]"></i>
+						<span>Về Trang chủ</span>
+					</button>
+				</div>
+
+				<div
+					id="daily-trends-panel"
+					class="xood-surface rounded-2xl p-4 sm:p-5 space-y-4"
+				>
+					<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#e6e9ed] dark:border-white/10">
+						<div class="flex items-center gap-2 flex-wrap min-w-0">
+							<i class="fa-solid fa-satellite-dish text-[#105aff] dark:text-[#709bff]"></i>
+							<span class="text-xs sm:text-sm font-extrabold text-[#0c1b21] dark:text-white">Nguồn tin kiểm chứng hôm nay</span>
+							<span id="daily-trends-date-badge" class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#dcfce7] dark:bg-emerald-500/20 text-[#16a34a] dark:text-emerald-300">
+								Đã đối chiếu nguồn Web
+							</span>
+						</div>
+						<div class="flex items-center gap-2 shrink-0 flex-wrap">
+							<select
+								id="daily-trend-niche"
+								class="h-9 px-3 rounded-xl border border-[#c0d4ff] dark:border-[#2c3a66] bg-[#f7f9fc] dark:bg-[#0e1419] text-xs font-bold text-[#0c1b21] dark:text-white focus:outline-none focus:border-[#105aff]"
+							>
+								<option value="all" selected>🌐 Tổng hợp VN hôm nay</option>
+								<option value="tech">🤖 Công nghệ &amp; AI</option>
+								<option value="finance">💰 Tài chính &amp; Cảnh báo</option>
+								<option value="health">🌿 Đời sống &amp; Sức khỏe</option>
+								<option value="social">🔥 Trend Công sở &amp; MXH</option>
+							</select>
+							<button
+								type="button"
+								id="btn-refresh-daily-trends"
+								class="h-9 px-4 rounded-xl bg-[#105aff] hover:bg-[#1e31a8] text-white text-xs font-bold transition cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+							>
+								<i class="fa-solid fa-rotate"></i>
+								<span>Cập nhật mới</span>
+							</button>
+							<button
+								type="button"
+								id="btn-close-trends-panel"
+								class="w-9 h-9 rounded-xl bg-[#f7f9fc] dark:bg-[#1d2630] border border-[#e6e9ed] dark:border-white/10 text-[#5a666c] hover:text-[#0c1b21] dark:hover:text-white inline-flex items-center justify-center cursor-pointer"
+								title="Quay lại trang trước"
+							>
+								<i class="fa-solid fa-xmark text-xs"></i>
+							</button>
+						</div>
+					</div>
+					<div id="daily-trends-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5"></div>
+				</div>
+			</section>
+		</main>
+	</body>
+</html>

@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="vi">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+		<title>Timeline Video Editor — Reels Studio</title>
+		<link
+			rel="icon"
+			type="image/svg+xml"
+			href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Crect width='120' height='120' rx='32' fill='%230C1B21'/%3E%3Cpath d='M30 32L58 60L30 88' stroke='%23105AFF' stroke-width='14' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Cpath d='M90 32L62 60L90 88' stroke='%234079FF' stroke-width='14' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Ccircle cx='60' cy='60' r='10' fill='%23FF5900'/%3E%3C/svg%3E"
+		/>
+		<script>
+			try {
+				if (localStorage.getItem('reels_studio_theme') === 'dark') {
+					document.documentElement.classList.add('dark');
+				}
+			} catch (e) {}
+		</script>
+		<script src="https://cdn.tailwindcss.com"></script>
+		<script>
+			tailwind.config = {
+				darkMode: 'class',
+				theme: {
+					extend: {
+						fontFamily: {
+							sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+							mono: ['JetBrains Mono', 'Fira Code', 'ui-monospace', 'monospace'],
+						},
+						colors: {
+							xood: {
+								blue: '#105aff',
+								blue80: '#4079ff',
+								deep: '#1e31a8',
+								orange: '#ff5900',
+								orange80: '#ff7a33',
+								ink: '#0c1b21',
+								paper: '#f7f9fc',
+								line: '#e6e9ed',
+								dark: '#0e1419',
+								panel: '#161d24',
+							},
+						},
+					},
+				},
+			};
+		</script>
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+		<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+		<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+		<link rel="stylesheet" href="css/styles.css" />
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+					"three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
+					"@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3/lib/three-vrm.module.min.js"
+				}
+			}
+		</script>
+		<script defer src="https://cdn.jsdelivr.net/npm/roughjs@4.6.6/bundled/rough.js"></script>
+		<script defer src="https://cdn.jsdelivr.net/npm/mediabunny/dist/bundles/mediabunny.cjs"></script>
+		<script defer src="https://cdn.jsdelivr.net/npm/@mediabunny/aac-encoder/dist/bundles/mediabunny-aac-encoder.js"></script>
+		<script defer src="https://cdn.jsdelivr.net/npm/mp4-muxer@5/build/mp4-muxer.js"></script>
+		<script defer src="https://cdn.jsdelivr.net/npm/webm-muxer@5/build/webm-muxer.js"></script>
+		<script>
+			setTimeout(function(){ if(document.body && !document.body.classList.contains('xood-ready')) document.body.classList.add('xood-ready'); }, 350);
+		</script>
+		<noscript><style>body{opacity:1!important}</style></noscript>
+
+		<script defer src="js/config.js"></script>
+		<script defer src="js/utils.js"></script>
+		<script defer src="js/store.js"></script>
+		<script defer src="js/services/geminiApi.js"></script>
+		<script defer src="js/services/stage3dEngine.js"></script>
+		<script defer src="js/services/motionGraphics.js"></script>
+		<script defer src="js/services/mediaEngine.js"></script>
+		<script defer src="js/ui/toast.js"></script>
+		<script defer src="js/ui/shell.js"></script>
+		<script defer src="js/ui/modals.js"></script>
+		<script defer src="js/ui/videoEditor.js"></script>
+		<script defer src="js/app.js"></script>
+	</head>
+	<body
+		data-page="video-editor"
+		class="xood-hero-wash text-[#0c1b21] dark:text-white/90 antialiased min-h-screen flex flex-col selection:bg-[#eef4ff] selection:text-[#105aff] dark:selection:bg-[#18233d] dark:selection:text-[#709bff] transition-colors duration-200"
+	>
+		<main id="page-main" class="flex-1 min-w-0 px-3 sm:px-6 lg:px-8 py-4 sm:py-5 space-y-4">
+			<section id="view-video-editor" class="space-y-4">
+				<!-- Top Editor Toolbar -->
+				<div class="xood-surface rounded-2xl p-3 sm:px-4 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+					<div class="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+						<span class="px-2.5 py-1 rounded-lg bg-[#0c1b21] text-white text-[10px] font-mono font-bold shrink-0">VIDEO EDITOR</span>
+						<input type="text" id="ve-project-title" placeholder="Tên dự án..." class="h-9 px-3 rounded-xl border border-[#e6e9ed] dark:border-white/15 bg-[#f7f9fc] dark:bg-[#0e1419] text-xs font-bold min-w-[160px] flex-1 sm:max-w-xs focus:outline-none focus:border-[#105aff]" />
+						<select id="ve-project-picker" class="h-9 px-2.5 rounded-xl border border-[#e6e9ed] dark:border-white/15 bg-white dark:bg-[#161d24] text-xs font-semibold max-w-xs truncate focus:outline-none focus:border-[#105aff]"></select>
+					</div>
+					<div class="flex flex-wrap items-center gap-2 shrink-0">
+						<button type="button" id="btn-ve-synth" class="h-9 px-3.5 rounded-xl xood-btn-primary text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer">
+							<i class="fa-solid fa-wand-magic-sparkles text-[11px]"></i><span>Dựng Giọng &amp; 2D AI</span>
+						</button>
+						<button type="button" id="btn-ve-export" class="h-9 px-3.5 rounded-xl bg-[#16a34a] hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer">
+							<i class="fa-solid fa-download text-[11px]"></i><span>Xuất MP4</span>
+						</button>
+					</div>
+				</div>
+
+				<!-- Export Ready Bar -->
+				<div id="ve-download-bar" class="hidden p-3 rounded-2xl bg-[#dcfce7]/70 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 flex items-center justify-between gap-2 flex-wrap">
+					<span class="text-xs font-bold text-[#0c1b21] dark:text-emerald-200"><i class="fa-solid fa-circle-check text-[#16a34a] mr-1.5"></i>Video Timeline đã sẵn sàng!</span>
+					<div class="flex items-center gap-2">
+						<a id="btn-ve-download" href="#" download="reels-editor.mp4" class="h-8 px-3 rounded-lg bg-[#16a34a] text-white text-xs font-bold inline-flex items-center gap-1.5"><i class="fa-solid fa-download"></i><span>Tải Video</span></a>
+						<a id="btn-ve-download-wav" href="#" download="reels-editor.wav" class="hidden h-8 px-3 rounded-lg bg-white dark:bg-[#1d2630] border border-emerald-300 text-xs font-mono font-bold text-[#16a34a] inline-flex items-center gap-1"><i class="fa-solid fa-file-audio"></i><span>.WAV</span></a>
+					</div>
+				</div>
+
+				<!-- 3-Column Editor Workspace: Clip Bin | Live Canvas | Inspector -->
+				<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+					<!-- Left: Scene Clip Bin -->
+					<div class="lg:col-span-3 xood-surface rounded-2xl p-3 space-y-2.5">
+						<div class="flex items-center justify-between">
+							<span class="text-xs font-extrabold uppercase tracking-wider text-[#5a666c] dark:text-white/65">Danh sách Clip</span>
+							<button type="button" id="btn-ve-add-clip" class="h-7 px-2.5 rounded-lg bg-[#eef4ff] dark:bg-[#18233d] text-[#105aff] dark:text-[#709bff] text-[11px] font-bold cursor-pointer">+ Thêm Clip</button>
+						</div>
+						<div class="space-y-1.5">
+							<div class="flex items-center gap-1.5">
+								<input type="text" id="ve-ai-topic" placeholder="Nhập chủ đề AI tạo clip..." class="flex-1 min-w-0 h-8 px-2.5 rounded-lg border border-[#e6e9ed] dark:border-white/15 bg-[#f7f9fc] dark:bg-[#0e1419] text-xs focus:outline-none focus:border-[#105aff]" />
+								<button type="button" id="btn-ve-ai-dump" class="h-8 px-2.5 rounded-lg xood-btn-accent text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer" title="AI Free tự viết các clip cho Timeline">
+									<i class="fa-solid fa-sparkles text-[10px]"></i><span>AI Tạo</span>
+								</button>
+							</div>
+							<select id="ve-ai-scenes" class="w-full h-7 px-2 rounded-lg border border-[#e6e9ed] dark:border-white/15 bg-[#eef4ff] dark:bg-[#18233d] text-[11px] font-mono font-bold text-[#105aff] dark:text-[#709bff]">
+								<option value="8">8 cảnh (~35s)</option>
+								<option value="15" selected>15 cảnh (~1 phút)</option>
+								<option value="22">22 cảnh (~1.5 phút)</option>
+								<option value="28">28 cảnh (~2 phút)</option>
+								<option value="40">40 cảnh (~3 phút)</option>
+								<option value="60">60 cảnh (~4.5 phút)</option>
+							</select>
+						</div>
+						<div id="ve-clip-bin" class="space-y-2 max-h-[320px] lg:max-h-[400px] overflow-y-auto pr-0.5"></div>
+					</div>
+
+					<!-- Center: Live Stage Preview -->
+					<div class="lg:col-span-5 xood-builder-stage rounded-3xl border border-[#e6e9ed] dark:border-white/10 p-4 flex flex-col items-center">
+						<div class="w-full flex items-center justify-between text-[11px] font-mono mb-2.5 px-2">
+							<span class="font-bold text-[#0c1b21] dark:text-white"><span class="inline-block w-2 h-2 rounded-full bg-[#ff5900] mr-1.5"></span>TIMELINE STAGE</span>
+							<span id="ve-timecode" class="text-[#5a666c] dark:text-white/70">00:00 / 00:00</span>
+						</div>
+						<div class="relative w-full max-w-[235px] sm:max-w-[255px] aspect-[9/16] bg-[#0c1b21] rounded-[24px] p-1.5 shadow-xl border-4 border-[#1f2c33] dark:border-white/15">
+							<canvas id="ve-canvas" width="540" height="960" class="w-full h-full rounded-[18px] bg-[#0e1419] object-cover block"></canvas>
+						</div>
+						<div class="w-full max-w-[300px] mt-3 flex items-center gap-2 bg-[#0c1b21] text-white px-3 py-2 rounded-2xl">
+							<button type="button" id="btn-ve-play" class="w-8 h-8 rounded-full bg-white text-[#0c1b21] flex items-center justify-center shrink-0 cursor-pointer"><i id="ve-play-icon" class="fa-solid fa-play ml-0.5 text-xs"></i></button>
+							<input type="range" id="ve-scrubber" min="0" max="15" step="0.05" value="0" class="studio-scrubber flex-1 min-w-0" />
+							<button type="button" id="btn-ve-replay" class="w-7 h-7 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer"><i class="fa-solid fa-rotate-left text-[11px]"></i></button>
+						</div>
+					</div>
+
+					<!-- Right: Clip & Global Style Inspector -->
+					<div class="lg:col-span-4 xood-surface rounded-2xl p-4 space-y-3.5">
+						<div class="flex items-center justify-between border-b border-[#e6e9ed] dark:border-white/10 pb-2.5">
+							<span id="ve-inspector-badge" class="text-xs font-mono font-extrabold text-[#105aff]">CLIP #1</span>
+							<span id="ve-inspector-range" class="text-[11px] font-mono text-[#8a949a]">0.0s → 3.5s</span>
+						</div>
+						<div>
+							<label for="ve-clip-text" class="block text-xs font-bold text-[#1f2c33] dark:text-white/80 mb-1">Lời thoại của Clip</label>
+							<textarea id="ve-clip-text" rows="3" class="w-full px-3 py-2 rounded-xl border border-[#d0d5db] dark:border-white/15 bg-[#f7f9fc] dark:bg-[#0e1419] text-xs leading-relaxed focus:outline-none focus:border-[#105aff]"></textarea>
+						</div>
+						<div>
+							<div class="flex items-center justify-between text-xs mb-1">
+								<label for="ve-clip-duration" class="font-bold text-[#1f2c33] dark:text-white/80">Thời lượng hiển thị</label>
+								<span id="ve-clip-duration-val" class="font-mono font-bold text-[#ff5900]">3.5s</span>
+							</div>
+							<input type="range" id="ve-clip-duration" min="1.2" max="30" step="0.1" value="3.5" class="w-full accent-[#105aff] cursor-pointer" />
+						</div>
+						<div class="grid grid-cols-4 gap-1.5">
+							<button type="button" id="btn-ve-move-up" class="h-8 rounded-lg bg-[#f7f9fc] dark:bg-[#1d2630] border border-[#e6e9ed] dark:border-white/10 text-xs font-bold cursor-pointer" title="Đẩy lên"><i class="fa-solid fa-arrow-up"></i></button>
+							<button type="button" id="btn-ve-move-down" class="h-8 rounded-lg bg-[#f7f9fc] dark:bg-[#1d2630] border border-[#e6e9ed] dark:border-white/10 text-xs font-bold cursor-pointer" title="Đẩy xuống"><i class="fa-solid fa-arrow-down"></i></button>
+							<button type="button" id="btn-ve-dup-clip" class="h-8 rounded-lg bg-[#eef4ff] dark:bg-[#18233d] text-[#105aff] text-xs font-bold cursor-pointer" title="Nhân đôi"><i class="fa-regular fa-clone"></i></button>
+							<button type="button" id="btn-ve-del-clip" class="h-8 rounded-lg bg-[#fee2e2] dark:bg-rose-500/15 text-[#dc2626] text-xs font-bold cursor-pointer" title="Xóa Clip"><i class="fa-solid fa-trash"></i></button>
+						</div>
+
+						<div class="pt-3 border-t border-[#e6e9ed] dark:border-white/10 space-y-2.5">
+							<div>
+								<label for="ve-visual-style" class="block text-[11px] font-bold text-[#5a666c] dark:text-white/65 mb-1">Phong cách Hình ảnh</label>
+								<select id="ve-visual-style" class="w-full h-9 px-2.5 rounded-xl border border-[#e6e9ed] dark:border-white/15 bg-white dark:bg-[#0e1419] text-xs font-bold">
+									<option value="ai-layered-2d" selected>🎨 Hoạt Hình 2D AI Độc Bản 3 Lớp</option>
+									<option value="motion">🎬 Hoạt Hình 2D Đạo Diễn Nhanh</option>
+									<option value="rough-sketch">✏️ Vẽ Tay Sketchbook 2D (Rough.js)</option>
+									<option value="ui-motion">✨ Motion UI AI</option>
+									<option value="3d-cinema">🌐 Phim 3D Three.js + VRM</option>
+								</select>
+							</div>
+							<div class="grid grid-cols-2 gap-2">
+								<div>
+									<label for="ve-voice" class="block text-[11px] font-bold text-[#5a666c] dark:text-white/65 mb-1">Giọng AI</label>
+									<select id="ve-voice" class="w-full h-9 px-2 rounded-xl border border-[#e6e9ed] dark:border-white/15 bg-white dark:bg-[#0e1419] text-xs font-semibold">
+										<option value="Aoede">👩 Nữ Truyền Cảm</option>
+										<option value="Fenrir">👨 Nam Năng Lượng</option>
+										<option value="Puck">👨 Nam Vui Tươi</option>
+										<option value="Kore">👩 Nữ Sắc Nét</option>
+									</select>
+								</div>
+								<div>
+									<label for="ve-bgm" class="block text-[11px] font-bold text-[#5a666c] dark:text-white/65 mb-1">Nhạc nền</label>
+									<select id="ve-bgm" class="w-full h-9 px-2 rounded-xl border border-[#e6e9ed] dark:border-white/15 bg-white dark:bg-[#0e1419] text-xs font-semibold">
+										<option value="upbeat">🎶 Vui Tươi</option>
+										<option value="lofi">🎵 Lo-Fi Chill</option>
+										<option value="morning">☀️ Tích Cực</option>
+										<option value="alert">⚠️ Cảnh Báo</option>
+										<option value="healing">🌙 Chữa Lành</option>
+										<option value="none">🔇 Tắt nhạc</option>
+									</select>
+								</div>
+							</div>
+							<div class="flex items-center justify-between gap-2">
+								<span class="text-xs font-bold text-[#5a666c] dark:text-white/65">Phụ đề dưới video</span>
+								<select id="ve-subtitles" class="h-8 px-2.5 rounded-lg border border-[#e6e9ed] dark:border-white/15 bg-white dark:bg-[#0e1419] text-xs font-bold">
+									<option value="off" selected>🚫 Tắt</option>
+									<option value="on">💬 Hiện</option>
+								</select>
+							</div>
+						</div>
+					</div>
+				</div>
+
+				<!-- Bottom Multi-Track Timeline -->
+				<div class="xood-surface rounded-2xl p-3.5 space-y-2.5 overflow-x-auto">
+					<div class="flex items-center justify-between text-[11px] font-mono text-[#5a666c] dark:text-white/60">
+						<span class="font-bold text-[#0c1b21] dark:text-white"><i class="fa-solid fa-layer-group text-[#105aff] mr-1.5"></i>MULTI-TRACK TIMELINE (Bấm vào từng Clip để nhảy đúng giây)</span>
+						<span>V1: 2D Motion • A1: Voice &amp; BGM</span>
+					</div>
+					<div id="ve-timeline-clips" class="relative min-w-[600px] pt-5 pb-1 space-y-1.5">
+						<div id="ve-timeline-ruler" class="absolute top-0 left-0 right-0 h-4 border-b border-[#e6e9ed] dark:border-white/10"></div>
+						<div id="ve-playhead" style="left: 0%;" class="absolute top-0 bottom-0 w-0.5 bg-[#ff5900] z-20 pointer-events-none">
+							<span class="absolute -top-0.5 -left-1.5 w-3.5 h-3.5 rounded-full bg-[#ff5900] border-2 border-white shadow"></span>
+						</div>
+						<div id="ve-track-v1" class="flex items-center gap-1"></div>
+						<div id="ve-track-a1" class="flex items-center gap-1"></div>
+					</div>
+				</div>
+			</section>
+		</main>
+	</body>
+</html>

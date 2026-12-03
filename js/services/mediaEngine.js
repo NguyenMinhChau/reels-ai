@@ -528,12 +528,28 @@
         return targetCtx.createBuffer(1, Math.ceil(targetCtx.sampleRate * estSeconds), targetCtx.sampleRate);
     }
 
-    function loadImageFromUrl(src, crossOrigin = null) {
+    function loadImageFromUrl(src, crossOrigin = null, timeoutMs = 10000) {
         return new Promise((resolve, reject) => {
             const img = new Image();
+            let settled = false;
+            const timer = setTimeout(() => {
+                if (settled) return;
+                settled = true;
+                reject(new Error('Image load timeout'));
+            }, timeoutMs);
             if (crossOrigin) img.crossOrigin = crossOrigin;
-            img.onload = () => resolve(img);
-            img.onerror = (e) => reject(e);
+            img.onload = () => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                resolve(img);
+            };
+            img.onerror = (e) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                reject(e);
+            };
             img.src = src;
         });
     }

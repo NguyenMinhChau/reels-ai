@@ -35,13 +35,13 @@
         if (badge && dot && label) {
             if (hasKey) {
                 badge.className =
-                    'h-9 px-3 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 border border-emerald-200 dark:border-emerald-500/30 text-xs font-bold text-emerald-700 dark:text-emerald-300 transition inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap cursor-pointer';
-                dot.className = 'w-2 h-2 rounded-full bg-emerald-500 shrink-0';
+                    'h-9 px-3 rounded-xl bg-[#dcfce7] dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 border border-emerald-200 dark:border-emerald-500/30 text-xs font-bold text-[#16a34a] dark:text-emerald-300 transition inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap cursor-pointer';
+                dot.className = 'w-2 h-2 rounded-full bg-[#16a34a] shrink-0';
                 label.textContent = 'API Key Riêng';
             } else {
                 badge.className =
-                    'h-9 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 transition inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap cursor-pointer';
-                dot.className = 'w-2 h-2 rounded-full bg-indigo-500 shrink-0';
+                    'h-9 px-3 rounded-xl bg-[#fff0e8] dark:bg-[#2a1c12] hover:bg-[#ffe2cc] border border-[#ffe2cc] dark:border-[#ff5900]/30 text-xs font-bold text-[#ff5900] dark:text-[#ff7a33] transition inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap cursor-pointer';
+                dot.className = 'w-2 h-2 rounded-full bg-[#ff5900] shrink-0';
                 label.textContent = 'Cài API Key';
             }
         }
@@ -51,8 +51,8 @@
                 ? 'Đang kết nối Gemini API Key thật (Free Tier • có cache chống spam)'
                 : 'Chưa nhập Gemini API Key — bấm "Cài API Key" ở góc trên để dán Key Free từ Google AI Studio';
             studioNote.className = hasKey
-                ? 'text-[11px] text-emerald-700 dark:text-emerald-300 font-semibold'
-                : 'text-[11px] text-amber-700 dark:text-amber-300 font-semibold';
+                ? 'text-[11px] text-[#16a34a] dark:text-emerald-300 font-semibold'
+                : 'text-[11px] text-[#ff5900] dark:text-[#ff7a33] font-semibold';
         }
     }
 
@@ -146,8 +146,8 @@
         App.toast.show('Đã cập nhật chỉ số tiến độ kiếm tiền!');
     }
 
-    // ---- Settings / API Key / Backup Modal ----
-    function openSettingsModal() {
+    // ---- Settings / API Key / Backup Page ----
+    function syncSettingsForm() {
         const state = App.store.getState();
         const input = document.getElementById('input-gemini-api-key');
         if (input) {
@@ -164,11 +164,19 @@
         }
         const toggleIcon = document.getElementById('icon-toggle-api-key');
         if (toggleIcon) toggleIcon.className = 'fa-regular fa-eye';
-        document.getElementById('settings-modal')?.classList.remove('hidden');
+    }
+
+    function openSettingsModal() {
+        if (document.getElementById('settings-form')) {
+            syncSettingsForm();
+            document.getElementById('input-gemini-api-key')?.focus();
+        } else {
+            App.router.switchTab('settings');
+        }
     }
 
     function closeSettingsModal() {
-        document.getElementById('settings-modal')?.classList.add('hidden');
+        App.router.switchBack();
     }
 
     function handleSaveApiKey(e) {
@@ -182,7 +190,6 @@
         App.store.setTextModel(textModel);
         App.store.setApiKey(key);
         App.geminiApi.clearMediaCaches();
-        closeSettingsModal();
         App.toast.show(key.trim() ? `Đã lưu Gemini API Key (Model: ${textModel === 'auto' ? 'Tự động tối ưu' : textModel})!` : 'Đã xóa API Key.');
         if (key.trim() && App.store.getState().autoDumpOnBoot && App.libraryView?.maybeAutoDumpOnBoot) {
             App.libraryView.maybeAutoDumpOnBoot();
@@ -276,17 +283,12 @@
         reader.readAsText(file);
     }
 
-    function init() {
-        document.getElementById('script-form')?.addEventListener('submit', handleSaveScript);
-        document.getElementById('goal-form')?.addEventListener('submit', handleSaveGoals);
-        document.getElementById('settings-form')?.addEventListener('submit', handleSaveApiKey);
+    let globalsBound = false;
 
-        document.getElementById('btn-open-goal-mobile')?.addEventListener('click', openGoalModal);
-        document.getElementById('btn-open-goal-desktop')?.addEventListener('click', openGoalModal);
-        document.getElementById('btn-open-settings')?.addEventListener('click', openSettingsModal);
-        document.getElementById('api-status-badge')?.addEventListener('click', openSettingsModal);
-        document.getElementById('btn-new-script')?.addEventListener('click', () => openScriptModal());
-
+    function bindSettingsPage() {
+        const form = document.getElementById('settings-form');
+        if (!form) return;
+        form.addEventListener('submit', handleSaveApiKey);
         document.getElementById('btn-test-api-key')?.addEventListener('click', handleTestApiKey);
         document.getElementById('btn-toggle-api-key')?.addEventListener('click', handleToggleApiKeyVisibility);
         document.getElementById('btn-clear-api-key')?.addEventListener('click', () => {
@@ -303,57 +305,66 @@
             App.store.clearTemplates();
             App.toast.show('Đã xóa sạch kho kịch bản — sẵn sàng để AI tạo mới hoàn toàn!', 'info');
         });
+        syncSettingsForm();
+    }
 
-        // Close buttons & backdrop click
-        document.querySelectorAll('[data-close-modal]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const target = btn.getAttribute('data-close-modal');
-                if (target === 'script-modal') closeScriptModal();
-                else if (target === 'goal-modal') closeGoalModal();
-                else if (target === 'settings-modal') closeSettingsModal();
-                else if (target === 'series-modal') App.seriesModal?.close();
-                else if (target === 'video-studio-modal') App.videoStudio.close();
+    function init() {
+        if (!globalsBound) {
+            globalsBound = true;
+            document.getElementById('script-form')?.addEventListener('submit', handleSaveScript);
+            document.getElementById('goal-form')?.addEventListener('submit', handleSaveGoals);
+
+            document.getElementById('btn-open-goal-mobile')?.addEventListener('click', openGoalModal);
+            document.getElementById('btn-open-goal-desktop')?.addEventListener('click', openGoalModal);
+            document.getElementById('btn-open-settings')?.addEventListener('click', openSettingsModal);
+            document.getElementById('api-status-badge')?.addEventListener('click', openSettingsModal);
+            document.getElementById('btn-new-script')?.addEventListener('click', () => openScriptModal());
+
+            document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const target = btn.getAttribute('data-close-modal');
+                    if (target === 'script-modal') closeScriptModal();
+                    else if (target === 'goal-modal') closeGoalModal();
+                    else if (target === 'settings-modal') closeSettingsModal();
+                    else if (target === 'series-modal') App.seriesModal?.close();
+                    else if (target === 'video-studio-modal') App.videoStudio.close();
+                });
             });
-        });
 
-        ['script-modal', 'goal-modal', 'settings-modal', 'series-modal', 'video-studio-modal'].forEach((id) => {
-            const el = document.getElementById(id);
-            el?.addEventListener('click', (e) => {
-                if (e.target !== el) return;
-                if (id === 'video-studio-modal') App.videoStudio.close();
-                else if (id === 'series-modal') App.seriesModal?.close();
-                else el.classList.add('hidden');
+            ['script-modal', 'goal-modal'].forEach((id) => {
+                const el = document.getElementById(id);
+                el?.addEventListener('click', (e) => {
+                    if (e.target !== el) return;
+                    el.classList.add('hidden');
+                });
             });
-        });
 
-        document.addEventListener('keydown', (e) => {
-            if (e.key !== 'Escape') return;
-            if (!document.getElementById('video-studio-modal')?.classList.contains('hidden')) {
-                App.videoStudio.close();
-            } else if (!document.getElementById('series-modal')?.classList.contains('hidden')) {
-                App.seriesModal?.close();
-            } else if (!document.getElementById('settings-modal')?.classList.contains('hidden')) {
-                closeSettingsModal();
-            } else if (!document.getElementById('script-modal')?.classList.contains('hidden')) {
-                closeScriptModal();
-            } else if (!document.getElementById('goal-modal')?.classList.contains('hidden')) {
-                closeGoalModal();
-            }
-        });
+            document.addEventListener('keydown', (e) => {
+                if (e.key !== 'Escape') return;
+                if (!document.getElementById('script-modal')?.classList.contains('hidden')) {
+                    closeScriptModal();
+                } else if (!document.getElementById('goal-modal')?.classList.contains('hidden')) {
+                    closeGoalModal();
+                }
+            });
 
-        App.store.subscribe('goals', updateGoalUI);
-        App.store.subscribe('apiKey', updateApiStatusIndicator);
+            App.store.subscribe('goals', updateGoalUI);
+            App.store.subscribe('apiKey', updateApiStatusIndicator);
+        }
 
+        bindSettingsPage();
         updateGoalUI();
         updateApiStatusIndicator();
     }
 
     App.modals = {
         init,
+        bindSettingsPage,
         openScriptModal,
         openScriptModalFromTemplate,
         closeScriptModal,
         openGoalModal,
-        openSettingsModal
+        openSettingsModal,
+        syncSettingsForm
     };
 })(window);

@@ -137,6 +137,20 @@
         }
     }
 
+    async function readJsonWithTimeout(response, timeoutMs = 15000) {
+        let timer;
+        try {
+            return await Promise.race([
+                response.json(),
+                new Promise((_, reject) => {
+                    timer = setTimeout(() => reject(new ApiError('TIMEOUT', 'Đọc dữ liệu phản hồi AI bị quá thời gian.')), timeoutMs);
+                })
+            ]);
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
     async function fetchGeminiWithRetry(model, payload, { signal, apiKeyOverride, timeoutMs } = {}) {
         const apiKey = apiKeyOverride !== undefined ? String(apiKeyOverride).trim() : getApiKey();
         if (!apiKey) {
@@ -167,24 +181,24 @@
                     if (networkErr.name === 'AbortError') throw networkErr;
                     if (networkErr.code === 'TIMEOUT') {
                         if (attempt === API_POLICY.MAX_RETRIES) throw networkErr;
-                        await sleep(500, signal);
+                        await sleep(400, signal);
                         continue;
                     }
                     if (attempt === API_POLICY.MAX_RETRIES) {
                         throw new ApiError('NETWORK_ERROR', 'Không thể kết nối tới Gemini API. Kiểm tra lại mạng.');
                     }
-                    await sleep(900 * Math.pow(2, attempt), signal);
+                    await sleep(700 * Math.pow(2, attempt), signal);
                     continue;
                 }
 
                 if (response.ok) {
-                    return await response.json();
+                    return await readJsonWithTimeout(response, Math.min(20000, effectiveTimeout));
                 }
 
                 const status = response.status;
                 let errDetail = '';
                 try {
-                    const errJson = await response.json();
+                    const errJson = await readJsonWithTimeout(response, 8000);
                     errDetail = errJson?.error?.message || '';
                 } catch (_) {
                     // ignore non-json error body
@@ -204,26 +218,24 @@
                 if (status === 429 && /limit:\s*0|PerDay|daily|billing/i.test(errDetail)) {
                     const reason = /limit:\s*0/i.test(errDetail)
                         ? `Model ${model} có limit=0 (chưa bật Billing hoặc không có quota miễn phí).`
-                        : `Model ${model} đã hết hạn mức ngày (RPD). Đợi 5-6 phút sẽ không reset mà phải chờ qua ngày mới hoặc đổi Key.`;
+                        : `Model ${model} đã hết hạn mức ngày (RPD). Chờ qua ngày mới hoặc đổi Key.`;
                     throw new ApiError('QUOTA_EXHAUSTED', `${reason} (${errDetail.slice(0, 120)})`, 429);
                 }
 
+                // Fast switch on 429 so fallback loop moves immediately to another free model (e.g. Gemma/Flash-Lite)
+                if (status === 429) {
+                    const shortErr = errDetail ? ` — ${errDetail.slice(0, 120)}` : '';
+                    throw new ApiError('RATE_LIMITED', `Model ${model} chạm giới hạn 429${shortErr}`, 429);
+                }
+
                 const isRetryable = API_POLICY.RETRYABLE_STATUSES.includes(status);
-                const maxTries = status === 429 ? Math.min(1, API_POLICY.MAX_RETRIES) : API_POLICY.MAX_RETRIES;
-                if (!isRetryable || attempt >= maxTries) {
-                    if (status === 429) {
-                        const shortErr = errDetail ? ` — ${errDetail.slice(0, 120)}` : '';
-                        throw new ApiError('RATE_LIMITED', `Model ${model} chạm giới hạn 429${shortErr}`, 429);
-                    }
+                if (!isRetryable || attempt >= API_POLICY.MAX_RETRIES) {
                     throw new ApiError('SERVER_ERROR', errDetail || `Lỗi máy chủ Gemini (HTTP ${status}).`, status);
                 }
 
                 const retryAfterSec = parseInt(response.headers.get('Retry-After') || '0', 10);
-                if (status === 429 && retryAfterSec > 10) {
-                    throw new ApiError('RATE_LIMITED', `Model ${model} yêu cầu đợi ${retryAfterSec}s (429).`, 429);
-                }
-                const backoffMs = retryAfterSec > 0 ? retryAfterSec * 1000 : 2000 * Math.pow(2, attempt);
-                await sleep(Math.min(backoffMs, 5000), signal);
+                const backoffMs = retryAfterSec > 0 && retryAfterSec <= 5 ? retryAfterSec * 1000 : 1200 * Math.pow(2, attempt);
+                await sleep(Math.min(backoffMs, 3000), signal);
             }
         }, signal);
     }
@@ -252,15 +264,20 @@
     function scoreDiscoveredTextModel(id) {
         const lower = id.toLowerCase();
         if (lower === 'gemini-4-hydrogen') return 100;
+        if (lower === 'gemini-2.5-flash-lite') return 98;
         if (lower === 'gemini-3.5-flash-lite') return 96;
+        if (lower === 'gemini-2.5-flash') return 94;
         if (lower === 'gemini-3.1-flash-lite') return 92;
         if (lower === 'gemini-4-neon') return 90;
+        if (lower === 'gemini-2.0-flash-lite') return 89;
         if (lower === 'gemini-4-argon') return 88;
+        if (lower === 'gemini-2.0-flash') return 86;
         if (lower.includes('flash-lite')) return 84;
         if (lower.includes('flash')) return 80;
         if (lower.includes('hydrogen')) return 78;
         if (lower.startsWith('gemma-4-31b')) return 74;
         if (lower.startsWith('gemma-4')) return 70;
+        if (lower.startsWith('gemma-3-27b')) return 68;
         if (lower.includes('gemma')) return 62;
         if (lower.includes('pro')) return 55;
         return 40;
@@ -277,9 +294,9 @@
             const url = `${GEMINI_BASE_URL}?key=${encodeURIComponent(cleanKey)}&pageSize=100`;
             const res = await fetchWithTimeout(url, { method: 'GET' }, 8500, signal);
             if (!res.ok) return [];
-            const data = await res.json();
+            const data = await readJsonWithTimeout(res, 8500);
             const list = Array.isArray(data?.models) ? data.models : [];
-            const excludedRx = /embedding|imagen|nano-banana|image|tts|live|omni|genie|lyria|transcribe|robotics|computer-use|deep-research|decision|aqa/i;
+            const excludedRx = /embedding|imagen|nano-banana|image|tts|live|omni|genie|lyria|transcribe|robotics|computer-use|deep-research|decision|aqa|thinking|audio/i;
             const filtered = list
                 .filter((m) => Array.isArray(m?.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
                 .map((m) => String(m.name || '').replace(/^models\//, '').trim())
@@ -314,35 +331,57 @@
         return { ...payload, contents: nextContents, generationConfig: nextConfig };
     }
 
-    async function fetchTextWithFallback(payload, { signal, apiKeyOverride } = {}) {
+    async function fetchTextWithFallback(payload, { signal, apiKeyOverride, timeoutMs, maxAttempts = 5 } = {}) {
         const activeKey = apiKeyOverride !== undefined ? String(apiKeyOverride).trim() : getApiKey();
         if (!activeKey) {
             throw new ApiError('INVALID_API_KEY', 'Bạn chưa nhập Gemini API Key Free. Hãy bấm "Cài API Key" để dán key miễn phí.');
         }
         const preferred = App.store?.getState?.().textModel || 'auto';
-        const baseCandidates = [
-            preferred && preferred !== 'auto' ? preferred : null,
-            lastActiveTextModel || null,
-            MODELS.TEXT,
-            ...(MODELS.TEXT_FALLBACKS || [])
-        ].filter(Boolean);
-
         const cachedDiscovered = caches.modelsByKey.get(hashString(activeKey)) || [];
+        const staticCandidates = [MODELS.TEXT, ...(MODELS.TEXT_FALLBACKS || [])];
+
+        // When available models are already discovered for this key, prioritize them directly instead of wasting time on missing names
+        const initialList = cachedDiscovered.length > 0
+            ? [
+                  preferred && preferred !== 'auto' ? preferred : null,
+                  lastActiveTextModel && cachedDiscovered.includes(lastActiveTextModel) ? lastActiveTextModel : null,
+                  ...cachedDiscovered.slice(0, 8)
+              ]
+            : [
+                  preferred && preferred !== 'auto' ? preferred : null,
+                  lastActiveTextModel || null,
+                  ...staticCandidates
+              ];
+
         const tried = new Set();
         const queue = [];
-        [...baseCandidates, ...cachedDiscovered].forEach((m) => {
-            if (m && !tried.has(m) && !queue.includes(m)) queue.push(m);
+        initialList.filter(Boolean).forEach((m) => {
+            if (!queue.includes(m)) queue.push(m);
         });
 
         let lastErr = null;
         let didDiscoverLive = cachedDiscovered.length > 0;
+        const perCallTimeout = Number(timeoutMs) || API_POLICY.REQUEST_TIMEOUT_MS || 22000;
+        const maxWallMs = Math.max(perCallTimeout * 2.2, 48000);
+        const loopStartAt = Date.now();
+        let attemptCount = 0;
 
-        for (let idx = 0; idx < queue.length; idx++) {
+        for (let idx = 0; idx < queue.length && attemptCount < maxAttempts; idx++) {
+            if (signal && signal.aborted) throw new DOMException('Aborted', 'AbortError');
+            if (Date.now() - loopStartAt > maxWallMs && attemptCount >= 1) {
+                throw lastErr || new ApiError('TIMEOUT', 'Kết nối AI vượt thời gian chờ tổng thể. Vui lòng thử lại.');
+            }
             const modelName = queue[idx];
+            if (tried.has(modelName)) continue;
             tried.add(modelName);
+            attemptCount++;
             const adaptedPayload = adaptPayloadForModel(modelName, payload);
             try {
-                const res = await fetchGeminiWithRetry(modelName, adaptedPayload, { signal, apiKeyOverride, timeoutMs: API_POLICY.REQUEST_TIMEOUT_MS || 22000 });
+                const res = await fetchGeminiWithRetry(modelName, adaptedPayload, {
+                    signal,
+                    apiKeyOverride,
+                    timeoutMs: perCallTimeout
+                });
                 lastActiveTextModel = modelName;
                 return res;
             } catch (err) {
@@ -366,12 +405,16 @@
                 if (!didDiscoverLive && shouldFallback) {
                     didDiscoverLive = true;
                     const discovered = await discoverAvailableTextModels(activeKey, { signal });
-                    discovered.forEach((dm) => {
-                        if (!tried.has(dm) && !queue.includes(dm)) queue.push(dm);
-                    });
+                    if (discovered.length > 0) {
+                        // Prune remaining untested static names that do not exist on this key
+                        queue.length = idx + 1;
+                        discovered.slice(0, 8).forEach((dm) => {
+                            if (!tried.has(dm) && !queue.includes(dm)) queue.push(dm);
+                        });
+                    }
                 }
 
-                if (!shouldFallback || idx === queue.length - 1) {
+                if (!shouldFallback || idx === queue.length - 1 || attemptCount >= maxAttempts) {
                     throw err;
                 }
                 console.warn(`Text model ${modelName} unavailable (${err.status || err.code}), switching to ${queue[idx + 1]}`);
@@ -432,14 +475,24 @@
 - CHỐNG TIN GIẢ & SAI SỰ THẬT: Tuyệt đối KHÔNG tự bịa số liệu thống kê, tỷ lệ phần trăm giả ("98,7% chuyên gia...", "Đại học X vừa công bố...") hay trích dẫn nghiên cứu không có thật; nếu chia sẻ mẹo/kinh nghiệm, diễn đạt trung thực ("nhiều người thường gặp", "một thói quen hữu ích", "theo kinh nghiệm thực tế").
 - TUÂN THỦ CHÍNH SÁCH FACEBOOK REELS / TIKTOK / YOUTUBE SHORTS: Tuyệt đối KHÔNG cam kết chữa bệnh 100%, KHÔNG hứa làm giàu phi thực tế ("lãi 100%, không rủi ro"), KHÔNG kích động thù ghét/bạo lực, KHÔNG dụ tương tác spam ("tag 5 người nhận quà", "không follow sẽ xui").`;
 
-    async function dumpFreshScripts({ existingTitles, category, categoryLabel, customTopic = '', tone = 'viral', count = 5, signal }) {
+    async function dumpFreshScripts({ existingTitles, category, categoryLabel, customTopic = '', tone = 'viral', durationTarget = '30s', count = 5, signal }) {
         if (!getApiKey()) {
             throw new ApiError('INVALID_API_KEY', 'Bạn chưa nhập Gemini API Key Free. Hãy bấm "Cài API Key" để dán key miễn phí.');
         }
-        return dedupedCall(`dumpScripts:${category}:${hashString(customTopic)}`, async () => {
+        const durKey = String(durationTarget || '30s');
+        return dedupedCall(`dumpScripts:${category}:${tone}:${durKey}:${hashString(customTopic)}`, async () => {
             checkCooldown('dumpScripts', API_POLICY.DUMP_COOLDOWN_MS);
 
-            const targetCount = Math.max(3, Math.min(6, parseInt(count, 10) || 5));
+            const isLong = durKey === '1m' || durKey === '2m' || durKey === '3m';
+            const targetCount = isLong ? (durKey === '1m' ? 4 : 3) : Math.max(3, Math.min(6, parseInt(count, 10) || 5));
+            const bodyIdeaGuide = durKey === '3m'
+                ? 'Đúng 22–28 ý chi tiết (mỗi ý 14–22 từ, dùng ký tự "• " đầu dòng), triển khai sâu bối cảnh, ví dụ thực tế, phân tích đa chiều & cao trào (~3 phút đọc)'
+                : durKey === '2m'
+                    ? 'Đúng 15–20 ý chi tiết (mỗi ý 14–20 từ, dùng ký tự "• " đầu dòng), triển khai có dẫn chứng, ví dụ & bước ngoặt (~2 phút đọc)'
+                    : durKey === '1m'
+                        ? 'Đúng 10–13 ý mạch lạc (mỗi ý 12–18 từ, dùng ký tự "• " đầu dòng), có cao trào và bước ngoặt rõ ràng (~1 phút đọc)'
+                        : 'Đúng 5–6 ý ngắn (mỗi ý 12–20 từ, dùng ký tự "• " đầu dòng), nhịp cuốn, có cao trào hoặc bước ngoặt bất ngờ ở cuối';
+            const durExample = durKey === '3m' ? '"2m50s", "3m10s"' : durKey === '2m' ? '"1m55s", "2m15s"' : durKey === '1m' ? '"58s", "1m10s"' : '"28s", "32s"';
             const pickedDomains = [...CREATIVE_DOMAINS]
                 .sort(() => Math.random() - 0.5)
                 .slice(0, 4)
@@ -458,18 +511,18 @@
                     ? `Tập trung khai thác sâu và mới lạ trong ngách "${categoryLabel || category}", kết hợp các góc tiếp cận: (${pickedAngles}).`
                     : `Hãy chọn ngẫu nhiên các ngách đa dạng từ những lĩnh vực đời sống & nghề nghiệp sau để KHÔNG BAO GIỜ bị lặp: [${pickedDomains}], kết hợp góc khai thác: (${pickedAngles}).`;
 
-            const prompt = `Bạn là Creative Director chuyên viết kịch bản Facebook Reels / TikTok triệu view tại Việt Nam với nguồn ý tưởng vô tận.
-Hãy sáng tạo ĐÚNG ${targetCount} kịch bản Reels hoàn toàn MỚI LẠ, ĐỜI THỰC, ĐỌC LÊN NGHE NHƯ NGƯỜI THẬT KỂ CHUYỆN (tuyệt đối CẤM văn phong sách giáo khoa hay sáo rỗng).
+            const prompt = `Bạn là Creative Director chuyên viết kịch bản Facebook Reels / TikTok / YouTube Shorts triệu view tại Việt Nam với nguồn ý tưởng vô tận.
+Hãy sáng tạo ĐÚNG ${targetCount} kịch bản hoàn toàn MỚI LẠ, ĐỜI THỰC, ĐỌC LÊN NGHE NHƯ NGƯỜI THẬT KỂ CHUYỆN (tuyệt đối CẤM văn phong sách giáo khoa hay sáo rỗng).
 ${toneRule}
 ${CREATOR_ETHICS_AND_POLICY_RULE}
 ${categoryContext}
 QUY TẮC BẮT BUỘC:
 - Tuyệt đối KHÔNG trùng ý tưởng hoặc mô-típ với các tiêu đề đã có: [${(existingTitles || []).slice(0, 30).join('; ')}].
 - Hook (3 giây đầu): Tối đa 16 từ, đánh thẳng vào tình huống đời thật, drama nghề nghiệp, sai lầm mất tiền hoặc POV ai cũng từng dính.
-- Body: Đúng 5–6 ý ngắn (mỗi ý 12–20 từ, dùng ký tự "• " đầu dòng), nhịp cuốn, có cao trào hoặc bước ngoặt bất ngờ ở cuối.
+- Body: ${bodyIdeaGuide}.
 - CTA: Đặt câu hỏi mở kích thích đồng nghiệp/người cùng ngành/người xem vào bình luận hoặc tag nhau.
 - category: Chọn đúng 1 trong 10 giá trị: "office", "career", "finance", "humor", "lifehack", "warning", "reminder", "music", "vlog", "bts".
-- duration: Ví dụ "28s", "32s".
+- duration: Ví dụ ${durExample}.
 - viralScore: Từ "94%" đến "99%".
 - hashtags: 4-5 hashtag tiếng Việt không dấu.
 - Trả về đúng JSON Array gồm ${targetCount} object với các trường: title, category, duration, viralScore, hook, body, cta, hashtags.`;
@@ -498,7 +551,7 @@ QUY TẮC BẮT BUỘC:
                 }
             };
 
-            const result = await fetchTextWithFallback(payload, { signal });
+            const result = await fetchTextWithFallback(payload, { signal, timeoutMs: isLong ? 55000 : 28000 });
             const rawText = result?.candidates?.[0]?.content?.parts?.[0]?.text;
             if (!rawText) throw new ApiError('EMPTY_RESPONSE', 'Không nhận được phản hồi kịch bản từ AI');
             const parsed = safeExtractJsonFromText(rawText);
@@ -507,12 +560,17 @@ QUY TẮC BẮT BUỘC:
         });
     }
 
-    async function enhanceStorytelling({ title, draftLines, tone = 'viral', targetCount = 5, signal }) {
+    async function enhanceStorytelling({ title, draftLines, tone = 'viral', targetCount = 5, onProgress = null, signal }) {
         checkCooldown('rewriteStory', API_POLICY.REWRITE_COOLDOWN_MS);
 
-        const count = Math.max(5, Math.min(12, parseInt(targetCount, 10) || 5));
+        const count = Math.max(5, Math.min(65, parseInt(targetCount, 10) || 5));
         const toneRule = TONE_GUIDES[tone] || TONE_GUIDES.viral;
-        const prompt = `Bạn là biên kịch triệu view chuyên viết lời bình (voice-over) nhiều phân cảnh cho Facebook Reels / TikTok tại Việt Nam.
+        const CHUNK_SIZE = 15;
+        const wordPace = count >= 14 ? '14–22 từ (~4 giây/cảnh để người xem nghe sâu và cuốn hút)' : '12–20 từ (~2.5–3 giây/cảnh)';
+
+        return dedupedCall(`rewrite:${tone}:${count}:${hashString(title + draftLines.join('|'))}`, async () => {
+            if (count <= 16) {
+                const prompt = `Bạn là biên kịch triệu view chuyên viết lời bình (voice-over) nhiều phân cảnh cho Facebook Reels / TikTok tại Việt Nam.
 Hãy viết lại & mở rộng kịch bản sau thành đúng ${count} đoạn lời thoại (từng cảnh ngắn nối tiếp nhau) VĂN NÓI ĐỜI THƯỜNG thật cuốn, có cao trào, nghe như người thật đang kể chuyện cho bạn thân (TUYỆT ĐỐI CẤM giọng văn sách giáo khoa, báo chí hay chỉ đạo quay phim).
 ${toneRule}
 ${CREATOR_ETHICS_AND_POLICY_RULE}
@@ -521,30 +579,71 @@ Tiêu đề: "${title}"
 Ý tưởng gốc:
 ${draftLines.join('\n')}
 
-Yêu cầu nghiêm ngặt cho ĐÚNG ${count} cảnh (mỗi cảnh 12–22 từ, ngắn gọn 1–2 câu rõ ràng để đọc và đổi cảnh mượt mà):
+Yêu cầu nghiêm ngặt cho ĐÚNG ${count} cảnh (mỗi cảnh ${wordPace}):
 - Cảnh 1 (Hook 3 giây đầu): Mở đầu gây tò mò cực mạnh đánh thẳng tâm lý khiến người lướt phải khựng lại.
 - Các cảnh giữa (Cảnh 2 đến Cảnh ${count - 1}): Chia nhỏ diễn biến thành từng bước / từng tình huống chi tiết tăng dần cảm xúc, có cú ngoặt bất ngờ ở đoạn 2/3 cuối.
 - Cảnh ${count} (Chốt & CTA): Kết luận đắt giá hoặc đặt câu hỏi mở kích thích comment / theo dõi tiếp.`;
 
-        const payload = {
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: {
-                responseMimeType: 'application/json',
-                responseSchema: {
-                    type: 'ARRAY',
-                    items: { type: 'STRING' }
+                const payload = {
+                    contents: [{ parts: [{ text: prompt }] }],
+                    generationConfig: {
+                        responseMimeType: 'application/json',
+                        responseSchema: { type: 'ARRAY', items: { type: 'STRING' } }
+                    }
+                };
+                const result = await fetchTextWithFallback(payload, { signal, timeoutMs: count >= 12 ? 45000 : 26000 });
+                const raw = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+                const parsed = safeExtractJsonFromText(raw);
+                if (!Array.isArray(parsed) || parsed.length < Math.min(count, 4)) {
+                    throw new ApiError('INVALID_JSON', `AI chưa trả về đủ ${count} phân cảnh lời thoại`);
                 }
+                return parsed.slice(0, count).map((s) => String(s || '').trim()).filter(Boolean);
             }
-        };
 
-        return dedupedCall(`rewrite:${tone}:${count}:${hashString(title + draftLines.join('|'))}`, async () => {
-            const result = await fetchTextWithFallback(payload, { signal });
-            const raw = result?.candidates?.[0]?.content?.parts?.[0]?.text;
-            const parsed = safeExtractJsonFromText(raw);
-            if (!Array.isArray(parsed) || parsed.length < Math.min(count, 4)) {
-                throw new ApiError('INVALID_JSON', `AI chưa trả về đủ ${count} phân cảnh lời thoại`);
+            // Long-form multi-part storytelling (>16 scenes / 1-5 phút)
+            const totalParts = Math.ceil(count / CHUNK_SIZE);
+            const allScenes = [];
+            for (let partIdx = 0; partIdx < totalParts; partIdx++) {
+                const remain = count - allScenes.length;
+                const partNeed = Math.min(CHUNK_SIZE, remain);
+                const isFirst = partIdx === 0;
+                const isLast = partIdx === totalParts - 1;
+                const tailCtx = allScenes.slice(-3).map((s, idx) => `${allScenes.length - Math.min(3, allScenes.length) + idx + 1}. "${s}"`).join('\n');
+                if (onProgress) onProgress(partIdx + 1, totalParts, allScenes.length, count);
+
+                const partPrompt = `Bạn là biên kịch video dài (1–5 phút) chuyên viết lời bình kể chuyện cuốn hút cho Facebook Reels / YouTube Shorts / TikTok.
+Tiêu đề: "${title}"
+Ý tưởng gốc:
+${draftLines.join('\n')}
+${toneRule}
+${CREATOR_ETHICS_AND_POLICY_RULE}
+
+ĐÂY LÀ PHẦN ${partIdx + 1}/${totalParts} của kịch bản tổng ${count} cảnh (mỗi cảnh ${wordPace}).
+${isFirst
+    ? `- Cảnh 1 phải là Hook 3 giây cực cuốn; các cảnh còn lại mở đầu câu chuyện, đặt vấn đề và triển khai lớp lang đầu tiên. KHÔNG viết câu chào kết CTA ở phần này.`
+    : `- Các cảnh ngay trước đó vừa nói:\n${tailCtx}\n- HÃY VIẾT TIẾP LIỀN MẠCH từ ý cuối trên, đào sâu ví dụ thực tế / phân tích chi tiết / cú twist mới, TUYỆT ĐỐI KHÔNG lặp lại nội dung đã nói.${isLast ? ' Cảnh cuối cùng chốt thông điệp đắt giá & CTA bình luận/theo dõi.' : ' KHÔNG viết CTA kết video vì còn phần tiếp theo.'}`}
+Trả về đúng JSON Array gồm ${partNeed} chuỗi lời thoại tiếng Việt tự nhiên.`;
+
+                const payload = {
+                    contents: [{ parts: [{ text: partPrompt }] }],
+                    generationConfig: {
+                        responseMimeType: 'application/json',
+                        responseSchema: { type: 'ARRAY', items: { type: 'STRING' } }
+                    }
+                };
+                const res = await fetchTextWithFallback(payload, { signal, timeoutMs: 50000 });
+                const raw = res?.candidates?.[0]?.content?.parts?.[0]?.text;
+                const parsed = safeExtractJsonFromText(raw);
+                if (!Array.isArray(parsed) || parsed.length < 2) {
+                    if (allScenes.length >= 6) break;
+                    throw new ApiError('INVALID_JSON', `AI chưa trả về đủ Phần ${partIdx + 1}/${totalParts}`);
+                }
+                parsed.slice(0, partNeed).forEach((s) => {
+                    const clean = String(s || '').trim();
+                    if (clean) allScenes.push(clean);
+                });
             }
-            return parsed.slice(0, count).map((s) => String(s || '').trim()).filter(Boolean);
+            return allScenes.slice(0, count);
         });
     }
 
@@ -552,7 +651,7 @@ Yêu cầu nghiêm ngặt cho ĐÚNG ${count} cảnh (mỗi cảnh 12–22 từ,
         checkCooldown('generateSeries', API_POLICY.DUMP_COOLDOWN_MS);
 
         const epCount = Math.max(2, Math.min(8, parseInt(episodeCount, 10) || 5));
-        const scCount = Math.max(5, Math.min(12, parseInt(scenesPerEp, 10) || 8));
+        const scCount = Math.max(5, Math.min(35, parseInt(scenesPerEp, 10) || 8));
         const toneRule = TONE_GUIDES[tone] || TONE_GUIDES.viral;
 
         const prompt = `Bạn là Giám đốc Nội dung chuyên xây dựng CHUỖI SERI REELS/TIKTOK NHIỀU TẬP LIÊN HOÀN để khán giả theo dõi ngày này qua ngày khác.
@@ -599,7 +698,7 @@ QUY TẮC TIẾP NỐI CỐT TRUYỆN BẮT BUỘC:
         };
 
         return dedupedCall(`series:${tone}:${epCount}:${scCount}:${hashString(topic)}`, async () => {
-            const result = await fetchTextWithFallback(payload, { signal });
+            const result = await fetchTextWithFallback(payload, { signal, timeoutMs: scCount >= 14 ? 60000 : 35000 });
             const raw = result?.candidates?.[0]?.content?.parts?.[0]?.text;
             const parsed = safeExtractJsonFromText(raw);
             if (!parsed || !Array.isArray(parsed.episodes) || parsed.episodes.length === 0) {
@@ -624,7 +723,7 @@ QUY TẮC TIẾP NỐI CỐT TRUYỆN BẮT BUỘC:
         checkCooldown('nextEpisode', API_POLICY.REWRITE_COOLDOWN_MS);
 
         const nextEpNum = previousEpisodes.length + 1;
-        const scCount = Math.max(5, Math.min(12, parseInt(scenesPerEp, 10) || 8));
+        const scCount = Math.max(5, Math.min(35, parseInt(scenesPerEp, 10) || 8));
         const toneRule = TONE_GUIDES[tone] || TONE_GUIDES.viral;
         const historySummary = previousEpisodes
             .map((ep, i) => `Tập ${ep.episodeNumber || i + 1} (${ep.title}): Hook="${ep.hook}" | Móc câu="${ep.cliffhanger || ep.cta}"`)
@@ -682,67 +781,160 @@ Trả về đúng 1 JSON object có:
         });
     }
 
-    async function dumpTopicToStudioContent({ keyword, tone = 'viral', targetCount = 8, signal } = {}) {
+    async function dumpTopicToStudioContent({ keyword, tone = 'viral', targetCount = 8, onProgress = null, signal } = {}) {
         const cleanKw = String(keyword || '').trim();
         if (!cleanKw) {
             throw new ApiError('EMPTY_KEYWORD', 'Vui lòng nhập từ khóa chủ đề trước khi AI dump nội dung.');
         }
-        const count = Math.max(5, Math.min(12, parseInt(targetCount, 10) || 8));
+        const count = Math.max(5, Math.min(65, parseInt(targetCount, 10) || 8));
         const toneRule = TONE_GUIDES[tone] || TONE_GUIDES.viral;
-        const cacheKey = `kw-studio-v1:${tone}:${count}:${hashString(cleanKw.toLowerCase())}`;
+        const cacheKey = `kw-studio-v2:${tone}:${count}:${hashString(cleanKw.toLowerCase())}`;
         if (caches.prompts.has(cacheKey)) {
             return caches.prompts.get(cacheKey);
         }
+
+        const CHUNK_SIZE = 15;
+        const wordPace = count >= 14 ? '14–22 từ (~4 giây/cảnh để đủ chiều sâu thời lượng dài)' : '10–20 từ (~2–3 giây/cảnh)';
 
         return dedupedCall(cacheKey, async () => {
             if (!getApiKey()) {
                 throw new ApiError('INVALID_API_KEY', 'Bạn chưa nhập Gemini API Key Free. Hãy bấm "Cài API Key" để dán key miễn phí.');
             }
             checkCooldown('dumpKeywordStudio', API_POLICY.REWRITE_COOLDOWN_MS);
-            const prompt = `Bạn là Đạo Diễn & Biên Kịch Video Ngắn (Facebook Reels / TikTok / YouTube Shorts) hàng đầu Việt Nam.
+
+            if (count <= 16) {
+                const prompt = `Bạn là Đạo Diễn & Biên Kịch Video (Facebook Reels / TikTok / YouTube Shorts) hàng đầu Việt Nam.
 Từ khóa / Chủ đề người dùng nhập: "${cleanKw}"
 ${toneRule}
 ${CREATOR_ETHICS_AND_POLICY_RULE}
 
 NHIỆM VỤ:
-Dựa hoàn toàn vào từ khóa "${cleanKw}", tự sáng tạo ngay 1 kịch bản video ngắn hoàn chỉnh, văn nói tự nhiên đời thường, cuốn hút từ giây đầu tiên và khớp nhịp hoạt hình 2D:
+Dựa hoàn toàn vào từ khóa "${cleanKw}", tự sáng tạo ngay 1 kịch bản video hoàn chỉnh, văn nói tự nhiên đời thường, cuốn hút từ giây đầu tiên và khớp nhịp hoạt hình 2D:
 1. "title": Tiêu đề cực hút (tối đa 12 từ).
-2. "scenes": Mảng ĐÚNG ${count} câu lời thoại nối tiếp nhau theo diễn biến (mỗi câu 10–20 từ, đọc mượt mà trong ~2–3 giây/cảnh, có Hook cảnh 1 -> Thân bài/ví dụ thực tế/so sánh số liệu -> Chốt & CTA đặt câu hỏi ở cảnh cuối).
-3. "caption": Caption 2–3 đoạn ngắn sẵn sàng copy đăng Reels.
+2. "scenes": Mảng ĐÚNG ${count} câu lời thoại nối tiếp nhau theo diễn biến (mỗi câu ${wordPace}, có Hook cảnh 1 -> Thân bài/ví dụ thực tế/so sánh chi tiết -> Chốt & CTA đặt câu hỏi ở cảnh cuối).
+3. "caption": Caption 2–3 đoạn ngắn sẵn sàng copy đăng video.
 4. "hashtags": 5–7 hashtag tiếng Việt không dấu sát từ khóa "${cleanKw}".`;
 
-            const payload = {
-                contents: [{ parts: [{ text: prompt }] }],
-                generationConfig: {
-                    responseMimeType: 'application/json',
-                    responseSchema: {
-                        type: 'OBJECT',
-                        properties: {
-                            title: { type: 'STRING' },
-                            scenes: { type: 'ARRAY', items: { type: 'STRING' } },
-                            caption: { type: 'STRING' },
-                            hashtags: { type: 'STRING' }
-                        },
-                        required: ['title', 'scenes', 'caption', 'hashtags']
+                const payload = {
+                    contents: [{ parts: [{ text: prompt }] }],
+                    generationConfig: {
+                        responseMimeType: 'application/json',
+                        responseSchema: {
+                            type: 'OBJECT',
+                            properties: {
+                                title: { type: 'STRING' },
+                                scenes: { type: 'ARRAY', items: { type: 'STRING' } },
+                                caption: { type: 'STRING' },
+                                hashtags: { type: 'STRING' }
+                            },
+                            required: ['title', 'scenes', 'caption', 'hashtags']
+                        }
                     }
-                }
-            };
+                };
 
-            const res = await fetchTextWithFallback(payload, { signal });
-            const raw = res?.candidates?.[0]?.content?.parts?.[0]?.text;
-            const parsed = safeExtractJsonFromText(raw);
-            if (!parsed || !Array.isArray(parsed.scenes) || parsed.scenes.length < 3) {
-                throw new ApiError('INVALID_JSON', 'AI chưa trả về đủ các phân cảnh nội dung cho từ khóa này.');
+                const res = await fetchTextWithFallback(payload, { signal, timeoutMs: count >= 12 ? 45000 : 26000 });
+                const raw = res?.candidates?.[0]?.content?.parts?.[0]?.text;
+                const parsed = safeExtractJsonFromText(raw);
+                if (!parsed || !Array.isArray(parsed.scenes) || parsed.scenes.length < 3) {
+                    throw new ApiError('INVALID_JSON', 'AI chưa trả về đủ các phân cảnh nội dung cho từ khóa này.');
+                }
+                const scenes = parsed.scenes.slice(0, count).map((s) => String(s || '').trim()).filter(Boolean);
+                const caption = String(parsed.caption || '').trim();
+                const hashtags = String(parsed.hashtags || '').trim();
+                const out = {
+                    title: String(parsed.title || cleanKw).trim(),
+                    scenes,
+                    caption,
+                    hashtags,
+                    fullPost: [caption, hashtags].filter(Boolean).join('\n\n').trim()
+                };
+                caches.prompts.set(cacheKey, out);
+                return out;
             }
-            const scenes = parsed.scenes.slice(0, 16).map((s) => String(s || '').trim()).filter(Boolean);
-            const caption = String(parsed.caption || '').trim();
-            const hashtags = String(parsed.hashtags || '').trim();
+
+            // Long-form script (>16 scenes, 1-5 phút): split into cohesive story chapters
+            const totalParts = Math.ceil(count / CHUNK_SIZE);
+            let resolvedTitle = cleanKw;
+            let resolvedCaption = '';
+            let resolvedHashtags = '';
+            const allScenes = [];
+
+            for (let partIdx = 0; partIdx < totalParts; partIdx++) {
+                const remain = count - allScenes.length;
+                const partNeed = Math.min(CHUNK_SIZE, remain);
+                const isFirst = partIdx === 0;
+                const isLast = partIdx === totalParts - 1;
+                if (onProgress) onProgress(partIdx + 1, totalParts, allScenes.length, count);
+
+                const tailCtx = allScenes.slice(-3).map((s, idx) => `${allScenes.length - Math.min(3, allScenes.length) + idx + 1}. "${s}"`).join('\n');
+                const partPrompt = isFirst
+                    ? `Bạn là Đạo Diễn & Biên Kịch Video Kể Chuyện Thời Lượng Dài (1–5 phút) hàng đầu Việt Nam.
+Từ khóa / Chủ đề: "${cleanKw}"
+${toneRule}
+${CREATOR_ETHICS_AND_POLICY_RULE}
+
+ĐÂY LÀ PHẦN 1/${totalParts} của video tổng ${count} phân cảnh (~${Math.round((count * 4.2) / 60 * 10) / 10} phút):
+- Hãy viết "title", "caption", "hashtags", và "scenes" gồm ĐÚNG ${partNeed} câu lời thoại mở đầu (mỗi câu ${wordPace}).
+- Cảnh 1 là Hook 3s cực cuốn; các cảnh tiếp theo đặt vấn đề, dẫn chứng và mở đầu mạch truyện lôi cuốn. CHƯA viết câu chốt CTA ở phần này.`
+                    : `Bạn đang viết tiếp PHẦN ${partIdx + 1}/${totalParts} cho video dài "${resolvedTitle}" (Chủ đề: "${cleanKw}", tổng ${count} cảnh).
+${toneRule}
+${CREATOR_ETHICS_AND_POLICY_RULE}
+
+Các câu thoại ngay trước đó vừa nói:
+${tailCtx}
+
+NHIỆM VỤ:
+- Viết tiếp nối liền mạch từ câu cuối trên đúng ${partNeed} câu lời thoại MỚI HOÀN TOÀN (mỗi câu ${wordPace}), đào sâu ví dụ đời thực / phân tích góc khuất / bước ngoặt mới, TUYỆT ĐỐI KHÔNG lặp lại ý đã nói ở trên.${isLast ? '\n- Cảnh cuối cùng chốt lại thông điệp đắt giá và CTA mời khán giả bình luận/theo dõi.' : '\n- Chưa viết CTA kết video vì vẫn còn phần tiếp theo.'}
+Trả về JSON object với trường "scenes" là mảng ${partNeed} chuỗi lời thoại tiếng Việt.`;
+
+                const schema = isFirst
+                    ? {
+                          type: 'OBJECT',
+                          properties: {
+                              title: { type: 'STRING' },
+                              scenes: { type: 'ARRAY', items: { type: 'STRING' } },
+                              caption: { type: 'STRING' },
+                              hashtags: { type: 'STRING' }
+                          },
+                          required: ['title', 'scenes', 'caption', 'hashtags']
+                      }
+                    : {
+                          type: 'OBJECT',
+                          properties: {
+                              scenes: { type: 'ARRAY', items: { type: 'STRING' } }
+                          },
+                          required: ['scenes']
+                      };
+
+                const payload = {
+                    contents: [{ parts: [{ text: partPrompt }] }],
+                    generationConfig: { responseMimeType: 'application/json', responseSchema: schema }
+                };
+
+                const res = await fetchTextWithFallback(payload, { signal, timeoutMs: 50000 });
+                const raw = res?.candidates?.[0]?.content?.parts?.[0]?.text;
+                const parsed = safeExtractJsonFromText(raw);
+                if (!parsed || !Array.isArray(parsed.scenes) || parsed.scenes.length < 2) {
+                    if (allScenes.length >= 6) break;
+                    throw new ApiError('INVALID_JSON', `AI chưa trả về đủ phân cảnh ở phần ${partIdx + 1}/${totalParts}.`);
+                }
+                if (isFirst) {
+                    resolvedTitle = String(parsed.title || cleanKw).trim();
+                    resolvedCaption = String(parsed.caption || '').trim();
+                    resolvedHashtags = String(parsed.hashtags || '').trim();
+                }
+                parsed.scenes.slice(0, partNeed).forEach((s) => {
+                    const clean = String(s || '').trim();
+                    if (clean) allScenes.push(clean);
+                });
+            }
+
             const out = {
-                title: String(parsed.title || cleanKw).trim(),
-                scenes,
-                caption,
-                hashtags,
-                fullPost: [caption, hashtags].filter(Boolean).join('\n\n').trim()
+                title: resolvedTitle,
+                scenes: allScenes.slice(0, count),
+                caption: resolvedCaption,
+                hashtags: resolvedHashtags,
+                fullPost: [resolvedCaption, resolvedHashtags].filter(Boolean).join('\n\n').trim()
             };
             caches.prompts.set(cacheKey, out);
             return out;
@@ -940,8 +1132,8 @@ ${specs}`;
         const clampTag = (v, max = 16) => String(v || '').trim().slice(0, max);
 
         const modeRule = mode === 'preserve'
-            ? 'CHẾ ĐỘ GIỮ NGUYÊN CÂU CHỮ: Tuyệt đối giữ nguyên văn từng từ/ý trong bài gốc của người dùng (chỉ ngắt thành từng đoạn ngắn 6-14 từ ở các dấu phẩy/chấm/mạch ý để mỗi cảnh khớp đúng ~2-3 giây giọng nói, KHÔNG bịa thêm ý ngoài).'
-            : 'CHẾ ĐỘ CHUỐT MƯỢT REELS: Giữ nguyên 100% thông tin cốt lõi nhưng biên tập lại thành 8-14 câu văn nói ngắn 6-14 từ thật tự nhiên để đọc truyền cảm và khớp chuyển cảnh 2D mượt mà.';
+            ? 'CHẾ ĐỘ GIỮ NGUYÊN CÂU CHỮ: Tuyệt đối giữ nguyên văn từng từ/ý trong bài gốc của người dùng (chỉ ngắt thành từng đoạn ngắn 6-16 từ ở các dấu phẩy/chấm/mạch ý để mỗi cảnh khớp nhịp giọng nói, KHÔNG bịa thêm ý ngoài).'
+            : 'CHẾ ĐỘ CHUỐT MƯỢT REELS: Giữ nguyên 100% thông tin cốt lõi nhưng biên tập lại thành chuỗi câu văn nói ngắn 8-16 từ thật tự nhiên tương xứng độ dài bài gốc để đọc truyền cảm và khớp chuyển cảnh 2D mượt mà.';
 
         const prompt = `Bạn là Tổng Đạo Diễn Phim Hoạt Hình 2D Reels chuyên chuyển đổi nội dung viết sẵn thành chuỗi phân cảnh hoạt hình khớp chặt từng câu nói.
 Tiêu đề gợi ý: "${titleHint}"
@@ -954,7 +1146,7 @@ NHIỆM VỤ:
 ${modeRule}
 Trả về 1 đối tượng JSON gồm:
 - "title": Tiêu đề ngắn gọn cực hút (tối đa 10 từ).
-- "scenes": Mảng 6 đến 15 phân cảnh, mỗi phần tử đại diện ĐÚNG 1 nhịp hình-tiếng (6-14 từ) kèm đầy đủ chỉ đạo diễn xuất 2D khớp chính xác từng câu chữ nói (CHỌN ĐÚNG THẾ GIỚI CHỦ ĐỀ — Công nghệ/Công thức dùng tech-dark-indigo + tech-formula-steps; Tài chính/Lương/So sánh dùng warm-cream-stage + balance-scale/bar-compare/savings-jar-growth/calendar-alert; Quãng đường dùng journey-route; Bếp/Gia đình dùng kitchen-cozy/home-living; Cảnh báo dùng warning-stage):
+- "scenes": Mảng 6 đến 40 phân cảnh tương xứng độ dài nội dung gốc, mỗi phần tử đại diện ĐÚNG 1 nhịp hình-tiếng kèm đầy đủ chỉ đạo diễn xuất 2D khớp chính xác từng câu chữ nói (CHỌN ĐÚNG THẾ GIỚI CHỦ ĐỀ — Công nghệ/Công thức dùng tech-dark-indigo + tech-formula-steps; Tài chính/Lương/So sánh dùng warm-cream-stage + balance-scale/bar-compare/savings-jar-growth/calendar-alert; Quãng đường dùng journey-route; Bếp/Gia đình dùng kitchen-cozy/home-living; Cảnh báo dùng warning-stage):
   + text: Câu lời thoại cho cảnh này.
   + visualSubject: Mô tả ngắn vật thể/hành động chính (6-14 từ).
   + roleTag: Nhãn vai RẤT NGẮN 1-2 từ nếu là lời nhân vật, không cần để "".
@@ -1013,11 +1205,11 @@ Trả về 1 đối tượng JSON gồm:
             }
         };
 
-        const res = await fetchTextWithFallback(payload, { signal });
+        const res = await fetchTextWithFallback(payload, { signal, timeoutMs: 60000 });
         const raw = res?.candidates?.[0]?.content?.parts?.[0]?.text;
         const parsed = safeExtractJsonFromText(raw);
         if (parsed && Array.isArray(parsed.scenes) && parsed.scenes.length >= 2) {
-            const sliced = parsed.scenes.slice(0, 16);
+            const sliced = parsed.scenes.slice(0, 45);
             const beatTexts = sliced.map((s) => String(s.text || '').trim()).filter(Boolean);
             const resolvedTitle = String(parsed.title || titleHint || beatTexts[0] || '').trim();
             const normalizedBoard = sliced.map((item, idx) => ({
@@ -1191,7 +1383,7 @@ YÊU CẦU KỸ THUẬT SVG NGHIÊM NGẶT:
                     }
                 }
             };
-            const res = await fetchTextWithFallback(payload, { signal });
+            const res = await fetchTextWithFallback(payload, { signal, timeoutMs: 24000, maxAttempts: 2 });
             const raw = res?.candidates?.[0]?.content?.parts?.[0]?.text;
             const parsed = safeExtractJsonFromText(raw);
             const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.svgs) ? parsed.svgs : null;
@@ -1202,8 +1394,9 @@ YÊU CẦU KỸ THUẬT SVG NGHIÊM NGẶT:
             }
         };
 
+        let abortBatch = false;
         const BATCH_SIZE = 2;
-        for (let b = 0; b < missingIndices.length; b += BATCH_SIZE) {
+        for (let b = 0; b < missingIndices.length && !abortBatch; b += BATCH_SIZE) {
             if (signal && signal.aborted) {
                 throw new DOMException('Aborted', 'AbortError');
             }
@@ -1212,12 +1405,15 @@ YÊU CẦU KỸ THUẬT SVG NGHIÊM NGẶT:
                 await fetchSvgChunk(chunkIndices);
             } catch (err) {
                 if (err.name === 'AbortError' || err.code === 'INVALID_API_KEY') throw err;
-                console.warn('Custom scene SVG batch retry needed:', err.message);
+                console.warn('Custom scene SVG batch skipped:', err.message);
+                if (err.code === 'RATE_LIMITED' || err.code === 'QUOTA_EXHAUSTED' || err.code === 'TIMEOUT' || err.code === 'NETWORK_ERROR') {
+                    abortBatch = true;
+                }
             }
         }
 
-        // Single-beat retry pass for any scene whose batch failed or emitted invalid XML
-        const stillMissing = missingIndices.filter((idx) => !results[idx]);
+        // Single-beat retry pass ONLY if batch loop didn't hit rate-limit/timeout
+        const stillMissing = abortBatch ? [] : missingIndices.filter((idx) => !results[idx]).slice(0, 4);
         for (const idx of stillMissing) {
             if (signal && signal.aborted) {
                 throw new DOMException('Aborted', 'AbortError');
@@ -1227,6 +1423,7 @@ YÊU CẦU KỸ THUẬT SVG NGHIÊM NGẶT:
             } catch (err) {
                 if (err.name === 'AbortError' || err.code === 'INVALID_API_KEY') throw err;
                 console.warn(`Scene SVG single retry skipped (${idx + 1}):`, err.message);
+                if (err.code === 'RATE_LIMITED' || err.code === 'QUOTA_EXHAUSTED') break;
             }
         }
 
@@ -1324,7 +1521,7 @@ Tách làm 3 lớp SVG tách biệt để động cơ hoạt hình cho chuyển 
                 }
             };
 
-            const res = await fetchTextWithFallback(payload, { signal });
+            const res = await fetchTextWithFallback(payload, { signal, timeoutMs: 24000, maxAttempts: 2 });
             const raw = res?.candidates?.[0]?.content?.parts?.[0]?.text;
             const parsed = safeExtractJsonFromText(raw);
             if (!parsed || typeof parsed !== 'object') return null;
@@ -1349,9 +1546,12 @@ Tách làm 3 lớp SVG tách biệt để động cơ hoạt hình cho chuyển 
             };
         };
 
-        // Process 2 scenes concurrently per wave to honor API_POLICY without overflowing tokens
-        for (let i = 0; i < missingIndices.length; i += 2) {
+        // Process 2 scenes concurrently per wave with fast rate-limit circuit breaker
+        let rateLimitedOrStalled = false;
+        let consecutiveFails = 0;
+        for (let i = 0; i < missingIndices.length && !rateLimitedOrStalled; i += 2) {
             const pair = missingIndices.slice(i, i + 2);
+            let pairSuccesses = 0;
             await Promise.all(
                 pair.map(async (sceneIdx) => {
                     try {
@@ -1360,20 +1560,26 @@ Tách làm 3 lớp SVG tách biệt để động cơ hoạt hình cho chuyển 
                             results[sceneIdx] = built;
                             const key = `layered-2d-v2:${tone}:${hashString(title + '|' + sceneIdx + '|' + cleanBeats[sceneIdx] + '|' + cleanBeats.length)}`;
                             caches.images.set(key, built);
+                            pairSuccesses++;
                         }
                     } catch (err) {
                         if (err.name === 'AbortError' || err.code === 'INVALID_API_KEY') throw err;
-                        console.warn(`Layered 2D scene ${sceneIdx + 1} skipped for retry:`, err.message);
+                        console.warn(`Layered 2D scene ${sceneIdx + 1} skipped:`, err.message);
+                        if (err.code === 'RATE_LIMITED' || err.code === 'QUOTA_EXHAUSTED' || err.code === 'TIMEOUT' || err.code === 'NETWORK_ERROR') {
+                            rateLimitedOrStalled = true;
+                        }
                     } finally {
                         doneCount++;
                         if (onProgress) onProgress(doneCount, cleanBeats.length);
                     }
                 })
             );
+            consecutiveFails = pairSuccesses === 0 ? consecutiveFails + 1 : 0;
+            if (consecutiveFails >= 2) rateLimitedOrStalled = true;
         }
 
-        // Single retry pass for any scene that didn't parse cleanly on the first wave
-        const stillMissing = missingIndices.filter((idx) => !results[idx]);
+        // Single retry pass ONLY when not rate-limited/stalled and <= 4 scenes missed
+        const stillMissing = rateLimitedOrStalled ? [] : missingIndices.filter((idx) => !results[idx]).slice(0, 4);
         for (const idx of stillMissing) {
             try {
                 const retryBuilt = await fetchSingleScene(idx);
@@ -1384,6 +1590,7 @@ Tách làm 3 lớp SVG tách biệt để động cơ hoạt hình cho chuyển 
                 }
             } catch (err) {
                 if (err.name === 'AbortError' || err.code === 'INVALID_API_KEY') throw err;
+                if (err.code === 'RATE_LIMITED' || err.code === 'QUOTA_EXHAUSTED') break;
             }
         }
 
@@ -1423,7 +1630,8 @@ Tách làm 3 lớp SVG tách biệt để động cơ hoạt hình cho chuyển 
             'Crisp Editorial Slate & Gold (#f1f5f9, #eab308, #0f172a)'
         ];
 
-        for (let b = 0; b < missingIndices.length; b += BATCH_SIZE) {
+        let svgRateLimited = false;
+        for (let b = 0; b < missingIndices.length && !svgRateLimited; b += BATCH_SIZE) {
             if (signal && signal.aborted) {
                 throw new DOMException('Aborted', 'AbortError');
             }
@@ -1467,7 +1675,7 @@ YÊU CẦU KỸ THUẬT SVG NGHIÊM NGẶT:
                         }
                     }
                 };
-                const res = await fetchTextWithFallback(payload, { signal });
+                const res = await fetchTextWithFallback(payload, { signal, timeoutMs: 24000, maxAttempts: 2 });
                 const raw = res?.candidates?.[0]?.content?.parts?.[0]?.text;
                 const parsed = safeExtractJsonFromText(raw);
                 const svgList = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.svgs) ? parsed.svgs : null;
@@ -1485,14 +1693,17 @@ YÊU CẦU KỸ THUẬT SVG NGHIÊM NGẶT:
             } catch (err) {
                 if (err.name === 'AbortError' || err.code === 'INVALID_API_KEY') throw err;
                 console.warn('Batch SVG generation fallback:', err.message);
+                if (err.code === 'RATE_LIMITED' || err.code === 'QUOTA_EXHAUSTED' || err.code === 'TIMEOUT' || err.code === 'NETWORK_ERROR') {
+                    svgRateLimited = true;
+                }
             }
 
             doneCount += chunkIndices.length;
             if (onProgress) onProgress(doneCount, cleanScenes.length);
         }
 
-        // Single-scene retry for any frame whose batch parse/XML validation missed
-        const stillMissing = missingIndices.filter((idx) => !results[idx]);
+        // Single-scene retry ONLY when not rate-limited/stalled and <= 4 missed
+        const stillMissing = svgRateLimited ? [] : missingIndices.filter((idx) => !results[idx]).slice(0, 4);
         for (const idx of stillMissing) {
             if (signal && signal.aborted) {
                 throw new DOMException('Aborted', 'AbortError');
@@ -1506,7 +1717,7 @@ YÊU CẦU KỸ THUẬT SVG NGHIÊM NGẶT:
                         responseSchema: { type: 'ARRAY', items: { type: 'STRING' } }
                     }
                 };
-                const res = await fetchTextWithFallback(payload, { signal });
+                const res = await fetchTextWithFallback(payload, { signal, timeoutMs: 24000, maxAttempts: 2 });
                 const raw = res?.candidates?.[0]?.content?.parts?.[0]?.text;
                 const parsed = safeExtractJsonFromText(raw);
                 const svgCandidate = Array.isArray(parsed) ? parsed[0] : (typeof parsed?.svg === 'string' ? parsed.svg : raw);
@@ -1564,14 +1775,15 @@ YÊU CẦU KỸ THUẬT SVG NGHIÊM NGẶT:
 
         return dedupedCall(cacheKey, async () => {
             try {
-                const numberedBeats = cleanBeats.map((b, i) => `${i + 1}. "${b}"`).join('\n');
-                const isUiMode = visualStyle === 'ui-motion';
-                const styleDirective = isUiMode
-                    ? `PHONG CÁCH HIỆN ĐẠI DOT-GRID & DATA MOTION UI:
+                const runStoryboardBatch = async (batchBeats, startOffset, totalCount) => {
+                    const numberedBeats = batchBeats.map((b, i) => `${startOffset + i + 1}. "${b}"`).join('\n');
+                    const isUiMode = visualStyle === 'ui-motion';
+                    const styleDirective = isUiMode
+                        ? `PHONG CÁCH HIỆN ĐẠI DOT-GRID & DATA MOTION UI:
 - Ưu tiên các bố cục [tech-formula-steps, back-monitors, bar-compare, checklist-trio, ui-window, ui-checklist, ui-flow, ui-grid-hero]. KHÔNG lặp cùng layout 2 cảnh liền nhau.
 - backdrop: Chọn từ [grid-light, tech-dark-indigo, blueprint-dark, studio-focus, mint-fresh].
 - Dùng transition="diagonal-wipe" hoặc "zoom-blur" ở các bước chuyển ý lớn.`
-                    : `PHONG CÁCH HOẠT HÌNH 2D CHỦ ĐỀ CHUYÊN NGHIỆP (CHỌN ĐÚNG THẾ GIỚI CHO TỪNG CHỦ ĐỀ):
+                        : `PHONG CÁCH HOẠT HÌNH 2D CHỦ ĐỀ CHUYÊN NGHIỆP (CHỌN ĐÚNG THẾ GIỚI CHO TỪNG CHỦ ĐỀ):
 - PHÂN BIỆT RÕ TỪNG THẾ GIỚI CHỦ ĐỀ (KHÔNG RẬP KHUÔN 1 STYLE):
   + Chủ đề Tech / Mạng / Công thức / Thuật toán / Code: dùng [tech-dark-indigo, blueprint-dark, server-tech] & [tech-formula-steps, bar-compare, back-monitors, checklist-trio] + props [formula_chip, laptop].
   + Chủ đề Tài chính / Tiết kiệm / Thu chi / Mua sắm: dùng [warm-cream-stage, bank-vault, mint-fresh] & [balance-scale, bar-compare, savings-jar-growth, calendar-alert, journey-route, split-compare].
@@ -1582,14 +1794,14 @@ YÊU CẦU KỸ THUẬT SVG NGHIÊM NGẶT:
   + Chủ đề Công sở / MKT / Sale: dùng đa góc máy [wide-team, desk-closeup, two-shot-dialogue, back-monitors, screen-pointer, checklist-trio].
 - Đổi góc máy (layout) và transition ("cut", "zoom-blur", "diagonal-wipe") liên tục: TUYỆT ĐỐI KHÔNG dùng lại cùng \`layout\`, \`props[0]\` hay \`cast\` trong 2-3 cảnh liên tiếp (chuyển nhịp điện ảnh: nhân vật cận mặt -> góc nhìn tay cầm đồ -> biểu đồ/cân so sánh -> toàn cảnh/hành động -> thẻ 3 bước) để mỗi cảnh là 1 khung hình hoàn toàn mới mẻ.`;
 
-                const prompt = `Bạn là Đạo diễn Hoạt Hình 2D chuyên dựng phim ngắn hành động khớp chặt từng câu chữ lời thoại (KHÔNG viết câu phụ đề dài lên video).
-Tiêu đề tổng thể: "${title}"
-Danh sách ${cleanBeats.length} nhịp lời thoại theo thứ tự:
+                    const prompt = `Bạn là Đạo diễn Hoạt Hình 2D chuyên dựng phim ngắn hành động khớp chặt từng câu chữ lời thoại (KHÔNG viết câu phụ đề dài lên video).
+Tiêu đề tổng thể: "${title}" (Nhóm cảnh ${startOffset + 1}–${startOffset + batchBeats.length}/${totalCount})
+Danh sách ${batchBeats.length} nhịp lời thoại theo thứ tự:
 ${numberedBeats}
 
 ${styleDirective}
 
-Hãy phân cảnh ĐÚNG ${cleanBeats.length} cảnh (mỗi câu nói 1 phân cảnh riêng) khớp 100% ý nghĩa câu nói:
+Hãy phân cảnh ĐÚNG ${batchBeats.length} cảnh (mỗi câu nói 1 phân cảnh riêng) khớp 100% ý nghĩa câu nói:
 - visualSubject: Mô tả ngắn 6-14 từ vật thể/tình huống trung tâm cần vẽ minh họa.
 - roleTag: Nhãn vai nhân vật RẤT NGẮN 1-2 từ nếu đang đối thoại/giải thích, không cần để rỗng "".
 - focusTag: Nhãn từ khóa RẤT NGẮN 1-3 từ nhấn mạnh, không cần để rỗng "".
@@ -1609,55 +1821,57 @@ Hãy phân cảnh ĐÚNG ${cleanBeats.length} cảnh (mỗi câu nói 1 phân c�
 - props: Mảng 1-2 đạo cụ vẽ trực tiếp vật được nhắc tới trong câu (hướng dẫn: scale_icon=cân so sánh, jar/locked_jar=hũ tiền tiết kiệm, hospital_card=bệnh viện/viện phí, bank_counter=quầy ngân hàng/rút tiền, speedometer=tốc độ, scissors_cut=cắt giảm, umbrella=ô che mưa, map_pin=lộ trình bản đồ, formula_chip=công thức/bit/mã, ergo_chair=ghế ngồi, spine_back=cột sống/đau lưng, empty_wallet=ví hết tiền, stretching_pose=giãn cơ, price_tag=giá tiền, shopping_bag=mua sắm, house=ngôi nhà, bus=xe buýt, scooter=xe máy, envelope=phong bì lương, cash_stack=tiền mặt, coin=đồng xu, card_doc=tài liệu/danh sách, chart_bars=biểu đồ, rice_bowl=bữa ăn, coffee_cup=cà phê/trà, water_glass=ly nước, heart=tim/cảm xúc, cake=sinh nhật, gift_box=quà tặng, phone=điện thoại/tin nhắn, scam_link=link lừa đảo, plug_socket=ổ điện, battery=pin, padlock=khóa bảo mật, fire_flame=cháy/khẩn cấp, warning_triangle=cảnh báo, clock=thời gian, calendar=lịch tháng/ngày, lightbulb=ý tưởng, music_bars=âm nhạc, sleep_bed=giường ngủ, laptop=máy tính/code, megaphone=quảng cáo/loa, target_kpi=mục tiêu, speech_drama=hội thoại) từ [${propList.join(', ')}].
 - crossOut: true chỉ khi câu nói mang ý sai lầm / gạch bỏ / cảnh báo cấm.`;
 
-                const payload = {
-                    contents: [{ parts: [{ text: prompt }] }],
-                    generationConfig: {
-                        responseMimeType: 'application/json',
-                        responseSchema: {
-                            type: 'ARRAY',
-                            items: {
-                                type: 'OBJECT',
-                                properties: {
-                                    visualSubject: { type: 'STRING' },
-                                    roleTag: { type: 'STRING' },
-                                    focusTag: { type: 'STRING' },
-                                    diagramData: {
-                                        type: 'OBJECT',
-                                        properties: {
-                                            leftLabel: { type: 'STRING' },
-                                            rightLabel: { type: 'STRING' },
-                                            badgeA: { type: 'STRING' },
-                                            badgeB: { type: 'STRING' },
-                                            highlightNum: { type: 'STRING' }
-                                        }
+                    const batchPayload = {
+                        contents: [{ parts: [{ text: prompt }] }],
+                        generationConfig: {
+                            responseMimeType: 'application/json',
+                            responseSchema: {
+                                type: 'ARRAY',
+                                items: {
+                                    type: 'OBJECT',
+                                    properties: {
+                                        visualSubject: { type: 'STRING' },
+                                        roleTag: { type: 'STRING' },
+                                        focusTag: { type: 'STRING' },
+                                        diagramData: {
+                                            type: 'OBJECT',
+                                            properties: {
+                                                leftLabel: { type: 'STRING' },
+                                                rightLabel: { type: 'STRING' },
+                                                badgeA: { type: 'STRING' },
+                                                badgeB: { type: 'STRING' },
+                                                highlightNum: { type: 'STRING' }
+                                            }
+                                        },
+                                        layout: { type: 'STRING', enum: layoutList },
+                                        backdrop: { type: 'STRING', enum: backdropList },
+                                        transition: { type: 'STRING', enum: transitionList },
+                                        cast: { type: 'STRING', enum: castList },
+                                        action: { type: 'STRING', enum: actionList },
+                                        stage2Action: { type: 'STRING', enum: actionList },
+                                        screenType: { type: 'STRING', enum: screenList },
+                                        phase2Effect: { type: 'STRING', enum: phase2List },
+                                        effect: { type: 'STRING', enum: effectList },
+                                        sfx: { type: 'STRING', enum: sfxOptions },
+                                        props: { type: 'ARRAY', items: { type: 'STRING', enum: propList } },
+                                        characterMood: { type: 'STRING', enum: ['happy', 'shocked', 'thinking', 'sleepy'] },
+                                        stage2Mood: { type: 'STRING', enum: ['happy', 'shocked', 'thinking', 'sleepy'] },
+                                        crossOut: { type: 'BOOLEAN' }
                                     },
-                                    layout: { type: 'STRING', enum: layoutList },
-                                    backdrop: { type: 'STRING', enum: backdropList },
-                                    transition: { type: 'STRING', enum: transitionList },
-                                    cast: { type: 'STRING', enum: castList },
-                                    action: { type: 'STRING', enum: actionList },
-                                    stage2Action: { type: 'STRING', enum: actionList },
-                                    screenType: { type: 'STRING', enum: screenList },
-                                    phase2Effect: { type: 'STRING', enum: phase2List },
-                                    effect: { type: 'STRING', enum: effectList },
-                                    sfx: { type: 'STRING', enum: sfxOptions },
-                                    props: { type: 'ARRAY', items: { type: 'STRING', enum: propList } },
-                                    characterMood: { type: 'STRING', enum: ['happy', 'shocked', 'thinking', 'sleepy'] },
-                                    stage2Mood: { type: 'STRING', enum: ['happy', 'shocked', 'thinking', 'sleepy'] },
-                                    crossOut: { type: 'BOOLEAN' }
-                                },
-                                required: ['visualSubject', 'roleTag', 'focusTag', 'layout', 'backdrop', 'transition', 'cast', 'action', 'stage2Action', 'screenType', 'phase2Effect', 'effect', 'sfx', 'props', 'characterMood', 'stage2Mood', 'crossOut']
+                                    required: ['visualSubject', 'roleTag', 'focusTag', 'layout', 'backdrop', 'transition', 'cast', 'action', 'stage2Action', 'screenType', 'phase2Effect', 'effect', 'sfx', 'props', 'characterMood', 'stage2Mood', 'crossOut']
+                                }
                             }
                         }
-                    }
-                };
+                    };
 
-                const result = await fetchTextWithFallback(payload, { signal });
-                const raw = result?.candidates?.[0]?.content?.parts?.[0]?.text;
-                const parsed = safeExtractJsonFromText(raw);
-                if (Array.isArray(parsed) && parsed.length >= cleanBeats.length) {
-                    const normalized = parsed.slice(0, cleanBeats.length).map((item, idx) => ({
-                        visualSubject: String(item.visualSubject || cleanBeats[idx] || '').trim(),
+                    const res = await fetchTextWithFallback(batchPayload, { signal, timeoutMs: 55000 });
+                    const raw = res?.candidates?.[0]?.content?.parts?.[0]?.text;
+                    const parsed = safeExtractJsonFromText(raw);
+                    if (!Array.isArray(parsed) || parsed.length < batchBeats.length) {
+                        throw new ApiError('INVALID_JSON', 'AI chưa trả về đủ phân cảnh storyboard cho video.');
+                    }
+                    return parsed.slice(0, batchBeats.length).map((item, idx) => ({
+                        visualSubject: String(item.visualSubject || batchBeats[idx] || '').trim(),
                         roleTag: String(item.roleTag || '').trim().slice(0, 22),
                         focusTag: String(item.focusTag || '').trim().slice(0, 20),
                         diagramData: item.diagramData && typeof item.diagramData === 'object' ? {
@@ -1682,10 +1896,17 @@ Hãy phân cảnh ĐÚNG ${cleanBeats.length} cảnh (mỗi câu nói 1 phân c�
                         stage2Mood: ['happy', 'shocked', 'thinking', 'sleepy'].includes(item.stage2Mood) ? item.stage2Mood : '',
                         crossOut: Boolean(item.crossOut)
                     }));
-                    caches.prompts.set(cacheKey, normalized);
-                    return normalized;
+                };
+
+                const BATCH_LIMIT = 14;
+                const combinedBoard = [];
+                for (let start = 0; start < cleanBeats.length; start += BATCH_LIMIT) {
+                    const batch = cleanBeats.slice(start, start + BATCH_LIMIT);
+                    const batchResult = await runStoryboardBatch(batch, start, cleanBeats.length);
+                    combinedBoard.push(...batchResult);
                 }
-                throw new ApiError('INVALID_JSON', 'AI chưa trả về đủ phân cảnh storyboard cho video.');
+                caches.prompts.set(cacheKey, combinedBoard);
+                return combinedBoard;
             } catch (err) {
                 if (err.name === 'AbortError' || err.code === 'INVALID_API_KEY') throw err;
                 throw err;
@@ -1743,8 +1964,8 @@ Hãy phân cảnh ĐÚNG ${cleanBeats.length} cảnh (mỗi câu nói 1 phân c�
         });
     }
 
-    // Generate the ENTIRE script in 1 single TTS API call for 100% consistent voice, tone & natural flow
-    async function fetchCombinedTtsPcm({ texts, voiceName, ttsModel, signal }) {
+    // Generate the ENTIRE script in 1 single TTS API call for short scripts, or automatic cohesive chunks for long-form multi-minute scripts
+    async function fetchCombinedTtsPcm({ texts, voiceName, ttsModel, timeoutMs, signal }) {
         const cleanTexts = (texts || [])
             .map((t) => String(t || '').trim())
             .filter(Boolean);
@@ -1791,7 +2012,7 @@ Hãy phân cảnh ĐÚNG ${cleanBeats.length} cảnh (mỗi câu nói 1 phân c�
                     }
                 };
 
-                const result = await fetchGeminiWithRetry(targetModel, payload, { signal });
+                const result = await fetchGeminiWithRetry(targetModel, payload, { signal, timeoutMs: Number(timeoutMs) || 55000 });
                 const part = result?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
                 if (part?.inlineData?.data) {
                     const pcmBuffer = base64ToArrayBuffer(part.inlineData.data);
@@ -1807,6 +2028,55 @@ Hãy phân cảnh ĐÚNG ${cleanBeats.length} cảnh (mỗi câu nói 1 phân c�
             }
             return { buffer: null, fromCache: false, rateLimited: false };
         });
+    }
+
+    // Cohesive chunked TTS for multi-minute scripts (>10 scenes or >900 chars) keeping identical voice across all chunks
+    async function fetchCombinedTtsChunks({ texts, voiceName, ttsModel, onProgress = null, signal } = {}) {
+        const cleanTexts = (texts || []).map((t) => String(t || '').trim()).filter(Boolean);
+        if (cleanTexts.length === 0) return { chunks: [], errorReason: '', rateLimited: false };
+
+        const MAX_CHUNK_BEATS = 10;
+        const MAX_CHUNK_CHARS = 900;
+        const groups = [];
+        let curStart = 0;
+        while (curStart < cleanTexts.length) {
+            let charSum = 0;
+            let curEnd = curStart;
+            while (curEnd < cleanTexts.length && curEnd - curStart < MAX_CHUNK_BEATS) {
+                const nextLen = cleanTexts[curEnd].length + 2;
+                if (curEnd > curStart && charSum + nextLen > MAX_CHUNK_CHARS) break;
+                charSum += nextLen;
+                curEnd++;
+            }
+            groups.push({ startIdx: curStart, endIdx: curEnd, texts: cleanTexts.slice(curStart, curEnd) });
+            curStart = curEnd;
+        }
+
+        const chunks = [];
+        let lastError = '';
+        let anyRateLimited = false;
+        for (let i = 0; i < groups.length; i++) {
+            if (signal && signal.aborted) throw new DOMException('Aborted', 'AbortError');
+            const g = groups[i];
+            if (onProgress) onProgress(i + 1, groups.length);
+            const res = await fetchCombinedTtsPcm({
+                texts: g.texts,
+                voiceName,
+                ttsModel,
+                timeoutMs: 60000,
+                signal
+            });
+            if (res?.errorReason) lastError = res.errorReason;
+            if (res?.rateLimited) anyRateLimited = true;
+            chunks.push({
+                startIdx: g.startIdx,
+                endIdx: g.endIdx,
+                texts: g.texts,
+                buffer: res?.buffer || null,
+                mimeType: res?.mimeType || 'audio/wav'
+            });
+        }
+        return { chunks, errorReason: lastError, rateLimited: anyRateLimited };
     }
 
     async function fetchSceneImageDataUrl({ promptText, signal }) {
@@ -1893,8 +2163,13 @@ Hãy phân cảnh ĐÚNG ${cleanBeats.length} cảnh (mỗi câu nói 1 phân c�
             let turnChunks = [];
             let turnMimeType = 'audio/pcm;rate=24000';
             let turnTimer = null;
+            let setupTimer = null;
 
             const cleanup = () => {
+                if (setupTimer) {
+                    clearTimeout(setupTimer);
+                    setupTimer = null;
+                }
                 if (turnTimer) {
                     clearTimeout(turnTimer);
                     turnTimer = null;
@@ -1976,7 +2251,7 @@ Hãy phân cảnh ĐÚNG ${cleanBeats.length} cảnh (mỗi câu nói 1 phân c�
                 return;
             }
 
-            const setupTimer = setTimeout(() => {
+            setupTimer = setTimeout(() => {
                 if (!setupDone) {
                     finishWithError(new ApiError('TIMEOUT', 'Kết nối Gemini Live WebSocket quá thời gian chờ.'));
                 }
@@ -2743,6 +3018,7 @@ Trả về JSON object có đúng các trường:
         generateSocialCaption,
         fetchSceneTtsPcm,
         fetchCombinedTtsPcm,
+        fetchCombinedTtsChunks,
         fetchBatchLiveTtsPcm,
         fetchSceneImageDataUrl,
         clearMediaCaches

@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="vi">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+		<title>Thuật Toán 1M View — Reels Studio</title>
+		<link
+			rel="icon"
+			type="image/svg+xml"
+			href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Crect width='120' height='120' rx='32' fill='%230C1B21'/%3E%3Cpath d='M30 32L58 60L30 88' stroke='%23105AFF' stroke-width='14' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Cpath d='M90 32L62 60L90 88' stroke='%234079FF' stroke-width='14' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Ccircle cx='60' cy='60' r='10' fill='%23FF5900'/%3E%3C/svg%3E"
+		/>
+		<script>
+			try {
+				if (localStorage.getItem('reels_studio_theme') === 'dark') {
+					document.documentElement.classList.add('dark');
+				}
+			} catch (e) {}
+		</script>
+		<script src="https://cdn.tailwindcss.com"></script>
+		<script>
+			tailwind.config = {
+				darkMode: 'class',
+				theme: {
+					extend: {
+						fontFamily: {
+							sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+							mono: ['JetBrains Mono', 'Fira Code', 'ui-monospace', 'monospace'],
+						},
+						colors: {
+							xood: {
+								blue: '#105aff',
+								blue80: '#4079ff',
+								deep: '#1e31a8',
+								orange: '#ff5900',
+								orange80: '#ff7a33',
+								ink: '#0c1b21',
+								paper: '#f7f9fc',
+								line: '#e6e9ed',
+								dark: '#0e1419',
+								panel: '#161d24',
+							},
+						},
+					},
+				},
+			};
+		</script>
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+		<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+		<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+		<link rel="stylesheet" href="css/styles.css" />
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+					"three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
+					"@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3/lib/three-vrm.module.min.js"
+				}
+			}
+		</script>
+		<script>
+			setTimeout(function(){ if(document.body && !document.body.classList.contains('xood-ready')) document.body.classList.add('xood-ready'); }, 350);
+		</script>
+		<noscript><style>body{opacity:1!important}</style></noscript>
+
+		<script defer src="js/config.js"></script>
+		<script defer src="js/utils.js"></script>
+		<script defer src="js/store.js"></script>
+		<script defer src="js/services/geminiApi.js"></script>
+		<script defer src="js/ui/toast.js"></script>
+		<script defer src="js/ui/shell.js"></script>
+		<script defer src="js/ui/modals.js"></script>
+
+		<script defer src="js/app.js"></script>
+	</head>
+	<body
+		data-page="guide"
+		class="xood-hero-wash text-[#0c1b21] dark:text-white/90 antialiased min-h-screen flex flex-col selection:bg-[#eef4ff] selection:text-[#105aff] dark:selection:bg-[#18233d] dark:selection:text-[#709bff] transition-colors duration-200"
+	>
+		<main id="page-main" class="flex-1 min-w-0 px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-5">
+			<section id="view-guide" class="space-y-5">
+<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+					<div
+						class="xood-surface p-5 rounded-2xl space-y-2.5 card-hover"
+					>
+						<div
+							class="w-10 h-10 rounded-xl bg-[#fff0e8] dark:bg-[#2a1c12] text-[#ff5900] dark:text-[#ff7a33] border border-[#ffe2cc] dark:border-[#ff5900]/30 flex items-center justify-center text-lg"
+						>
+							<i class="fa-solid fa-stopwatch"></i>
+						</div>
+						<h3 class="font-bold text-[#0c1b21] dark:text-white">
+							1. Quy tắc 3 giây đầu (Hook)
+						</h3>
+						<p
+							class="text-xs sm:text-sm text-[#5a666c] dark:text-white/70 leading-relaxed"
+						>
+							Người dùng lướt Reels chỉ mất <span class="font-mono font-bold text-[#ff5900]">1.5 giây</span> để quyết định xem tiếp hay
+							bỏ qua. Hãy đặt câu hỏi gây tò mò hoặc đưa kết quả hấp dẫn nhất
+							lên ngay đầu video.
+						</p>
+					</div>
+
+					<div
+						class="xood-surface p-5 rounded-2xl space-y-2.5 card-hover"
+					>
+						<div
+							class="w-10 h-10 rounded-xl bg-[#eef4ff] dark:bg-[#18233d] text-[#105aff] dark:text-[#709bff] border border-[#c0d4ff] dark:border-[#2c3a66] flex items-center justify-center text-lg"
+						>
+							<i class="fa-solid fa-repeat"></i>
+						</div>
+						<h3 class="font-bold text-[#0c1b21] dark:text-white">
+							2. Kỹ thuật Vòng lặp (Seamless Loop)
+						</h3>
+						<p
+							class="text-xs sm:text-sm text-[#5a666c] dark:text-white/70 leading-relaxed"
+						>
+							Viết câu kết nối liền mạch với câu mở đầu. Khi người xem tự động
+							xem lại lần 2, tỷ lệ giữ chân vượt <span class="font-mono font-bold text-[#105aff] dark:text-[#709bff]">100%</span> khiến AI Facebook đẩy
+							video lên triệu view rất nhanh.
+						</p>
+					</div>
+
+					<div
+						class="xood-surface p-5 rounded-2xl space-y-2.5 card-hover"
+					>
+						<div
+							class="w-10 h-10 rounded-xl bg-[#eef4ff] dark:bg-[#18233d] text-[#105aff] dark:text-[#709bff] border border-[#c0d4ff] dark:border-[#2c3a66] flex items-center justify-center text-lg"
+						>
+							<i class="fa-solid fa-clock"></i>
+						</div>
+						<h3 class="font-bold text-[#0c1b21] dark:text-white">
+							3. Khung giờ vàng đăng Reels
+						</h3>
+						<p
+							class="text-xs sm:text-sm text-[#5a666c] dark:text-white/70 leading-relaxed"
+						>
+							Đăng đều đặn 2 video/ngày vào lúc
+							<strong class="font-mono text-[#0c1b21] dark:text-white">11:30 – 13:00</strong> (giờ nghỉ trưa) và
+							<strong class="font-mono text-[#0c1b21] dark:text-white">19:30 – 21:30</strong> (giờ thư giãn buổi tối). Không nên
+							đăng dồn dập 5–10 video cùng lúc.
+						</p>
+					</div>
+
+					<div
+						class="xood-surface p-5 rounded-2xl space-y-2.5 card-hover"
+					>
+						<div
+							class="w-10 h-10 rounded-xl bg-[#dcfce7] dark:bg-emerald-500/20 text-[#16a34a] dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 flex items-center justify-center text-lg"
+						>
+							<i class="fa-solid fa-ban"></i>
+						</div>
+						<h3 class="font-bold text-[#0c1b21] dark:text-white">
+							4. Tránh vi phạm chính sách kiếm tiền
+						</h3>
+						<p
+							class="text-xs sm:text-sm text-[#5a666c] dark:text-white/70 leading-relaxed"
+						>
+							Tuyệt đối không dùng tool buff view/follow ảo, không đăng lại
+							video có dính logo nền tảng khác (TikTok, Douyin) để đảm bảo được
+							duyệt kiếm tiền 100%.
+						</p>
+					</div>
+
+					<div
+						class="md:col-span-2 bg-[#eef4ff]/65 dark:bg-[#18233d]/55 p-5 rounded-2xl border border-[#c0d4ff] dark:border-[#2c3a66] shadow-sm space-y-2.5"
+					>
+						<div class="flex items-center gap-2.5">
+							<div
+								class="w-10 h-10 rounded-xl bg-[#105aff] text-white flex items-center justify-center text-lg shrink-0"
+							>
+								<i class="fa-solid fa-shield-check"></i>
+							</div>
+							<h3 class="font-bold text-[#0c1b21] dark:text-white">
+								5. Quy chuẩn Creator Chuyên Nghiệp: Chống Tin Giả &amp; An Toàn Chính Sách
+							</h3>
+						</div>
+						<ul class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs sm:text-sm text-[#1f2c33] dark:text-white/80 leading-relaxed">
+							<li><strong>• Kiểm chứng sự thật trước khi nói:</strong> Dùng tính năng <em>Tin Hot &amp; Trend Hôm Nay</em> để đọc tóm tắt kèm nguồn báo chí thực tế, tránh nói số liệu % tự nghĩ.</li>
+							<li><strong>• Tránh khẳng định tuyệt đối:</strong> Không dùng từ "chữa khỏi 100%", "lãi chắc chắn không rủi ro" trong chủ đề y tế &amp; tài chính.</li>
+							<li><strong>• Không dụ tương tác (Engagement Bait):</strong> Tránh ép "Tag 5 người", "Follow nếu không sẽ..." để tránh bị bóp đề xuất.</li>
+							<li><strong>• Luôn bấm Duyệt Chính Sách:</strong> Dùng nút <em>🛡️ Duyệt Chính Sách</em> trong Studio để AI rà soát và tự sửa câu từ nhạy cảm trước khi xuất MP4.</li>
+						</ul>
+					</div>
+				</div>
+			</section>
+		</main>
+	</body>
+</html>
