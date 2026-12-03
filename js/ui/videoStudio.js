@@ -1119,12 +1119,30 @@
             }
             lastVoiceSessionKey = currentVoiceSessionKey;
 
+            const chapterBeatOffsets = [];
+            {
+                let accOffset = 0;
+                for (let c = 0; c < chapterCount; c++) {
+                    const cnt = chapterBeatTexts[c].length;
+                    chapterBeatOffsets.push({ start: accOffset, count: cnt });
+                    accOffset += cnt;
+                }
+            }
+
+            const chapterAlreadyHasVoice = (cIdx) => {
+                const seg = chapterBeatOffsets[cIdx];
+                if (!seg || seg.count === 0) return false;
+                for (let k = 0; k < seg.count; k++) {
+                    if (!beatHasRealTts[seg.start + k]) return false;
+                }
+                return true;
+            };
+
             const assignChapterBufferToBeats = (cIdx, chBuf, hasReal) => {
-                let offset = 0;
-                for (let k = 0; k < cIdx; k++) offset += chapterBeatTexts[k].length;
+                const seg = chapterBeatOffsets[cIdx] || { start: 0, count: 0 };
                 const sliced = App.mediaEngine.splitAudioBufferIntoBeats(chBuf, chapterBeatTexts[cIdx], audioCtx);
-                for (let b = 0; b < chapterBeatTexts[cIdx].length; b++) {
-                    const targetIdx = offset + b;
+                for (let b = 0; b < seg.count; b++) {
+                    const targetIdx = seg.start + b;
                     flatAudioSlices[targetIdx] = sliced[b] || App.mediaEngine.createSilentBuffer(audioCtx, flatBeats[targetIdx].text);
                     beatHasRealTts[targetIdx] = hasReal;
                 }
@@ -1148,7 +1166,7 @@
                         const rateMatch = String(ch.mimeType || '').match(/rate=(\d+)/i);
                         const parsedRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
                         const decodedChunk = await App.mediaEngine.decodeTtsToAudioBuffer(ch.buffer, audioCtx, parsedRate || 24000);
-                        if (decodedChunk && decodedChunk.duration >= Math.max(0.5, ch.texts.length * 0.4)) {
+                        if (decodedChunk && decodedChunk.duration >= Math.max(0.35, ch.texts.length * 0.18)) {
                             const beatTracks = App.mediaEngine.splitAudioBufferIntoBeats(decodedChunk, ch.texts, audioCtx);
                             for (let k = 0; k < ch.texts.length; k++) {
                                 const bIdx = ch.startIdx + k;
@@ -1158,7 +1176,7 @@
                             filledAny = true;
                         }
                     }
-                    if (!filledAny && chunkedRes?.errorReason) lastTtsError = chunkedRes.errorReason;
+                    if (chunkedRes?.errorReason) lastTtsError = chunkedRes.errorReason;
                     return filledAny && beatHasRealTts.every(Boolean);
                 }
 
@@ -1196,14 +1214,14 @@
                 usedSingleStreamAudio = await runUnifiedChunkedRestTts(beatTextsForTts);
             }
 
-            // PATH B: Cohesive per-chapter audio (Live API or REST fallback) — ALWAYS keeps ONE single engine across all chapters!
+            // PATH B: Fill ONLY missing chapters cleanly (NEVER overwrite beats that already got real TTS audio!)
             const anyMissingVoice = beatHasRealTts.some((v) => !v);
             if (hasApiKey && anyMissingVoice) {
                 const chapterAudios = new Array(chapterCount).fill(null);
-                const chapterHasRealTts = new Array(chapterCount).fill(false);
+                const chapterHasRealTts = Array.from({ length: chapterCount }, (_, cIdx) => chapterAlreadyHasVoice(cIdx));
 
                 if (isLiveEngine) {
-                    // Generate 1 Live turn per FULL chapter (never fragment mid-sentence) so speech flows naturally
+                    // Generate 1 Live turn per missing FULL chapter
                     for (let liveAttempt = 0; liveAttempt < 2; liveAttempt++) {
                         const pendingChapterIdx = [];
                         for (let c = 0; c < chapterCount; c++) {
@@ -1230,7 +1248,7 @@
                                     const rateMatch = String(mime).match(/rate=(\d+)/i);
                                     const parsedRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
                                     const decoded = await App.mediaEngine.decodeTtsToAudioBuffer(liveRes.buffers[m], audioCtx, parsedRate || 24000);
-                                    if (decoded && decoded.duration >= 0.35) {
+                                    if (decoded && decoded.duration >= 0.3) {
                                         chapterAudios[cIdx] = decoded;
                                         chapterHasRealTts[cIdx] = true;
                                     }
@@ -1245,22 +1263,23 @@
                     }
                 }
 
-                // If NOT live OR Live failed completely/partially -> use unified REST TTS consistently across missing chapters
-                // (If Live failed >= half chapters, switch ALL chapters to unified 1-stream REST TTS so voice never changes mid-video!)
+                // Recover any still-missing chapters via REST per-chapter (preserving every chapter that already succeeded!)
                 const liveSuccessCount = chapterHasRealTts.filter(Boolean).length;
-                const needUniformRestSwitch = !isLiveEngine || (liveSuccessCount > 0 && liveSuccessCount < chapterCount) || liveSuccessCount === 0;
-
-                if (needUniformRestSwitch && (!isLiveEngine || liveSuccessCount < chapterCount)) {
-                    const fallbackIndices = [];
-                    if (isLiveEngine && liveSuccessCount < chapterCount) {
+                if (liveSuccessCount < chapterCount) {
+                    if (isLiveEngine && liveSuccessCount === 0) {
                         usedSingleStreamAudio = await runUnifiedChunkedRestTts(flatBeats.map((b) => b.text));
+                        if (usedSingleStreamAudio) {
+                            for (let c = 0; c < chapterCount; c++) chapterHasRealTts[c] = true;
+                        }
                     }
 
                     if (!usedSingleStreamAudio) {
+                        const fallbackIndices = [];
                         for (let c = 0; c < chapterCount; c++) {
-                            if (!chapterHasRealTts[c]) fallbackIndices.push(c);
+                            if (!chapterHasRealTts[c] && !chapterAlreadyHasVoice(c)) fallbackIndices.push(c);
                         }
-                        for (const cIdx of fallbackIndices) {
+                        for (let fPos = 0; fPos < fallbackIndices.length; fPos++) {
+                            const cIdx = fallbackIndices[fPos];
                             const chapterText = texts[cIdx];
                             const textVoiceSig = hashString(`${chapterText}|${voiceName}|${ttsEngine}`);
                             const prevMeta = lastChapterAudioMeta[cIdx];
@@ -1269,6 +1288,7 @@
                                 chapterHasRealTts[cIdx] = true;
                                 continue;
                             }
+                            if (fPos > 0) await App.utils.sleep(650, signal);
                             const ttsRes = await App.geminiApi.fetchSceneTtsPcm({
                                 text: chapterText,
                                 voiceName,
@@ -1288,13 +1308,42 @@
                                 }
                             }
                             if (ttsRes.errorReason && !lastTtsError) lastTtsError = ttsRes.errorReason;
-                            chapterAudios[cIdx] = App.mediaEngine.createSilentBuffer(audioCtx, chapterText);
+                        }
+
+                        // Last-mile safety net: fill any remaining missing chapters via Live WebSocket (unlimited RPD)
+                        const remainingIdx = fallbackIndices.filter((cIdx) => !chapterHasRealTts[cIdx] && !chapterAlreadyHasVoice(cIdx));
+                        if (remainingIdx.length > 0 && typeof global.WebSocket === 'function' && typeof App.geminiApi.fetchBatchLiveTtsPcm === 'function') {
+                            try {
+                                const rescueRes = await App.geminiApi.fetchBatchLiveTtsPcm({
+                                    texts: remainingIdx.map((cIdx) => texts[cIdx]),
+                                    voiceName,
+                                    model: liveModelId,
+                                    signal
+                                });
+                                for (let r = 0; r < remainingIdx.length; r++) {
+                                    const cIdx = remainingIdx[r];
+                                    if (rescueRes.buffers?.[r]) {
+                                        const mime = rescueRes.mimeTypes?.[r] || 'audio/pcm;rate=24000';
+                                        const rateMatch = String(mime).match(/rate=(\d+)/i);
+                                        const parsedRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
+                                        const decoded = await App.mediaEngine.decodeTtsToAudioBuffer(rescueRes.buffers[r], audioCtx, parsedRate || 24000);
+                                        if (decoded && decoded.duration >= 0.3) {
+                                            chapterAudios[cIdx] = decoded;
+                                            chapterHasRealTts[cIdx] = true;
+                                        }
+                                    }
+                                }
+                            } catch (rescueErr) {
+                                if (rescueErr?.name === 'AbortError') throw rescueErr;
+                            }
                         }
                     }
                 }
 
                 if (!usedSingleStreamAudio) {
                     for (let c = 0; c < chapterCount; c++) {
+                        // CRITICAL: never overwrite beats that already obtained valid audio in Path A!
+                        if (chapterAlreadyHasVoice(c) && !chapterAudios[c]) continue;
                         const buf = chapterAudios[c] || App.mediaEngine.createSilentBuffer(audioCtx, texts[c]);
                         assignChapterBufferToBeats(c, buf, Boolean(chapterHasRealTts[c]));
                     }
@@ -1784,10 +1833,8 @@
             document.getElementById('vs-playback-controls')?.classList.remove('hidden');
             document.getElementById('vs-timer-badge')?.classList.remove('hidden');
 
-            await Promise.all([
-                App.mediaEngine.prepareMixedPreviewWavUrl?.(bgmStyle),
-                App.mediaEngine.prebuildExportAssets?.(bgmStyle)
-            ]);
+            await App.mediaEngine.prebuildExportAssets?.(bgmStyle);
+            await App.mediaEngine.prepareMixedPreviewWavUrl?.(bgmStyle);
             if (typeof window !== 'undefined' && window.innerWidth < 1024) {
                 setStudioMobileTab('preview');
             }

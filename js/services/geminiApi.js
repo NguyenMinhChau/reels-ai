@@ -2136,21 +2136,22 @@ Hãy tự do sáng tạo phân cảnh ĐÚNG ${batchBeats.length} cảnh (mỗi 
                 }
             } catch (err) {
                 if (err.name === 'AbortError' || err.code === 'INVALID_API_KEY') throw err;
-                const isRateLimited = err.code === 'RATE_LIMITED' || err.code === 'QUOTA_EXHAUSTED' || err.status === 429;
+                const isQuotaExhausted = err.code === 'QUOTA_EXHAUSTED';
+                const isRateLimited = isQuotaExhausted || err.code === 'RATE_LIMITED' || err.status === 429;
                 console.warn('Combined TTS failed:', err.message);
-                return { buffer: null, fromCache: false, rateLimited: isRateLimited, errorReason: err.message };
+                return { buffer: null, fromCache: false, rateLimited: isRateLimited, quotaExhausted: isQuotaExhausted, errorReason: err.message };
             }
-            return { buffer: null, fromCache: false, rateLimited: false };
+            return { buffer: null, fromCache: false, rateLimited: false, quotaExhausted: false };
         });
     }
 
-    // Cohesive chunked TTS for multi-minute scripts (>10 scenes or >900 chars) keeping identical voice across all chunks
+    // Cohesive chunked TTS for multi-minute scripts keeping identical voice & zero gaps across all chunks
     async function fetchCombinedTtsChunks({ texts, voiceName, ttsModel, onProgress = null, signal } = {}) {
         const cleanTexts = (texts || []).map((t) => String(t || '').trim()).filter(Boolean);
         if (cleanTexts.length === 0) return { chunks: [], errorReason: '', rateLimited: false };
 
-        const MAX_CHUNK_BEATS = 10;
-        const MAX_CHUNK_CHARS = 900;
+        const MAX_CHUNK_BEATS = 16;
+        const MAX_CHUNK_CHARS = 1750;
         const groups = [];
         let curStart = 0;
         while (curStart < cleanTexts.length) {
@@ -2166,22 +2167,88 @@ Hãy tự do sáng tạo phân cảnh ĐÚNG ${batchBeats.length} cảnh (mỗi 
             curStart = curEnd;
         }
 
+        const primaryModel = ttsModel || MODELS.TTS;
+        const altModel = primaryModel === MODELS.TTS_PRO ? MODELS.TTS : MODELS.TTS_PRO;
         const chunks = [];
         let lastError = '';
         let anyRateLimited = false;
+        let hitRemoteCall = false;
+
         for (let i = 0; i < groups.length; i++) {
             if (signal && signal.aborted) throw new DOMException('Aborted', 'AbortError');
             const g = groups[i];
             if (onProgress) onProgress(i + 1, groups.length);
-            const res = await fetchCombinedTtsPcm({
+            if (hitRemoteCall) {
+                await sleep(1100, signal);
+            }
+
+            let res = await fetchCombinedTtsPcm({
                 texts: g.texts,
                 voiceName,
-                ttsModel,
-                timeoutMs: 60000,
+                ttsModel: primaryModel,
+                timeoutMs: 65000,
                 signal
             });
-            if (res?.errorReason) lastError = res.errorReason;
-            if (res?.rateLimited) anyRateLimited = true;
+            if (!res?.fromCache) hitRemoteCall = true;
+
+            // 1. Recover transient 429 / drop via cooldown + retry or alternate TTS model
+            if (!res?.buffer && !res?.quotaExhausted) {
+                if (res?.rateLimited) {
+                    await sleep(3200, signal);
+                    res = await fetchCombinedTtsPcm({
+                        texts: g.texts,
+                        voiceName,
+                        ttsModel: altModel,
+                        timeoutMs: 65000,
+                        signal
+                    });
+                } else {
+                    await sleep(900, signal);
+                    res = await fetchCombinedTtsPcm({
+                        texts: g.texts,
+                        voiceName,
+                        ttsModel: primaryModel,
+                        timeoutMs: 65000,
+                        signal
+                    });
+                }
+            } else if (!res?.buffer && res?.quotaExhausted && altModel !== primaryModel) {
+                res = await fetchCombinedTtsPcm({
+                    texts: g.texts,
+                    voiceName,
+                    ttsModel: altModel,
+                    timeoutMs: 65000,
+                    signal
+                });
+            }
+
+            // 2. If REST TTS quota exhausted or dropped chunk, recover seamlessly via Live WebSocket (unlimited RPD)
+            if (!res?.buffer && typeof global.WebSocket === 'function') {
+                try {
+                    const combinedParagraph = g.texts
+                        .map((t) => (/[.!?…]$/.test(t) ? t : `${t}.`))
+                        .join(' ');
+                    const liveFallback = await fetchBatchLiveTtsPcm({
+                        texts: [combinedParagraph],
+                        voiceName,
+                        model: MODELS.LIVE_38,
+                        signal
+                    });
+                    if (liveFallback?.buffers?.[0]) {
+                        res = {
+                            buffer: liveFallback.buffers[0],
+                            mimeType: liveFallback.mimeTypes?.[0] || 'audio/pcm;rate=24000',
+                            fromCache: false,
+                            rateLimited: false
+                        };
+                    }
+                } catch (liveErr) {
+                    if (liveErr?.name === 'AbortError') throw liveErr;
+                }
+            }
+
+            if (res?.errorReason && !res?.buffer) lastError = res.errorReason;
+            if (res?.rateLimited && !res?.buffer) anyRateLimited = true;
             chunks.push({
                 startIdx: g.startIdx,
                 endIdx: g.endIdx,
@@ -2258,10 +2325,13 @@ Hãy tự do sáng tạo phân cảnh ĐÚNG ${batchBeats.length} cảnh (mỗi 
         if (!apiKey) {
             throw new ApiError('INVALID_API_KEY', 'Bạn chưa nhập Gemini API Key Free để tạo giọng đọc Live.');
         }
-        const wsUrl = `${GEMINI_LIVE_WS_URL}?key=${encodeURIComponent(apiKey)}`;
         const count = texts.length;
         const buffers = new Array(count).fill(null);
         const mimeTypes = new Array(count).fill('audio/pcm;rate=24000');
+        if (typeof global.WebSocket !== 'function') {
+            return { buffers, mimeTypes, errorReason: 'Môi trường hiện tại không hỗ trợ WebSocket Live.' };
+        }
+        const wsUrl = `${GEMINI_LIVE_WS_URL}?key=${encodeURIComponent(apiKey)}`;
 
         return new Promise((resolve, reject) => {
             if (signal && signal.aborted) {

@@ -1973,6 +1973,7 @@
         if (bgmBuffer) {
             const bgmNode = offlineCtx.createBufferSource();
             bgmNode.buffer = bgmBuffer;
+            bgmNode.loop = true;
             bgmNode.connect(masterDest);
             bgmNode.start(0);
         }
@@ -2536,8 +2537,14 @@
     async function prepareMixedPreviewWavUrl(bgmStyle) {
         const cached = getCachedMixedPreviewWavUrl(bgmStyle);
         if (cached) return cached;
-        const rendered = await renderMixedOfflineAudioBuffer(bgmStyle, 44100);
-        if (!rendered) return '';
+        const targetSr = ensureAudioContext()?.sampleRate || 44100;
+        const mixKey = `${bgmStyle}:${studioScenes.length}:${totalDuration.toFixed(3)}:${targetSr}`;
+        let rendered = cachedRecordMix.key === mixKey && cachedRecordMix.buffer ? cachedRecordMix.buffer : null;
+        if (!rendered) {
+            rendered = await renderMixedOfflineAudioBuffer(bgmStyle, targetSr);
+            if (!rendered) return '';
+            cachedRecordMix = { key: mixKey, buffer: rendered };
+        }
 
         const cacheKey = `${bgmStyle}:${studioScenes.length}:${totalDuration.toFixed(3)}`;
         const wavBlob = encodeAudioBufferToWavBlob(rendered);
@@ -2607,6 +2614,7 @@
             if (bgmBuffer) {
                 const bgmNode = ctxAudio.createBufferSource();
                 bgmNode.buffer = bgmBuffer;
+                bgmNode.loop = true;
                 bgmNode.connect(destNode);
                 if (recordMonitorGain) bgmNode.connect(recordMonitorGain);
                 bgmNode.start(nowAudioT);
@@ -2773,9 +2781,9 @@
         const audioEl = getOrCreatePreviewAudioEl();
         if (audioEl) {
             try {
-                // Use synchronous cache hit first, or short pre-mix (<=45s). For long videos without pre-cache, jump straight to instant WebAudio!
+                // Use synchronous cache hit or single offline mix (up to 5 min) so long videos play via one seamless stream without multi-node WebAudio dropouts
                 let wavUrl = getCachedMixedPreviewWavUrl(bgmStyle);
-                if (!wavUrl && totalDuration <= 45) {
+                if (!wavUrl && totalDuration <= 300) {
                     wavUrl = await prepareMixedPreviewWavUrl(bgmStyle);
                     if (runId !== playbackRunId) return;
                 }
@@ -2934,6 +2942,7 @@
         if (bgmBuffer) {
             const bgmNode = ctxAudio.createBufferSource();
             bgmNode.buffer = bgmBuffer;
+            bgmNode.loop = true;
             bgmNode.connect(ctxAudio.destination);
             bgmNode.start(audioStartTime, playbackOffset % bgmBuffer.duration);
             activeAudioSources.push(bgmNode);
