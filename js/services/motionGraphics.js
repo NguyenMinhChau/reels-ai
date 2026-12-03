@@ -14,270 +14,116 @@
     const W = 540;
     const H = 960;
     const FLOOR_Y = 784;
-    const ART_THEMES = ['comic-pop', 'bauhaus-geo', 'paper-cutout', 'neon-grid', 'editorial-zine'];
     let currentAudioViseme = -1;
     let currentArtTheme = 'comic-pop';
+    let activeCastProfileOverride = null;
 
-    const BACKDROPS = {
-        'studio-focus': { top: '#fafbff', bot: '#eef2ff', floor: '#dbeafe', line: '#93c5fd', accent: '#2563eb', wallTrim: '#e2e8f0', dark: false },
-        'warm-cream-stage': { top: '#f7f0e2', bot: '#ebe0c8', floor: '#ddcca8', line: '#b39b70', accent: '#059669', wallTrim: '#e5d6b8', dark: false },
-        'tech-dark-indigo': { top: '#060919', bot: '#12173d', floor: '#040712', line: '#6366f1', accent: '#38bdf8', wallTrim: '#1e2554', dark: true },
-        'office-shelf': { top: '#f5ede0', bot: '#e2d2ba', floor: '#c8a680', line: '#9c7d5b', accent: '#2563eb', wallTrim: '#d4bfa2', dark: false },
-        'office-desk': { top: '#f0f6ff', bot: '#dceafe', floor: '#c7d2fe', line: '#6366f1', accent: '#2563eb', wallTrim: '#c7d9fc', dark: false },
-        'work-late': { top: '#111827', bot: '#1e293b', floor: '#0f172a', line: '#334155', accent: '#f59e0b', wallTrim: '#1e293b', dark: true },
-        'gym-fresh': { top: '#ecfeff', bot: '#cffafe', floor: '#99f6e4', line: '#0d9488', accent: '#059669', wallTrim: '#a5f3fc', dark: false },
-        'bank-vault': { top: '#064e3b', bot: '#047857', floor: '#065f46', line: '#34d399', accent: '#fbbf24', wallTrim: '#059669', dark: true },
-        'home-living': { top: '#fff7ed', bot: '#fde6c8', floor: '#d6a97a', line: '#9a6b3f', accent: '#ea580c', wallTrim: '#fbd5aa', dark: false },
-        'street-rain': { top: '#0f172a', bot: '#1e293b', floor: '#1e293b', line: '#38bdf8', accent: '#60a5fa', wallTrim: '#334155', dark: true },
-        'warning-stage': { top: '#2b0910', bot: '#4c0519', floor: '#3b0714', line: '#fb7185', accent: '#f43f5e', wallTrim: '#6b0f26', dark: true },
-        'cream-room': { top: '#fef8e8', bot: '#f2e2be', floor: '#d6c194', line: '#9c8b68', accent: '#10b981', wallTrim: '#e8d4a8', dark: false },
-        'grid-light': { top: '#f6f9ff', bot: '#e5efff', floor: '#dbeafe', line: '#93c5fd', accent: '#2563eb', wallTrim: '#dbeafe', dark: false },
-        'blueprint-dark': { top: '#091224', bot: '#122443', floor: '#0d172a', line: '#1e3a5f', accent: '#38bdf8', wallTrim: '#172e4f', dark: true },
-        'bedroom-night': { top: '#0d142b', bot: '#1e1b4b', floor: '#151336', line: '#4338ca', accent: '#fbbf24', wallTrim: '#272361', dark: true },
-        'kitchen-cozy': { top: '#fff8ef', bot: '#ffecd6', floor: '#fed7aa', line: '#c2410c', accent: '#ea580c', wallTrim: '#fde0c2', dark: false },
-        'cafe-chill': { top: '#fef5d8', bot: '#fde4a6', floor: '#d9913b', line: '#78350f', accent: '#b45309', wallTrim: '#f5cf7f', dark: false },
-        'server-tech': { top: '#070b14', bot: '#122048', floor: '#0d1528', line: '#38bdf8', accent: '#ef4444', wallTrim: '#1b2e5e', dark: true },
-        'hills-nature': { top: '#e2f3de', bot: '#cce7c4', floor: '#8cb369', hill: '#a2c97d', line: '#6c914d', accent: '#059669', wallTrim: '#b4d692', dark: false },
-        'city-skyline': { top: '#ddeaf8', bot: '#c3d9f0', floor: '#b6cce2', line: '#6e8bad', accent: '#2563eb', wallTrim: '#d0e2f4', dark: false },
-        'sunset-warm': { top: '#feeadb', bot: '#fbd0b9', floor: '#ecc1aa', line: '#b57b61', accent: '#ea580c', wallTrim: '#f8be9f', dark: false },
-        'mint-fresh': { top: '#e2f9ef', bot: '#c5f0dc', floor: '#a0dbc0', line: '#4d9b7b', accent: '#0d9488', wallTrim: '#b5e7cf', dark: false },
-        'night-calm': { top: '#181642', bot: '#2b2870', floor: '#131133', line: '#6366f1', accent: '#f59e0b', wallTrim: '#353288', dark: true },
-        'alert-tint': { top: '#fee5e7', bot: '#fecdd3', floor: '#fca5a5', line: '#be123c', accent: '#e11d48', dark: false }
-    };
+    // Renderer geometry capabilities exported to Gemini AI Director dynamically (not static content presets)
+    function getCapabilities() {
+        return {
+            artThemes: ['comic-pop', 'bauhaus-geo', 'paper-cutout', 'neon-grid', 'editorial-zine'],
+            diagramLayouts: [
+                'balance-scale', 'bar-compare', 'savings-jar-growth',
+                'calendar-alert', 'tech-formula-steps', 'journey-route', 'checklist-trio'
+            ],
+            uiLayouts: ['back-monitors', 'tech-formula-steps', 'bar-compare', 'checklist-trio', 'ui-window', 'ui-checklist', 'ui-flow', 'ui-grid-hero'],
+            layouts: [
+                'balance-scale', 'bar-compare', 'savings-jar-growth', 'calendar-alert', 'tech-formula-steps',
+                'journey-route', 'checklist-trio', 'wide-team', 'desk-closeup', 'two-shot-dialogue',
+                'back-monitors', 'hand-viewfinder', 'hand-pov', 'screen-pointer', 'laptop-popup',
+                'character-action', 'character-left', 'split-compare', 'action-flow', 'thought-bubble',
+                'multi-trio', 'document-card', 'center-hero', 'ui-window', 'ui-checklist', 'ui-flow', 'ui-grid-hero'
+            ],
+            backdrops: [
+                'studio-focus', 'warm-cream-stage', 'tech-dark-indigo', 'office-shelf', 'office-desk',
+                'work-late', 'gym-fresh', 'bank-vault', 'home-living', 'street-rain', 'warning-stage',
+                'cream-room', 'grid-light', 'blueprint-dark', 'bedroom-night', 'kitchen-cozy',
+                'cafe-chill', 'server-tech', 'hills-nature', 'city-skyline', 'sunset-warm',
+                'mint-fresh', 'night-calm', 'alert-tint'
+            ],
+            casts: ['narrator', 'girl-purple', 'boy-spiky', 'girl-bun', 'manager-red'],
+            actions: [
+                'pointing', 'typing', 'hunched-pain', 'stretching', 'empty-wallet', 'back-ache',
+                'calling', 'phone-scroll', 'shocked-phone', 'cooking', 'counting-money',
+                'sleeping', 'running', 'drinking', 'celebrating'
+            ],
+            effects: ['sparkles', 'sparks', 'sweat', 'steam', 'hearts', 'confetti', 'money', 'notes'],
+            sfxList: ['pop', 'click', 'whoosh', 'ding', 'none'],
+            screenTypes: [
+                'chat_msg', 'excel_err', 'revenue_up', 'revenue_down', 'checklist_done', 'calendar_due',
+                'notification_bell', 'wallet_cash', 'code_bug', 'contract_sign', 'tea_break', 'night_scroll'
+            ],
+            props: [
+                'scale_icon', 'hospital_card', 'bank_counter', 'speedometer', 'scissors_cut', 'umbrella',
+                'map_pin', 'formula_chip', 'ergo_chair', 'spine_back', 'empty_wallet', 'stretching_pose',
+                'price_tag', 'shopping_bag', 'house', 'door', 'city_building', 'bus', 'scooter',
+                'envelope', 'cash_stack', 'jar', 'locked_jar', 'card_doc', 'coin', 'red_button',
+                'chart_bars', 'rice_bowl', 'coffee_cup', 'water_glass', 'heart', 'cake', 'gift_box',
+                'phone', 'scam_link', 'plug_socket', 'battery', 'padlock', 'fire_flame',
+                'warning_triangle', 'suitcase', 'clock', 'calendar', 'lightbulb', 'music_bars',
+                'sleep_bed', 'laptop', 'megaphone', 'target_kpi', 'speech_drama'
+            ]
+        };
+    }
 
-    const BACKDROP_NAMES = Object.keys(BACKDROPS);
+    function hslToHex(h, s, l) {
+        const hh = ((Number(h) || 0) % 360 + 360) % 360;
+        const ss = Math.max(0, Math.min(100, Number(s) || 0)) / 100;
+        const ll = Math.max(0, Math.min(100, Number(l) || 0)) / 100;
+        const k = (n) => (n + hh / 30) % 12;
+        const a = ss * Math.min(ll, 1 - ll);
+        const f = (n) => Math.round(255 * (ll - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))));
+        return `#${[f(0), f(8), f(4)].map((x) => x.toString(16).padStart(2, '0')).join('')}`;
+    }
 
-    const LAYOUT_NAMES = [
-        'balance-scale',
-        'bar-compare',
-        'savings-jar-growth',
-        'calendar-alert',
-        'tech-formula-steps',
-        'journey-route',
-        'checklist-trio',
-        'wide-team',
-        'desk-closeup',
-        'two-shot-dialogue',
-        'back-monitors',
-        'hand-viewfinder',
-        'hand-pov',
-        'screen-pointer',
-        'laptop-popup',
-        'character-action',
-        'character-left',
-        'split-compare',
-        'action-flow',
-        'thought-bubble',
-        'multi-trio',
-        'document-card',
-        'center-hero',
-        'ui-window',
-        'ui-checklist',
-        'ui-flow',
-        'ui-grid-hero'
-    ];
+    function isValidHexColor(val) {
+        return /^#[0-9a-f]{6}$/i.test(String(val || '').trim());
+    }
 
-    const DIAGRAM_LAYOUTS = [
-        'balance-scale',
-        'bar-compare',
-        'savings-jar-growth',
-        'calendar-alert',
-        'tech-formula-steps',
-        'journey-route',
-        'checklist-trio'
-    ];
-    const UI_LAYOUTS = ['back-monitors', 'tech-formula-steps', 'bar-compare', 'checklist-trio', 'ui-window', 'ui-checklist', 'ui-flow', 'ui-grid-hero'];
-    const STORY_LAYOUTS_GENERAL = [
-        'character-action',
-        'character-left',
-        'balance-scale',
-        'bar-compare',
-        'savings-jar-growth',
-        'calendar-alert',
-        'journey-route',
-        'checklist-trio',
-        'back-monitors',
-        'hand-viewfinder',
-        'split-compare',
-        'action-flow',
-        'thought-bubble',
-        'multi-trio',
-        'center-hero'
-    ];
-    const STORY_LAYOUTS = [
-        'wide-team',
-        'desk-closeup',
-        'two-shot-dialogue',
-        'back-monitors',
-        'hand-viewfinder',
-        'screen-pointer',
-        'laptop-popup',
-        'balance-scale',
-        'bar-compare',
-        'checklist-trio',
-        'character-action',
-        'character-left',
-        'split-compare',
-        'action-flow',
-        'thought-bubble'
-    ];
+    function resolveBackdropPalette(cueOrPalette, backdropId = '', sceneIdx = 0) {
+        const aiPal = cueOrPalette?.palette || cueOrPalette;
+        const darkHint = /dark|night|late|vault|server|warning|rain/i.test(String(backdropId || ''));
+        const hue = (sceneIdx * 137.508 + (darkHint ? 220 : 38)) % 360;
+        const isDark = typeof aiPal?.dark === 'boolean' ? aiPal.dark : darkHint;
+        const top = isValidHexColor(aiPal?.top) ? aiPal.top : hslToHex(hue, isDark ? 48 : 55, isDark ? 9 : 95);
+        const bot = isValidHexColor(aiPal?.bot) ? aiPal.bot : hslToHex((hue + 14) % 360, isDark ? 44 : 52, isDark ? 16 : 87);
+        const floor = isValidHexColor(aiPal?.floor) ? aiPal.floor : hslToHex((hue + 20) % 360, isDark ? 40 : 42, isDark ? 11 : 78);
+        const line = isValidHexColor(aiPal?.line) ? aiPal.line : hslToHex((hue + 150) % 360, 70, isDark ? 62 : 46);
+        const accent = isValidHexColor(aiPal?.accent) ? aiPal.accent : hslToHex((hue + 175) % 360, 82, 54);
+        const wallTrim = isValidHexColor(aiPal?.wallTrim) ? aiPal.wallTrim : hslToHex((hue + 8) % 360, isDark ? 36 : 45, isDark ? 20 : 83);
+        const hill = isValidHexColor(aiPal?.hill) ? aiPal.hill : hslToHex((hue + 28) % 360, 48, 62);
+        return { top, bot, floor, line, accent, wallTrim, hill, dark: isDark };
+    }
 
-    const CAST_NAMES = ['narrator', 'girl-purple', 'boy-spiky', 'girl-bun', 'manager-red'];
-    const CAST_PROFILES = {
-        narrator: {
-            shirt: '#1e3a5f',
-            shirtShade: '#142742',
-            inner: '#f8fafc',
-            hair: '#1e293b',
-            hairHi: '#475569',
-            skin: '#fbd3b4',
-            skinShade: '#eab08a',
-            style: 'parted',
-            glasses: false,
-            tie: '#38bdf8',
-            laptopDot: false
-        },
-        'girl-purple': {
-            shirt: '#ec4899',
-            shirtShade: '#be185d',
-            inner: '#fce7f3',
-            hair: '#6b21a8',
-            hairHi: '#a855f7',
-            skin: '#fde0c8',
-            skinShade: '#f0b892',
-            style: 'top-bun',
-            glasses: false,
-            tie: null,
-            laptopDot: true
-        },
-        'boy-spiky': {
-            shirt: '#475569',
-            shirtShade: '#334155',
-            inner: '#e2e8f0',
-            hair: '#18181b',
-            hairHi: '#3f3f46',
-            skin: '#fbd3b4',
-            skinShade: '#e8ad86',
-            style: 'spiky',
-            glasses: true,
-            tie: null,
-            laptopDot: false
-        },
-        'girl-bun': {
-            shirt: '#f97316',
-            shirtShade: '#c2410c',
-            inner: '#fff7ed',
-            hair: '#292524',
-            hairHi: '#57534e',
-            skin: '#fde0c8',
-            skinShade: '#efb890',
-            style: 'high-bun',
-            glasses: false,
-            tie: null,
-            laptopDot: true
-        },
-        'manager-red': {
-            shirt: '#dc2626',
-            shirtShade: '#991b1b',
-            inner: '#ffffff',
-            hair: '#1e293b',
-            hairHi: '#64748b',
-            skin: '#f7c8a5',
-            skinShade: '#df9f74',
-            style: 'short',
-            glasses: true,
-            tie: '#1e293b',
-            laptopDot: true
+    function resolveCastProfile(cueOrCast = null, castName = '', sceneIdx = 0) {
+        const aiProf = cueOrCast?.castProfile || activeCastProfileOverride;
+        const styles = ['parted', 'top-bun', 'spiky', 'high-bun', 'short'];
+        const seedIdx = Math.max(0, getCapabilities().casts.indexOf(castName || cueOrCast?.cast || '')) + sceneIdx;
+        const shirtHue = (seedIdx * 79 + 210) % 360;
+        return {
+            shirt: isValidHexColor(aiProf?.shirt) ? aiProf.shirt : hslToHex(shirtHue, 64, 46),
+            shirtShade: isValidHexColor(aiProf?.shirtShade) ? aiProf.shirtShade : hslToHex(shirtHue, 68, 32),
+            inner: isValidHexColor(aiProf?.inner) ? aiProf.inner : hslToHex((shirtHue + 180) % 360, 24, 96),
+            hair: isValidHexColor(aiProf?.hair) ? aiProf.hair : hslToHex((seedIdx * 53 + 25) % 360, 26, 18),
+            hairHi: isValidHexColor(aiProf?.hairHi) ? aiProf.hairHi : hslToHex((seedIdx * 53 + 25) % 360, 34, 34),
+            skin: isValidHexColor(aiProf?.skin) ? aiProf.skin : '#fbd3b4',
+            skinShade: isValidHexColor(aiProf?.skinShade) ? aiProf.skinShade : '#eab08a',
+            style: styles.includes(aiProf?.style) ? aiProf.style : styles[seedIdx % styles.length],
+            glasses: typeof aiProf?.glasses === 'boolean' ? aiProf.glasses : seedIdx % 3 === 1,
+            tie: aiProf?.tie === null ? null : (isValidHexColor(aiProf?.tie) ? aiProf.tie : (seedIdx % 2 === 0 ? hslToHex((shirtHue + 160) % 360, 78, 52) : null)),
+            laptopDot: Boolean(aiProf?.laptopDot)
+        };
+    }
+
+    function hashBeatText(str) {
+        let h = 2166136261;
+        const s = String(str || '');
+        for (let i = 0; i < s.length; i++) {
+            h ^= s.charCodeAt(i);
+            h = Math.imul(h, 16777619);
         }
-    };
-
-    const ACTION_NAMES = [
-        'pointing',
-        'typing',
-        'hunched-pain',
-        'stretching',
-        'empty-wallet',
-        'back-ache',
-        'calling',
-        'phone-scroll',
-        'shocked-phone',
-        'cooking',
-        'counting-money',
-        'sleeping',
-        'running',
-        'drinking',
-        'celebrating'
-    ];
-
-    const EFFECT_NAMES = ['sparkles', 'sparks', 'sweat', 'steam', 'hearts', 'confetti', 'money', 'notes'];
-    const SFX_NAMES = ['pop', 'click', 'whoosh', 'ding', 'none'];
-    const SCREEN_TYPES = [
-        'chat_msg',
-        'excel_err',
-        'revenue_up',
-        'revenue_down',
-        'checklist_done',
-        'calendar_due',
-        'notification_bell',
-        'wallet_cash',
-        'code_bug',
-        'contract_sign',
-        'tea_break',
-        'night_scroll'
-    ];
-
-    const PROP_NAMES = [
-        'scale_icon',
-        'hospital_card',
-        'bank_counter',
-        'speedometer',
-        'scissors_cut',
-        'umbrella',
-        'map_pin',
-        'formula_chip',
-        'ergo_chair',
-        'spine_back',
-        'empty_wallet',
-        'stretching_pose',
-        'price_tag',
-        'shopping_bag',
-        'house',
-        'door',
-        'city_building',
-        'bus',
-        'scooter',
-        'envelope',
-        'cash_stack',
-        'jar',
-        'locked_jar',
-        'card_doc',
-        'coin',
-        'red_button',
-        'chart_bars',
-        'rice_bowl',
-        'coffee_cup',
-        'water_glass',
-        'heart',
-        'cake',
-        'gift_box',
-        'phone',
-        'scam_link',
-        'plug_socket',
-        'battery',
-        'padlock',
-        'fire_flame',
-        'warning_triangle',
-        'suitcase',
-        'clock',
-        'calendar',
-        'lightbulb',
-        'music_bars',
-        'sleep_bed',
-        'laptop',
-        'megaphone',
-        'target_kpi',
-        'speech_drama'
-    ];
+        return h >>> 0;
+    }
 
     function clamp01(t) {
         return Math.max(0, Math.min(1, t));
@@ -309,458 +155,72 @@
         return easeOutBack(clamp01((progress - startP) / span));
     }
 
-    // ---- Weighted Context-Rich Story & Domain Resolver ----
-    const SEMANTIC_RULES = [
-        {
-            regex: /gù lưng|cong lưng|cột sống|dán mặt vào màn hình|10 tiếng|ngồi lâu|cúi gằm|sai tư thế|đau lưng|mỏi nhừ|mỏi lưng|đau vai|bẫy ghế/,
-            backdrop: 'work-late', layout: 'character-action', cast: 'boy-spiky', action: 'hunched-pain',
-            props: ['spine_back', 'ergo_chair'], mood: 'shocked', effect: 'sweat', sfx: 'pop', screenType: 'excel_err', phase2Effect: 'back_pain'
-        },
-        {
-            regex: /ghế ergonomic|ghế công thái học|chiếc ghế|ghế xịn|ngồi êm|mua ghế|tựa lưng/,
-            backdrop: 'studio-focus', layout: 'character-left', cast: 'narrator', action: 'back-ache',
-            props: ['ergo_chair', 'spine_back'], mood: 'thinking', effect: 'sparkles', sfx: 'pop', screenType: 'checklist_done', phase2Effect: 'none'
-        },
-        {
-            regex: /đứng lên|đi lại|giãn cơ|vươn vai|tập thể dục|5 phút|đi bộ|duỗi lưng/,
-            backdrop: 'gym-fresh', layout: 'character-action', cast: 'girl-bun', action: 'stretching',
-            props: ['stretching_pose', 'clock'], mood: 'happy', effect: 'confetti', sfx: 'ding', screenType: 'checklist_done', phase2Effect: 'stretch_up'
-        },
-        {
-            regex: /ví thì xẹp|xẹp lép|cháy túi|hết tiền|rỗng túi|ví rỗng|năm củ|5 củ|5 triệu|tiền mất|tốn tiền|đắt xắt/,
-            backdrop: 'sunset-warm', layout: 'character-left', cast: 'boy-spiky', action: 'empty-wallet',
-            props: ['empty_wallet', 'price_tag'], mood: 'shocked', effect: 'money', sfx: 'pop', screenType: 'wallet_cash', phase2Effect: 'wallet_empty'
-        },
-        {
-            regex: /nghe quảng cáo|múc ngay|chốt đơn mua|mua ngay|sắm ngay|đặt mua|giỏ hàng/,
-            backdrop: 'office-desk', layout: 'hand-pov', cast: 'narrator', action: 'phone-scroll',
-            props: ['shopping_bag', 'ergo_chair'], mood: 'happy', effect: 'sparkles', sfx: 'click', screenType: 'chat_msg', phase2Effect: 'check_win'
-        },
-        {
-            regex: /phòng kinh doanh|công ty|văn phòng|đội ngũ|cả team|họp team|họp sáng|nhân viên|đồng nghiệp|họp/,
-            backdrop: 'office-shelf', layout: 'wide-team', cast: 'narrator', action: 'pointing',
-            props: ['laptop', 'chart_bars'], mood: 'happy', effect: 'sparkles', sfx: 'whoosh', screenType: 'revenue_up', phase2Effect: 'none'
-        },
-        {
-            regex: /gọi điện|nghe máy|alo|tư vấn khách|chốt sale|điện thoại lên|gọi khách/,
-            backdrop: 'office-desk', layout: 'desk-closeup', cast: 'manager-red', action: 'calling',
-            props: ['phone', 'coffee_cup'], mood: 'happy', effect: 'sparkles', sfx: 'pop', screenType: 'notification_bell', phase2Effect: 'none'
-        },
-        {
-            regex: /hợp đồng|chữ ký|ký tên|giấy tờ|hóa đơn|bảng giá|báo giá|tài liệu|hồ sơ|duyệt đơn/,
-            backdrop: 'office-desk', layout: 'hand-pov', cast: 'girl-bun', action: 'pointing',
-            props: ['card_doc', 'envelope'], mood: 'thinking', effect: 'sparkles', sfx: 'click', screenType: 'contract_sign', phase2Effect: 'check_win'
-        },
-        {
-            regex: /excel|bảng tính|lỗi công thức|nhập liệu|file báo cáo|mở file|phần mềm|erp|crm|hệ thống/,
-            backdrop: 'office-desk', layout: 'laptop-popup', cast: 'girl-purple', action: 'typing',
-            props: ['laptop', 'card_doc'], mood: 'shocked', effect: 'sweat', sfx: 'pop', screenType: 'excel_err', phase2Effect: 'shock_alert'
-        },
-        {
-            regex: /deadline|trễ hạn|chạy số|kpi|áp lực|ot|tăng ca|sếp mắng|gấp rút|trưởng phòng/,
-            backdrop: 'work-late', layout: 'desk-closeup', cast: 'boy-spiky', action: 'typing',
-            props: ['clock', 'target_kpi', 'laptop'], mood: 'shocked', effect: 'sweat', sfx: 'pop', screenType: 'calendar_due', phase2Effect: 'shock_alert'
-        },
-        {
-            regex: /sập server|lỗi|bug|code|it|dev|deploy|lập trình|api|crash|sự cố/,
-            backdrop: 'server-tech', layout: 'character-action', cast: 'boy-spiky', action: 'typing',
-            props: ['laptop', 'fire_flame', 'warning_triangle'], mood: 'shocked', effect: 'sparks', sfx: 'pop', screenType: 'code_bug', phase2Effect: 'shock_alert'
-        },
-        {
-            regex: /đi ngủ|nằm ngủ|giấc ngủ|mất ngủ|trên giường|chăn gối|nửa đêm|2 giờ sáng|khuya rồi/,
-            backdrop: 'bedroom-night', layout: 'character-action', cast: 'girl-purple', action: 'sleeping',
-            props: ['sleep_bed', 'phone', 'clock'], mood: 'sleepy', effect: 'sparkles', sfx: 'none', screenType: 'night_scroll', phase2Effect: 'none'
-        },
-        {
-            regex: /lướt điện thoại|tin nhắn|sếp nhắn|check tin|nhắn tin|chat|zalo|thông báo|notification|seen|im lặng/,
-            backdrop: 'office-desk', layout: 'hand-pov', cast: 'girl-purple', action: 'shocked-phone',
-            props: ['phone', 'speech_drama'], mood: 'shocked', effect: 'sweat', sfx: 'pop', screenType: 'chat_msg'
-        },
-        {
-            regex: /bước \d|cách làm|hướng dẫn|quy trình|từng bước|kiểm tra|danh sách|checklist|tối ưu|cài đặt/,
-            backdrop: 'grid-light', layout: 'ui-checklist', cast: 'narrator', action: 'pointing',
-            props: ['card_doc', 'lightbulb', 'laptop'], mood: 'happy', effect: 'sparkles', sfx: 'click', screenType: 'checklist_done'
-        },
-        {
-            regex: /marketing|quảng cáo|ads|content|nội dung|viral|kênh|thu hút|tăng trưởng|tỷ lệ|chuyển đổi/,
-            backdrop: 'office-desk', layout: 'action-flow', cast: 'girl-bun', action: 'pointing',
-            props: ['megaphone', 'chart_bars', 'target_kpi'], mood: 'happy', effect: 'sparkles', sfx: 'whoosh', screenType: 'revenue_up'
-        },
-        {
-            regex: /so sánh|gấp đôi|chênh lệch|ít hơn|hơn hẳn|tăng|giảm|hiệu quả|kết quả|trước|sau/,
-            backdrop: 'mint-fresh', layout: 'split-compare', cast: 'narrator', action: 'celebrating',
-            props: ['chart_bars', 'lightbulb'], mood: 'happy', effect: 'confetti', sfx: 'ding', screenType: 'revenue_up'
-        },
-        {
-            regex: /lừa đảo|link lạ|otp|giả mạo|tin nhắn lạ|mất tiền|cảnh báo|bẫy|rủi ro|nguy hiểm/,
-            backdrop: 'alert-tint', layout: 'character-action', cast: 'girl-bun', action: 'shocked-phone',
-            props: ['scam_link', 'warning_triangle', 'padlock'], mood: 'shocked', effect: 'sparks', sfx: 'pop', screenType: 'code_bug', crossOut: true
-        },
-        {
-            regex: /ổ điện|cháy|nổ|quá tải|giật điện|nóng máy|cắm sạc|pin/,
-            backdrop: 'alert-tint', layout: 'split-compare', cast: 'boy-spiky', action: 'shocked-phone',
-            props: ['plug_socket', 'fire_flame', 'battery'], mood: 'shocked', effect: 'sparks', sfx: 'pop', screenType: 'code_bug', crossOut: true
-        },
-        {
-            regex: /uống nước|ly nước|cốc nước|nước ấm|nước lọc|cà phê|trà sữa|nghỉ giải lao|thải độc/,
-            backdrop: 'cafe-chill', layout: 'character-action', cast: 'girl-purple', action: 'drinking',
-            props: ['coffee_cup', 'water_glass', 'heart'], mood: 'happy', effect: 'steam', sfx: 'pop', screenType: 'tea_break'
-        },
-        {
-            regex: /cơm|ăn|nấu|bếp|chảo|hành|tỏi|bữa|tủ lạnh|ngăn đá|chợ/,
-            backdrop: 'kitchen-cozy', layout: 'character-action', cast: 'girl-bun', action: 'cooking',
-            props: ['rice_bowl', 'coffee_cup', 'jar'], mood: 'happy', effect: 'steam', sfx: 'pop', screenType: 'tea_break'
-        },
-        {
-            regex: /nhạc|lofi|lo-fi|giai điệu|âm thanh|piano|chill|thư giãn/,
-            backdrop: 'cafe-chill', layout: 'center-hero', cast: 'girl-purple', action: 'drinking',
-            props: ['music_bars', 'coffee_cup', 'heart'], mood: 'happy', effect: 'notes', sfx: 'none', screenType: 'tea_break'
-        },
-        {
-            regex: /cân bằng|bằng nhau|tài sản|công dụng|nặng hơn|nhẹ hơn|giá trị thực|đánh đổi|công sức/,
-            weight: 2.2,
-            backdrop: 'warm-cream-stage', layout: 'balance-scale', cast: 'narrator', action: 'pointing',
-            props: ['scale_icon', 'cash_stack'], mood: 'thinking', effect: 'money', sfx: 'ding', screenType: 'wallet_cash'
-        },
-        {
-            regex: /subnet|cidr|ip|mask|block|bit|binary|công thức|thuật toán|tính nhanh|chia đôi/,
-            weight: 2.4,
-            backdrop: 'tech-dark-indigo', layout: 'tech-formula-steps', cast: 'boy-spiky', action: 'pointing',
-            props: ['formula_chip', 'laptop'], mood: 'happy', effect: 'sparks', sfx: 'click', screenType: 'code_bug'
-        },
-        {
-            regex: /quỹ khẩn cấp|tích lũy|cất bù|chia hũ|bỏ ống|hũ tiền|gửi tiết kiệm|sổ tiết kiệm/,
-            weight: 2.2,
-            backdrop: 'warm-cream-stage', layout: 'savings-jar-growth', cast: 'narrator', action: 'counting-money',
-            props: ['jar', 'coin'], mood: 'happy', effect: 'money', sfx: 'ding', screenType: 'wallet_cash'
-        },
-        {
-            regex: /tháng \d+|ngày \d+|12 tháng|24 tháng|kỳ hạn|đến hạn|mỗi năm|viện phí|bệnh viện|tất toán/,
-            weight: 2.2,
-            backdrop: 'warm-cream-stage', layout: 'calendar-alert', cast: 'narrator', action: 'pointing',
-            props: ['calendar', 'hospital_card'], mood: 'shocked', effect: 'sparkles', sfx: 'pop', screenType: 'calendar_due'
-        },
-        {
-            regex: /quãng đường|\d+\s*km|đi làm|về quê|đèn đỏ|kẹt xe|đi mưa|áo mưa|xe buýt|xe máy/,
-            weight: 2.2,
-            backdrop: 'warm-cream-stage', layout: 'journey-route', cast: 'boy-spiky', action: 'running',
-            props: ['scooter', 'map_pin', 'umbrella'], mood: 'happy', effect: 'sparkles', sfx: 'whoosh', screenType: 'calendar_due'
-        },
-        {
-            regex: /3 việc|3 bước|3 điều|3 cách|danh sách|công thức nấu|nguyên liệu/,
-            weight: 2.0,
-            backdrop: 'grid-light', layout: 'checklist-trio', cast: 'girl-purple', action: 'pointing',
-            props: ['card_doc', 'lightbulb'], mood: 'happy', effect: 'confetti', sfx: 'ding', screenType: 'checklist_done'
-        },
-        {
-            regex: /lương|thu nhập|tiền|phong bì|triệu|nghìn|50k|100k|tiết kiệm|hũ|ví|trả góp|chi tiêu|tài chính|ngân sách|đầu tư|lãi/,
-            backdrop: 'warm-cream-stage', layout: 'bar-compare', cast: 'narrator', action: 'counting-money',
-            props: ['cash_stack', 'jar', 'coin'], mood: 'happy', effect: 'money', sfx: 'ding', screenType: 'wallet_cash'
-        },
-        {
-            regex: /chạy|vội|muộn|trễ|tắc đường|xe|đi làm|xăng|chuyến|tan tầm/,
-            backdrop: 'city-skyline', layout: 'character-action', cast: 'boy-spiky', action: 'running',
-            props: ['scooter', 'clock', 'city_building'], mood: 'shocked', effect: 'sweat', sfx: 'whoosh', screenType: 'calendar_due'
-        },
-        {
-            regex: /thành công|chúc mừng|tuyệt vời|nhẹ nhàng|dư thời gian|bí quyết|thay đổi|follow|đăng ký|chốt đơn/,
-            backdrop: 'sunset-warm', layout: 'character-left', cast: 'narrator', action: 'celebrating',
-            props: ['lightbulb', 'heart', 'gift_box'], mood: 'happy', effect: 'confetti', sfx: 'ding', screenType: 'revenue_up'
-        },
-        {
-            regex: /quê|nhà|gia đình|bố mẹ|tình cảm|yêu/,
-            backdrop: 'hills-nature', layout: 'character-left', cast: 'girl-purple', action: 'celebrating',
-            props: ['house', 'heart', 'gift_box'], mood: 'happy', effect: 'hearts', sfx: 'pop', screenType: 'tea_break'
-        }
-    ];
-
-    function inferDomainContext(fullText) {
-        const lower = String(fullText || '').toLowerCase();
-        if (/lừa đảo|scam|otp|link lạ|giả mạo|cảnh báo|cháy|nổ|ổ điện|rủi ro|nguy hiểm|an toàn|bẫy/.test(lower)) {
-            return {
-                domainKey: 'warning',
-                backdrops: ['warning-stage', 'alert-tint', 'work-late'],
-                layouts: STORY_LAYOUTS_GENERAL,
-                props: ['warning_triangle', 'scam_link'],
-                action: 'shocked-phone',
-                screenType: 'code_bug',
-                cast: 'girl-bun'
-            };
-        }
-        if (/subnet|cidr|mask|ip|it|dev|code|bug|server|phần mềm|hệ thống|erp|ai|công nghệ|máy tính|dữ liệu|lập trình|công thức/.test(lower)) {
-            return {
-                domainKey: 'tech',
-                backdrops: ['tech-dark-indigo', 'blueprint-dark', 'grid-light'],
-                layouts: ['tech-formula-steps', 'back-monitors', 'bar-compare', 'checklist-trio', 'ui-window', 'character-action'],
-                props: ['formula_chip', 'laptop', 'chart_bars'],
-                action: 'typing',
-                screenType: 'code_bug',
-                cast: 'boy-spiky'
-            };
-        }
-        if (/tiền|lương|tài chính|tiết kiệm|đầu tư|ngân sách|nợ|chi tiêu|trả góp|hũ|ví|lãi|giá|triệu|quỹ|sổ/.test(lower)) {
-            return {
-                domainKey: 'finance',
-                backdrops: ['warm-cream-stage', 'mint-fresh', 'bank-vault', 'sunset-warm', 'studio-focus'],
-                layouts: [
-                    'character-action', 'balance-scale', 'hand-viewfinder', 'bar-compare',
-                    'character-left', 'savings-jar-growth', 'split-compare', 'calendar-alert',
-                    'thought-bubble', 'journey-route', 'action-flow', 'multi-trio'
-                ],
-                props: ['cash_stack', 'jar', 'scale_icon', 'envelope', 'coin', 'empty_wallet', 'calendar', 'bank_counter'],
-                action: 'counting-money',
-                screenType: 'wallet_cash',
-                cast: 'narrator'
-            };
-        }
-        if (/công sở|văn phòng|sếp|nhân viên|đồng nghiệp|marketing|sale|chốt đơn|hr|phỏng vấn|kpi|deadline|họp|ghế ergonomic/.test(lower)) {
-            return {
-                domainKey: 'office',
-                backdrops: ['office-shelf', 'office-desk', 'work-late', 'studio-focus'],
-                layouts: STORY_LAYOUTS,
-                props: ['laptop', 'card_doc'],
-                action: 'pointing',
-                screenType: 'checklist_done',
-                cast: 'narrator'
-            };
-        }
-        if (/nấu|bếp|cơm|món|tủ lạnh|chảo|ăn|rau|thịt|mẹo bếp|dọn nhà|giặt/.test(lower)) {
-            return {
-                domainKey: 'kitchen',
-                backdrops: ['kitchen-cozy', 'home-living', 'cream-room'],
-                layouts: STORY_LAYOUTS_GENERAL,
-                props: ['rice_bowl', 'coffee_cup'],
-                action: 'cooking',
-                screenType: 'tea_break',
-                cast: 'girl-bun'
-            };
-        }
-        if (/nhạc|lofi|lo-fi|giai điệu|âm thanh|piano|chill|tâm trạng|cô đơn|mưa/.test(lower)) {
-            return {
-                domainKey: 'music',
-                backdrops: ['cafe-chill', 'night-calm', 'street-rain'],
-                layouts: STORY_LAYOUTS_GENERAL,
-                props: ['music_bars', 'coffee_cup'],
-                action: 'drinking',
-                screenType: 'tea_break',
-                cast: 'girl-purple'
-            };
-        }
-        if (/sức khỏe|cột sống|lưng|giãn cơ|vươn vai|tập thể dục|uống nước|ngủ|mắt|nhắc nhở/.test(lower)) {
-            return {
-                domainKey: 'health',
-                backdrops: ['gym-fresh', 'mint-fresh', 'bedroom-night'],
-                layouts: STORY_LAYOUTS_GENERAL,
-                props: ['stretching_pose', 'water_glass'],
-                action: 'stretching',
-                screenType: 'checklist_done',
-                cast: 'girl-purple'
-            };
-        }
-        if (/du lịch|quê|gia đình|bố mẹ|vlog|cà phê|đi chơi|cuối tuần|xe|đường phố/.test(lower)) {
-            return {
-                domainKey: 'vlog',
-                backdrops: ['hills-nature', 'cafe-chill', 'city-skyline', 'street-rain'],
-                layouts: STORY_LAYOUTS_GENERAL,
-                props: ['house', 'coffee_cup'],
-                action: 'celebrating',
-                screenType: 'tea_break',
-                cast: 'girl-purple'
-            };
-        }
+    // Extracts ONLY literal numeric tokens or short spoken fragments present in sceneText (zero hardcoded topic labels)
+    function extractLiteralDiagramTokens(sceneText) {
+        const clean = String(sceneText || '').trim();
+        const numMatches = clean.match(/\d+(?:[.,]\d+)?(?:\s*[^\s,.!?;:]{1,8})?/g) || [];
+        const words = clean.split(/\s+/).filter(Boolean);
         return {
-            domainKey: 'home',
-            backdrops: ['home-living', 'studio-focus', 'cream-room', 'sunset-warm'],
-            layouts: STORY_LAYOUTS_GENERAL,
-            props: ['lightbulb', 'speech_drama'],
-            action: 'pointing',
-            screenType: 'chat_msg',
-            cast: 'narrator'
+            leftLabel: words.slice(0, 2).join(' ').slice(0, 14),
+            rightLabel: words.slice(-2).join(' ').slice(0, 14),
+            badgeA: (numMatches[0] || '').trim().slice(0, 14),
+            badgeB: (numMatches[1] || '').trim().slice(0, 14),
+            highlightNum: (numMatches[0] || words.slice(0, 2).join(' ')).trim().slice(0, 16)
         };
     }
 
-    function extractLocalDiagramData(beatLower, layout, domainKey) {
-        const cleanNum = (rx, fallback) => {
-            const m = beatLower.match(rx);
-            return m ? String(m[0]).toUpperCase().trim().slice(0, 16) : fallback;
-        };
-        const numMatches = beatLower.match(/\d+(?:[.,]\d+)?\s*(?:triệu|tr|nghìn|k|km|tháng|năm|%|ngày|giờ|củ)?/gi) || [];
-        const n1 = (numMatches[0] || '').toUpperCase().trim().slice(0, 14);
-        const n2 = (numMatches[1] || '').toUpperCase().trim().slice(0, 14);
-
-        if (layout === 'balance-scale') {
-            return {
-                leftLabel: /tài sản|giá trị|thu nhập/.test(beatLower) ? 'TÀI SẢN' : (/công dụng|lợi ích/.test(beatLower) ? 'CÔNG DỤNG' : 'GIÁ TRỊ'),
-                rightLabel: /chi tiêu|trả góp|xe mới/.test(beatLower) ? 'CHI TIÊU' : 'CHI PHÍ',
-                badgeA: n1 || '+',
-                badgeB: n2 || '-',
-                highlightNum: 'CÂN BẰNG'
-            };
-        }
-        if (layout === 'bar-compare') {
-            return {
-                leftLabel: /trước|cũ|ngắn hạn|ban đầu/.test(beatLower) ? 'TRƯỚC ĐÂY' : (/thu|tiết kiệm|tài sản/.test(beatLower) ? 'TÍCH LŨY' : 'MỨC A'),
-                rightLabel: /sau|mới|dài hạn|tích lũy/.test(beatLower) ? 'HIỆN TẠI' : (/chi|tốn|nợ/.test(beatLower) ? 'CHI PHÍ' : 'MỨC B'),
-                badgeA: n1 || 'THẤP',
-                badgeB: n2 || (n1 ? 'TỐI ƯU' : 'CAO'),
-                highlightNum: n1 || 'SO SÁNH'
-            };
-        }
-        if (layout === 'savings-jar-growth') {
-            return {
-                leftLabel: 'TÍCH LŨY',
-                rightLabel: /khẩn cấp/.test(beatLower) ? 'QUỸ DỰ PHÒNG' : 'QUỸ TÍCH LŨY',
-                badgeA: n1 || '+TÍCH LŨY',
-                badgeB: n2 || 'TĂNG ĐỀU',
-                highlightNum: n1 || 'QUỸ TÍCH LŨY'
-            };
-        }
-        if (layout === 'calendar-alert') {
-            return {
-                leftLabel: 'KỲ HẠN',
-                rightLabel: 'ĐẾN HẠN',
-                badgeA: cleanNum(/\d+\s*tháng/, n1 || 'ĐỊNH KỲ'),
-                badgeB: 'LƯU Ý',
-                highlightNum: cleanNum(/tháng\s*\d+/, n1 || 'MỐC THỜI GIAN')
-            };
-        }
-        if (layout === 'tech-formula-steps') {
-            return {
-                leftLabel: 'INPUT',
-                rightLabel: 'OUTPUT',
-                badgeA: n1 || (/subnet|cidr|mask/.test(beatLower) ? '/24' : 'DỮ LIỆU'),
-                badgeB: n2 || (/subnet|cidr|mask/.test(beatLower) ? '/26' : 'KẾT QUẢ'),
-                highlightNum: /subnet|cidr|mask/.test(beatLower) ? '256 - MASK' : (n1 ? `CÔNG THỨC ${n1}` : 'CẤU TRÚC')
-            };
-        }
-        if (layout === 'journey-route') {
-            return {
-                leftLabel: /quê/.test(beatLower) ? 'THÀNH PHỐ' : 'XUẤT PHÁT',
-                rightLabel: /quê/.test(beatLower) ? 'VỀ QUÊ' : 'ĐÍCH ĐẾN',
-                badgeA: 'ĐIỂM A',
-                badgeB: 'ĐIỂM B',
-                highlightNum: cleanNum(/\d+\s*km/, n1 || 'LỘ TRÌNH')
-            };
-        }
-        if (layout === 'checklist-trio') {
-            return {
-                leftLabel: domainKey === 'tech' ? 'BƯỚC 1' : (/nấu|bếp/.test(beatLower) ? 'CHUẨN BỊ' : 'MỤC TIÊU 1'),
-                rightLabel: domainKey === 'tech' ? 'BƯỚC 2' : (/nấu|bếp/.test(beatLower) ? 'THỰC HIỆN' : 'MỤC TIÊU 2'),
-                badgeA: domainKey === 'tech' ? 'BƯỚC 3' : 'HOÀN TẤT',
-                badgeB: '✓',
-                highlightNum: '3 BƯỚC'
-            };
-        }
-        return {
-            leftLabel: n1 || '',
-            rightLabel: n2 || '',
-            badgeA: '',
-            badgeB: '',
-            highlightNum: n1 || ''
-        };
-    }
-
+    // Neutral structural cue synthesizer used only before Gemini AI Storyboard finishes (zero hardcoded domain rules)
     function analyzeSceneVisualCue(sceneText, beatIdx, videoTitle = '', state = {}, visualStyle = 'motion') {
-        const beatLower = String(sceneText || '').toLowerCase();
-        const titleLower = String(videoTitle || '').toLowerCase();
-        const combinedLower = `${beatLower} ${titleLower}`;
+        const caps = getCapabilities();
         const isUiMode = visualStyle === 'ui-motion';
+        const textHash = hashBeatText(`${videoTitle}|${sceneText}|${beatIdx}`);
         const recentLayouts = Array.isArray(state.recentLayouts) ? state.recentLayouts : (state.prevLayout ? [state.prevLayout] : []);
         const recentBackdrops = Array.isArray(state.recentBackdrops) ? state.recentBackdrops : (state.prevBackdrop ? [state.prevBackdrop] : []);
         const recentProps = Array.isArray(state.recentProps) ? state.recentProps : (state.prevProp ? [state.prevProp] : []);
         const prevCast = state.prevCast || '';
 
-        let bestBeatRule = null;
-        let bestBeatScore = 0;
-        let bestTitleRule = null;
-        let bestTitleScore = 0;
-        for (const r of SEMANTIC_RULES) {
-            const globalRx = new RegExp(r.regex.source, 'gi');
-            const beatHits = (beatLower.match(globalRx) || []).length;
-            const titleHits = (titleLower.match(globalRx) || []).length;
-            const w = Number(r.weight) || 1;
-            const bScore = beatHits * 3 * w;
-            const tScore = (beatHits * 3 + titleHits) * w;
-            if (bScore > bestBeatScore) {
-                bestBeatScore = bScore;
-                bestBeatRule = r;
-            }
-            if (tScore > bestTitleScore) {
-                bestTitleScore = tScore;
-                bestTitleRule = r;
-            }
-        }
-        const bestRule = bestBeatRule || bestTitleRule;
+        const layoutPool = isUiMode ? caps.uiLayouts : caps.layouts;
+        const freshLayouts = layoutPool.filter((l) => !recentLayouts.includes(l));
+        const layPickPool = freshLayouts.length > 0 ? freshLayouts : layoutPool;
+        const layout = layPickPool[(beatIdx * 5 + (textHash % 13)) % layPickPool.length];
 
-        // Spoken beat topic overrides overall title topic when the sentence itself names a concrete world
-        const beatDomain = inferDomainContext(beatLower);
-        const domain = beatDomain.domainKey !== 'home' ? beatDomain : inferDomainContext(combinedLower);
-        const poolLayouts = isUiMode ? UI_LAYOUTS : (domain.layouts || STORY_LAYOUTS_GENERAL);
+        const bgPool = isUiMode ? ['grid-light', 'tech-dark-indigo', 'blueprint-dark', 'studio-focus', 'mint-fresh'] : caps.backdrops;
+        const freshBgs = bgPool.filter((b) => !recentBackdrops.includes(b));
+        const activeBgPool = freshBgs.length > 0 ? freshBgs : bgPool;
+        const backdrop = activeBgPool[(beatIdx * 3 + (textHash % 11)) % activeBgPool.length];
 
-        let layout = isUiMode
-            ? UI_LAYOUTS[beatIdx % UI_LAYOUTS.length]
-            : (bestRule && poolLayouts.includes(bestRule.layout) && !recentLayouts.includes(bestRule.layout)
-                ? bestRule.layout
-                : poolLayouts[(beatIdx * 3 + 1) % poolLayouts.length]);
+        const freshProps = caps.props.filter((p) => !recentProps.includes(p));
+        const activePropPool = freshProps.length > 0 ? freshProps : caps.props;
+        const p1 = activePropPool[textHash % activePropPool.length];
+        const p2 = caps.props[(textHash + beatIdx + 7) % caps.props.length];
 
-        if (recentLayouts.includes(layout) && poolLayouts.length > 1) {
-            const freshLayouts = poolLayouts.filter((l) => !recentLayouts.includes(l));
-            const fallbackLayouts = poolLayouts.filter((l) => l !== recentLayouts[0]);
-            const picks = freshLayouts.length > 0 ? freshLayouts : (fallbackLayouts.length > 0 ? fallbackLayouts : poolLayouts);
-            layout = picks[(beatIdx * 5 + 1) % picks.length];
-        }
-
-        const domainBackdrops = domain.backdrops || ['warm-cream-stage', 'home-living', 'studio-focus', 'sunset-warm'];
-        let backdrop = isUiMode
-            ? (beatIdx % 3 === 1 ? 'tech-dark-indigo' : 'grid-light')
-            : (bestRule && !recentBackdrops.includes(bestRule.backdrop) ? bestRule.backdrop : domainBackdrops[beatIdx % domainBackdrops.length]);
-
-        if (!isUiMode && recentBackdrops.includes(backdrop) && domainBackdrops.length > 1) {
-            const freshBgs = domainBackdrops.filter((b) => !recentBackdrops.includes(b));
-            const fallbackBgs = domainBackdrops.filter((b) => b !== recentBackdrops[0]);
-            const bgPool = freshBgs.length > 0 ? freshBgs : (fallbackBgs.length > 0 ? fallbackBgs : domainBackdrops);
-            backdrop = bgPool[beatIdx % bgPool.length];
-        }
-
-        const mergedPropPool = [...new Set([...(bestRule?.props || []), ...(domain.props || [])])];
-        let candidateProps = [...mergedPropPool];
-        if (candidateProps.length > 1 && recentProps.includes(candidateProps[0])) {
-            const freshProps = candidateProps.filter((p) => !recentProps.includes(p));
-            const alt = freshProps.length > 0 ? freshProps[0] : candidateProps.find((p) => p !== recentProps[0]);
-            if (alt) {
-                candidateProps = [alt, ...candidateProps.filter((p) => p !== alt)];
-            }
-        }
-
-        let cast = bestRule?.cast || domain.cast || CAST_NAMES[beatIdx % CAST_NAMES.length];
-        if (cast === prevCast && CAST_NAMES.length > 1) {
-            const altCasts = CAST_NAMES.filter((c) => c !== prevCast);
-            cast = altCasts[beatIdx % altCasts.length];
-        }
-        const action = bestRule ? bestRule.action : domain.action;
-        const characterMood = bestRule ? bestRule.mood : (/hỏi|sao|tại sao|gì|\?/.test(beatLower) ? 'thinking' : 'happy');
-        const effect = bestRule ? bestRule.effect : 'sparkles';
-        const sfx = bestRule?.sfx || (beatIdx === 0 ? 'whoosh' : beatIdx % 2 === 0 ? 'pop' : 'click');
-        const screenType = bestRule?.screenType || domain.screenType || 'chat_msg';
-        const phase2Effect = bestRule?.phase2Effect || 'none';
-        const transition = isUiMode && beatIdx % 2 === 1 ? 'diagonal-wipe' : (DIAGRAM_LAYOUTS.includes(layout) && beatIdx > 0 ? 'zoom-blur' : 'cut');
+        const castChoices = caps.casts.filter((c) => c !== prevCast);
+        const cast = (castChoices.length > 0 ? castChoices : caps.casts)[(beatIdx + (textHash % 5)) % Math.max(1, castChoices.length)];
+        const action = caps.actions[(beatIdx + (textHash % caps.actions.length)) % caps.actions.length];
+        const effect = caps.effects[textHash % caps.effects.length];
+        const sfx = caps.sfxList[beatIdx % caps.sfxList.length];
+        const screenType = caps.screenTypes[textHash % caps.screenTypes.length];
+        const transition = isUiMode && beatIdx % 2 === 1 ? 'diagonal-wipe' : (caps.diagramLayouts.includes(layout) && beatIdx > 0 ? 'zoom-blur' : 'cut');
+        const palette = resolveBackdropPalette(null, backdrop, beatIdx);
+        const castProfile = resolveCastProfile(null, cast, beatIdx);
 
         return {
-            domainKey: domain.domainKey || 'home',
-            beatRuleMatched: Boolean(bestBeatRule),
             layout,
             backdrop,
+            palette,
+            castProfile,
+            artTheme: caps.artThemes[beatIdx % caps.artThemes.length],
             transition,
             cast,
             action,
             effect,
             sfx,
             screenType,
-            phase2Effect,
-            props: candidateProps.slice(0, 3),
-            diagramData: extractLocalDiagramData(beatLower, layout, domain.domainKey),
-            characterMood,
-            crossOut: Boolean(bestRule?.crossOut || (/sai lầm|đừng bao giờ|tuyệt đối không|cảnh báo|tránh ngay|sập bẫy|bó tay|sai bét/.test(beatLower))),
+            phase2Effect: 'none',
+            props: p1 === p2 ? [p1] : [p1, p2],
+            diagramData: extractLiteralDiagramTokens(sceneText),
+            characterMood: String(sceneText || '').includes('?') ? 'thinking' : 'happy',
+            crossOut: false,
             sceneText: String(sceneText || ''),
             videoTitle: String(videoTitle || '')
         };
@@ -1034,8 +494,8 @@
         drawPottedPlant(ctx, 56, FLOOR_Y, 1.05, Math.sin(t * 1.8));
     }
 
-    function drawBackdrop(ctx, backdropId, progress, t, audioLevel = 0) {
-        const b = BACKDROPS[backdropId] || BACKDROPS['cream-room'];
+    function drawBackdrop(ctx, backdropId, progress, t, audioLevel = 0, paletteObj = null, sceneIdx = 0) {
+        const b = resolveBackdropPalette(paletteObj, backdropId, sceneIdx);
         const grad = ctx.createLinearGradient(0, 0, 0, H);
         grad.addColorStop(0, b.top);
         grad.addColorStop(1, b.bot);
@@ -1377,7 +837,8 @@
     }
 
     function drawAudioPulseAccents(ctx, artTheme = 'comic-pop', progress = 0, t = 0, audioLevel = 0, sceneIdx = 0) {
-        const activeTheme = ART_THEMES.includes(artTheme) ? artTheme : ART_THEMES[sceneIdx % ART_THEMES.length];
+        const themes = getCapabilities().artThemes;
+        const activeTheme = themes.includes(artTheme) ? artTheme : themes[sceneIdx % themes.length];
         ctx.save();
         if (activeTheme === 'comic-pop') {
             // Dynamic radial comic impact lines pulsing with speech energy
@@ -1439,9 +900,10 @@
         ctx.restore();
     }
 
-    function drawKineticArtStage(ctx, artTheme, backdropId, progress, t, audioLevel = 0, sceneIdx = 0, pivot = 0.52) {
-        const theme = ART_THEMES.includes(artTheme) ? artTheme : ART_THEMES[sceneIdx % ART_THEMES.length];
-        const b = BACKDROPS[backdropId] || BACKDROPS['cream-room'];
+    function drawKineticArtStage(ctx, artTheme, backdropId, progress, t, audioLevel = 0, sceneIdx = 0, pivot = 0.52, paletteObj = null) {
+        const themes = getCapabilities().artThemes;
+        const theme = themes.includes(artTheme) ? artTheme : themes[sceneIdx % themes.length];
+        const b = resolveBackdropPalette(paletteObj, backdropId, sceneIdx);
         ctx.save();
         if (theme === 'comic-pop') {
             // Bold angled Pop-Art sash + animated comic halftone clusters
@@ -1523,7 +985,7 @@
 
     // ---- Cel-Shaded Expressive Multi-Cast Cartoon Head (Neck + Ears + Highlighted Hair + 4-stage Audio Lip-Sync) ----
     function drawCharacterHead(ctx, hx, hy, t, mood = 'happy', audioLevel = 0, cast = 'narrator', shirtExtra = {}) {
-        const prof = CAST_PROFILES[cast] || CAST_PROFILES.narrator;
+        const prof = resolveCastProfile(null, cast, 0);
         const blink = Math.sin(t * 2.2 + hx * 0.3) > 0.965;
         const tilt = Math.sin(t * 3.1 + hy * 0.01) * 0.025 + audioLevel * 0.03;
 
@@ -1850,7 +1312,7 @@
     // ---- Seated Office Desk Character (Detailed Collar/Lapels, Ergonomic Chair, Glowing Monitor + Desk Mug) ----
     function drawSeatedDeskCharacter(ctx, cx, cy, scale, t, cast = 'girl-purple', mood = 'happy', audioLevel = 0, isCalling = false) {
         if (scale <= 0.02) return;
-        const prof = CAST_PROFILES[cast] || CAST_PROFILES['girl-purple'];
+        const prof = resolveCastProfile(null, cast, 1);
         const bob = Math.sin(t * 3 + cx) * 1.6 + audioLevel * -2.2;
 
         ctx.save();
@@ -2044,7 +1506,7 @@
     // ---- 11 Expressive Standing/Action Poses (Articulated Cel-Shaded Poses) ----
     function drawAnimatedActor(ctx, cx, cy, scale, progress, t, action = 'pointing', mood = 'happy', audioLevel = 0, cast = 'narrator') {
         if (scale <= 0.02) return;
-        const prof = CAST_PROFILES[cast] || CAST_PROFILES.narrator;
+        const prof = resolveCastProfile(null, cast, 0);
         const shirtColor = prof.shirt;
 
         ctx.save();
@@ -3248,8 +2710,9 @@
         const prevViseme = currentAudioViseme;
         if (audioViseme >= 0) currentAudioViseme = audioViseme;
         try {
-        const theme = ART_THEMES.includes(artTheme) ? artTheme : currentArtTheme;
-        const prof = CAST_PROFILES[cast] || CAST_PROFILES.narrator;
+        const themes = getCapabilities().artThemes;
+        const theme = themes.includes(artTheme) ? artTheme : currentArtTheme;
+        const prof = resolveCastProfile(null, cast, 0);
         const talkBounce = 1 + audioLevel * 0.055;
         ctx.save();
         ctx.translate(cx, cy);
@@ -3418,7 +2881,8 @@
     function drawShortPillBadge(ctx, text, cx, cy, bg = 'rgba(15, 23, 42, 0.78)', fg = '#ffffff', scale = 1, artTheme = '') {
         const clean = String(text || '').trim().slice(0, 22);
         if (!clean || scale <= 0.05) return;
-        const theme = ART_THEMES.includes(artTheme) ? artTheme : currentArtTheme;
+        const themes = getCapabilities().artThemes;
+        const theme = themes.includes(artTheme) ? artTheme : currentArtTheme;
         ctx.save();
         ctx.translate(cx, cy);
         ctx.scale(scale, scale);
@@ -3475,7 +2939,7 @@
     }
 
     function drawBackViewMonitorsShot(ctx, scene, props, progress, t, audioLevel, screenType, cast, pivot, pop1, pop2, focusTag) {
-        const prof = CAST_PROFILES[cast] || CAST_PROFILES.narrator;
+        const prof = resolveCastProfile(scene?.motionCue, cast, 0);
         const camZoom = 1 + easeOutCubic(progress) * 0.04;
 
         ctx.save();
@@ -3592,9 +3056,9 @@
     }
 
     function drawDataDiagramLayout(ctx, layout, scene, cue, progress, t, audioLevel, cast, mood, action, pop1, pop2, pop3, pivot, sceneIdx = 0) {
-        const rawD = cue?.diagramData || extractLocalDiagramData(String(scene?.text || '').toLowerCase(), layout, cue?.domainKey || 'home');
-        const leftLbl = String(rawD.leftLabel || cue?.focusTag || 'TRƯỚC').trim().slice(0, 16);
-        const rightLbl = String(rawD.rightLabel || 'SAU').trim().slice(0, 16);
+        const rawD = cue?.diagramData || extractLiteralDiagramTokens(scene?.text || '');
+        const leftLbl = String(rawD.leftLabel || cue?.focusTag || '').trim().slice(0, 16);
+        const rightLbl = String(rawD.rightLabel || '').trim().slice(0, 16);
         const badgeA = String(rawD.badgeA || '').trim().slice(0, 16);
         const badgeB = String(rawD.badgeB || '').trim().slice(0, 16);
         const hiNum = String(rawD.highlightNum || cue?.focusTag || '').trim().slice(0, 16);
@@ -3867,12 +3331,15 @@
 
     // ---- Main Storyboard & UI Motion Choreography ----
     function renderSingleMotionScene(ctx, scene, progress, sceneIdx, t, audioLevel = 0, audioViseme = -1) {
+        const caps = getCapabilities();
         currentAudioViseme = audioViseme;
-        currentArtTheme = ART_THEMES.includes(scene?.artTheme) ? scene.artTheme : ART_THEMES[sceneIdx % ART_THEMES.length];
+        const visualStyle = scene?.visualStyle || 'motion';
+        const cue = scene?.motionCue || analyzeSceneVisualCue(scene?.text, sceneIdx, '', {}, visualStyle);
+        const chosenTheme = cue.artTheme || scene?.artTheme;
+        currentArtTheme = caps.artThemes.includes(chosenTheme) ? chosenTheme : caps.artThemes[sceneIdx % caps.artThemes.length];
+        activeCastProfileOverride = cue.castProfile || null;
         try {
-        const visualStyle = scene.visualStyle || 'motion';
-        const cue = scene.motionCue || analyzeSceneVisualCue(scene.text, sceneIdx, '', {}, visualStyle);
-        const backdropId = BACKDROPS[cue.backdrop] ? cue.backdrop : (visualStyle === 'ui-motion' ? 'grid-light' : 'studio-focus');
+        const backdropId = caps.backdrops.includes(cue.backdrop) ? cue.backdrop : (visualStyle === 'ui-motion' ? 'grid-light' : 'studio-focus');
         const props = Array.isArray(cue.props) && cue.props.length > 0 ? cue.props : ['lightbulb'];
         const pivot = Number.isFinite(scene.speechPivot) ? scene.speechPivot : 0.52;
         const afterPivot = progress >= pivot;
@@ -3887,7 +3354,7 @@
         const roleTag = String(cue.roleTag || '').trim();
         const focusTag = String(cue.focusTag || '').trim();
 
-        drawBackdrop(ctx, backdropId, progress, t, audioLevel);
+        drawBackdrop(ctx, backdropId, progress, t, audioLevel, cue.palette || null, sceneIdx);
         if (visualStyle === 'rough-sketch' && typeof global.rough?.canvas === 'function') {
             // Authentic hand-drawn sketchbook paper & 4fps Rough.js (MIT) boil linework!
             ctx.save();
@@ -3922,7 +3389,7 @@
             });
             ctx.restore();
         } else {
-            drawKineticArtStage(ctx, currentArtTheme, backdropId, progress, t, audioLevel, sceneIdx, pivot);
+            drawKineticArtStage(ctx, currentArtTheme, backdropId, progress, t, audioLevel, sceneIdx, pivot, cue.palette || null);
         }
 
         const pop1 = stagePop(progress, 0.02, 0.18);
@@ -4447,6 +3914,7 @@
         } finally {
             currentAudioViseme = -1;
             currentArtTheme = 'comic-pop';
+            activeCastProfileOverride = null;
         }
     }
 
@@ -4521,15 +3989,9 @@
     }
 
     App.motionGraphics = {
-        LAYOUT_NAMES,
-        BACKDROP_NAMES,
-        ART_THEMES,
-        PROP_NAMES,
-        ACTION_NAMES,
-        EFFECT_NAMES,
-        CAST_NAMES,
-        SFX_NAMES,
-        SCREEN_TYPES,
+        getCapabilities,
+        resolveBackdropPalette,
+        resolveCastProfile,
         analyzeSceneVisualCue,
         drawMotionScene,
         drawAudioPulseAccents,

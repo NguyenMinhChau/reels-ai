@@ -57,6 +57,45 @@
         modelsByKey: new Map()
     };
 
+    const RECENT_HISTORY_KEY = 'reels_ai_creative_history_v1';
+    let creativeCounter = 0;
+
+    function loadRecentCreativeItems() {
+        try {
+            const raw = global.sessionStorage?.getItem(RECENT_HISTORY_KEY);
+            const arr = raw ? JSON.parse(raw) : [];
+            return Array.isArray(arr) ? arr.filter(Boolean).slice(0, 24) : [];
+        } catch (_) {
+            return [];
+        }
+    }
+
+    function recordCreativeItems(items = []) {
+        try {
+            const current = loadRecentCreativeItems();
+            const incoming = (Array.isArray(items) ? items : [items])
+                .map((x) => String(x || '').replace(/\s+/g, ' ').trim().slice(0, 90))
+                .filter(Boolean);
+            const merged = [...new Set([...incoming, ...current])].slice(0, 24);
+            global.sessionStorage?.setItem(RECENT_HISTORY_KEY, JSON.stringify(merged));
+        } catch (_) {}
+    }
+
+    function createCreativeToken() {
+        creativeCounter = (creativeCounter + 1) % 100000;
+        const rnd = Math.floor(Math.random() * 0xffffff).toString(36);
+        return `${Date.now().toString(36)}-${creativeCounter}-${rnd}`;
+    }
+
+    function buildAntiRepeatClause(extraAvoid = []) {
+        const recent = [...new Set([...(Array.isArray(extraAvoid) ? extraAvoid : []), ...loadRecentCreativeItems()])]
+            .map((x) => String(x || '').trim())
+            .filter(Boolean)
+            .slice(0, 20);
+        if (recent.length === 0) return '';
+        return `\nQUY TẮC CHỐNG TRÙNG LẶP TUYỆT ĐỐI: Không lặp lại tiêu đề, mô-típ, góc khai thác, nhân vật hoặc câu mở đầu giống các ý đã tạo trước đó: [${recent.join(' | ')}]. Phải nghĩ ra góc tiếp cận, tình huống và cách dẫn dắt HOÀN TOÀN MỚI.`;
+    }
+
     const inFlight = new Map();
     const cooldowns = new Map();
     let lastActiveTextModel = '';
@@ -456,7 +495,8 @@
             throw new ApiError('INVALID_API_KEY', 'Bạn chưa nhập Gemini API Key Free. Hãy bấm "Cài API Key" để dán key miễn phí.');
         }
         const durKey = String(durationTarget || '30s');
-        return dedupedCall(`dumpScripts:${category}:${tone}:${durKey}:${hashString(customTopic)}`, async () => {
+        const creativeSeed = createCreativeToken();
+        return dedupedCall(`dumpScripts:${category}:${tone}:${durKey}:${creativeSeed}`, async () => {
             checkCooldown('dumpScripts', API_POLICY.DUMP_COOLDOWN_MS);
 
             const isLong = durKey === '1m' || durKey === '2m' || durKey === '3m';
@@ -472,21 +512,21 @@
 
             const toneRule = TONE_GUIDES[tone] || TONE_GUIDES.viral;
             const cleanCustom = String(customTopic || '').trim();
-            const creativeSeed = Date.now().toString(36);
+            const antiRepeat = buildAntiRepeatClause(existingTitles);
 
             const categoryContext = cleanCustom
-                ? `CHỦ ĐỀ TRỌNG TÂM DO NGƯỜI DÙNG YÊU CẦU: "${cleanCustom}". Hãy tự sáng tạo ${targetCount} góc nhìn hoàn toàn khác biệt xoay quanh chủ đề này (mã phiên ${creativeSeed}).`
+                ? `CHỦ ĐỀ TRỌNG TÂM DO NGƯỜI DÙNG YÊU CẦU: "${cleanCustom}". Hãy tự sáng tạo ${targetCount} góc nhìn hoàn toàn mới mẻ, chưa từng lặp lại xoay quanh chủ đề này (mã sáng tạo ${creativeSeed}).`
                 : category !== 'all'
-                    ? `Tự do sáng tạo ${targetCount} câu chuyện/góc tiếp cận hoàn toàn mới lạ thuộc ngách "${categoryLabel || category}" (mã phiên ${creativeSeed}).`
-                    : `Hãy tự do sáng tạo ${targetCount} chủ đề HOÀN TOÀN NGẪU NHIÊN, ĐA DẠNG LĨNH VỰC (mỗi kịch bản một lĩnh vực/tình huống đời sống, nghề nghiệp, khoa học, kỹ năng, tâm lý hoặc mẹo thực tế hoàn toàn khác nhau — mã phiên ${creativeSeed}).`;
+                    ? `Tự do sáng tạo ${targetCount} câu chuyện/góc tiếp cận hoàn toàn mới lạ thuộc ngách "${categoryLabel || category}" (mã sáng tạo ${creativeSeed}).`
+                    : `Hãy tự do sáng tạo ${targetCount} chủ đề HOÀN TOÀN NGẪU NHIÊN, ĐỘC ĐÁO, ĐA DẠNG LĨNH VỰC (mỗi kịch bản một ngành nghề/tình huống đời sống/tâm lý/khoa học/mẹo thực tế bất ngờ khác nhau — mã sáng tạo ${creativeSeed}).`;
 
             const prompt = `Bạn là Creative Director chuyên viết kịch bản Facebook Reels / TikTok / YouTube Shorts triệu view tại Việt Nam với nguồn ý tưởng vô tận.
-Hãy sáng tạo ĐÚNG ${targetCount} kịch bản hoàn toàn MỚI LẠ, ĐỜI THỰC, ĐỌC LÊN NGHE NHƯ NGƯỜI THẬT KỂ CHUYỆN (tuyệt đối CẤM văn phong sách giáo khoa hay sáo rỗng).
+Hãy sáng tạo ĐÚNG ${targetCount} kịch bản HOÀN TOÀN MỚI LẠ, ĐỘT PHÁ, ĐỜI THỰC, ĐỌC LÊN NGHE NHƯ NGƯỜI THẬT KỂ CHUYỆN (tuyệt đối CẤM văn phong sách giáo khoa, sáo rỗng hay lặp lại ý cũ).
 ${toneRule}
 ${CREATOR_ETHICS_AND_POLICY_RULE}
 ${categoryContext}
+${antiRepeat}
 QUY TẮC BẮT BUỘC:
-- Tuyệt đối KHÔNG trùng ý tưởng hoặc mô-típ với các tiêu đề đã có: [${(existingTitles || []).slice(0, 30).join('; ')}].
 - Hook (3 giây đầu): Tối đa 16 từ, đánh thẳng vào tình huống đời thật, drama nghề nghiệp, sai lầm mất tiền hoặc POV ai cũng từng dính.
 - Body: ${bodyIdeaGuide}.
 - CTA: Đặt câu hỏi mở kích thích đồng nghiệp/người cùng ngành/người xem vào bình luận hoặc tag nhau.
@@ -499,6 +539,8 @@ QUY TẮC BẮT BUỘC:
             const payload = {
                 contents: [{ parts: [{ text: prompt }] }],
                 generationConfig: {
+                    temperature: 1.08,
+                    topP: 0.95,
                     responseMimeType: 'application/json',
                     responseSchema: {
                         type: 'ARRAY',
@@ -525,6 +567,7 @@ QUY TẮC BẮT BUỘC:
             if (!rawText) throw new ApiError('EMPTY_RESPONSE', 'Không nhận được phản hồi kịch bản từ AI');
             const parsed = safeExtractJsonFromText(rawText);
             if (!Array.isArray(parsed)) throw new ApiError('INVALID_JSON', 'Dữ liệu AI trả về không đúng định dạng mảng kịch bản');
+            recordCreativeItems(parsed.flatMap((x) => [x?.title, x?.hook]));
             return parsed;
         });
     }
@@ -536,26 +579,31 @@ QUY TẮC BẮT BUỘC:
         const toneRule = TONE_GUIDES[tone] || TONE_GUIDES.viral;
         const CHUNK_SIZE = 15;
         const wordPace = count >= 14 ? '14–22 từ (~4 giây/cảnh để người xem nghe sâu và cuốn hút)' : '12–20 từ (~2.5–3 giây/cảnh)';
+        const creativeSeed = createCreativeToken();
+        const antiRepeat = buildAntiRepeatClause([title, ...(draftLines || []).slice(0, 2)]);
 
-        return dedupedCall(`rewrite:${tone}:${count}:${hashString(title + draftLines.join('|'))}`, async () => {
+        return dedupedCall(`rewrite:${tone}:${count}:${creativeSeed}`, async () => {
             if (count <= 16) {
-                const prompt = `Bạn là biên kịch triệu view chuyên viết lời bình (voice-over) nhiều phân cảnh cho Facebook Reels / TikTok tại Việt Nam.
-Hãy viết lại & mở rộng kịch bản sau thành đúng ${count} đoạn lời thoại (từng cảnh ngắn nối tiếp nhau) VĂN NÓI ĐỜI THƯỜNG thật cuốn, có cao trào, nghe như người thật đang kể chuyện cho bạn thân (TUYỆT ĐỐI CẤM giọng văn sách giáo khoa, báo chí hay chỉ đạo quay phim).
+                const prompt = `Bạn là biên kịch triệu view chuyên viết lời bình (voice-over) nhiều phân cảnh cho Facebook Reels / TikTok tại Việt Nam (mã sáng tạo ${creativeSeed}).
+Hãy viết lại & nâng tầm kịch bản sau thành ĐÚNG ${count} đoạn lời thoại HOÀN TOÀN MỚI MẺ, bất ngờ, VĂN NÓI ĐỜI THƯỜNG thật cuốn, có cao trào và góc kể chuyện độc đáo khác hẳn bản nháp cũ (TUYỆT ĐỐI CẤM văn sách giáo khoa hay viết na ná bản gốc).
 ${toneRule}
 ${CREATOR_ETHICS_AND_POLICY_RULE}
+${antiRepeat}
 
 Tiêu đề: "${title}"
 Ý tưởng gốc:
 ${draftLines.join('\n')}
 
 Yêu cầu nghiêm ngặt cho ĐÚNG ${count} cảnh (mỗi cảnh ${wordPace}):
-- Cảnh 1 (Hook 3 giây đầu): Mở đầu gây tò mò cực mạnh đánh thẳng tâm lý khiến người lướt phải khựng lại.
+- Cảnh 1 (Hook 3 giây đầu): Mở đầu gây tò mò cực mạnh theo một góc tiếp cận mới hoàn toàn khiến người lướt phải khựng lại.
 - Các cảnh giữa (Cảnh 2 đến Cảnh ${count - 1}): Chia nhỏ diễn biến thành từng bước / từng tình huống chi tiết tăng dần cảm xúc, có cú ngoặt bất ngờ ở đoạn 2/3 cuối.
 - Cảnh ${count} (Chốt & CTA): Kết luận đắt giá hoặc đặt câu hỏi mở kích thích comment / theo dõi tiếp.`;
 
                 const payload = {
                     contents: [{ parts: [{ text: prompt }] }],
                     generationConfig: {
+                        temperature: 1.05,
+                        topP: 0.95,
                         responseMimeType: 'application/json',
                         responseSchema: { type: 'ARRAY', items: { type: 'STRING' } }
                     }
@@ -566,7 +614,9 @@ Yêu cầu nghiêm ngặt cho ĐÚNG ${count} cảnh (mỗi cảnh ${wordPace}):
                 if (!Array.isArray(parsed) || parsed.length < Math.min(count, 4)) {
                     throw new ApiError('INVALID_JSON', `AI chưa trả về đủ ${count} phân cảnh lời thoại`);
                 }
-                return parsed.slice(0, count).map((s) => String(s || '').trim()).filter(Boolean);
+                const out = parsed.slice(0, count).map((s) => String(s || '').trim()).filter(Boolean);
+                recordCreativeItems(out.slice(0, 2));
+                return out;
             }
 
             // Long-form multi-part storytelling (>16 scenes / 1-5 phút)
@@ -580,7 +630,7 @@ Yêu cầu nghiêm ngặt cho ĐÚNG ${count} cảnh (mỗi cảnh ${wordPace}):
                 const tailCtx = allScenes.slice(-3).map((s, idx) => `${allScenes.length - Math.min(3, allScenes.length) + idx + 1}. "${s}"`).join('\n');
                 if (onProgress) onProgress(partIdx + 1, totalParts, allScenes.length, count);
 
-                const partPrompt = `Bạn là biên kịch video dài (1–5 phút) chuyên viết lời bình kể chuyện cuốn hút cho Facebook Reels / YouTube Shorts / TikTok.
+                const partPrompt = `Bạn là biên kịch video dài (1–5 phút) chuyên viết lời bình kể chuyện cuốn hút cho Facebook Reels / YouTube Shorts / TikTok (mã sáng tạo ${creativeSeed}).
 Tiêu đề: "${title}"
 Ý tưởng gốc:
 ${draftLines.join('\n')}
@@ -589,13 +639,15 @@ ${CREATOR_ETHICS_AND_POLICY_RULE}
 
 ĐÂY LÀ PHẦN ${partIdx + 1}/${totalParts} của kịch bản tổng ${count} cảnh (mỗi cảnh ${wordPace}).
 ${isFirst
-    ? `- Cảnh 1 phải là Hook 3 giây cực cuốn; các cảnh còn lại mở đầu câu chuyện, đặt vấn đề và triển khai lớp lang đầu tiên. KHÔNG viết câu chào kết CTA ở phần này.`
+    ? `- Cảnh 1 phải là Hook 3 giây cực cuốn theo góc kể hoàn toàn mới; các cảnh còn lại mở đầu câu chuyện, đặt vấn đề và triển khai lớp lang đầu tiên. KHÔNG viết câu chào kết CTA ở phần này.`
     : `- Các cảnh ngay trước đó vừa nói:\n${tailCtx}\n- HÃY VIẾT TIẾP LIỀN MẠCH từ ý cuối trên, đào sâu ví dụ thực tế / phân tích chi tiết / cú twist mới, TUYỆT ĐỐI KHÔNG lặp lại nội dung đã nói.${isLast ? ' Cảnh cuối cùng chốt thông điệp đắt giá & CTA bình luận/theo dõi.' : ' KHÔNG viết CTA kết video vì còn phần tiếp theo.'}`}
 Trả về đúng JSON Array gồm ${partNeed} chuỗi lời thoại tiếng Việt tự nhiên.`;
 
                 const payload = {
                     contents: [{ parts: [{ text: partPrompt }] }],
                     generationConfig: {
+                        temperature: 1.02,
+                        topP: 0.95,
                         responseMimeType: 'application/json',
                         responseSchema: { type: 'ARRAY', items: { type: 'STRING' } }
                     }
@@ -612,6 +664,7 @@ Trả về đúng JSON Array gồm ${partNeed} chuỗi lời thoại tiếng Vi�
                     if (clean) allScenes.push(clean);
                 });
             }
+            recordCreativeItems(allScenes.slice(0, 2));
             return allScenes.slice(0, count);
         });
     }
@@ -636,9 +689,12 @@ QUY TẮC TIẾP NỐI CỐT TRUYỆN BẮT BUỘC:
 4. "cliffhanger": Tóm tắt ngắn 1 câu điều còn bỏ ngỏ để làm cầu nối viết tiếp tập sau nữa.
 5. "hashtags": 4–5 hashtag tiếng Việt không dấu phù hợp seri.`;
 
+        const creativeSeed = createCreativeToken();
         const payload = {
-            contents: [{ parts: [{ text: prompt }] }],
+            contents: [{ parts: [{ text: `${prompt}\nMã sáng tạo phiên mới: ${creativeSeed} (tạo cốt truyện độc đáo khác biệt).` }] }],
             generationConfig: {
+                temperature: 1.02,
+                topP: 0.95,
                 responseMimeType: 'application/json',
                 responseSchema: {
                     type: 'OBJECT',
@@ -666,14 +722,14 @@ QUY TẮC TIẾP NỐI CỐT TRUYỆN BẮT BUỘC:
             }
         };
 
-        return dedupedCall(`series:${tone}:${epCount}:${scCount}:${hashString(topic)}`, async () => {
+        return dedupedCall(`series:${tone}:${epCount}:${scCount}:${creativeSeed}`, async () => {
             const result = await fetchTextWithFallback(payload, { signal, timeoutMs: scCount >= 14 ? 60000 : 35000 });
             const raw = result?.candidates?.[0]?.content?.parts?.[0]?.text;
             const parsed = safeExtractJsonFromText(raw);
             if (!parsed || !Array.isArray(parsed.episodes) || parsed.episodes.length === 0) {
                 throw new ApiError('INVALID_JSON', 'AI chưa trả về đúng cấu trúc chuỗi Seri');
             }
-            return {
+            const out = {
                 seriesTitle: String(parsed.seriesTitle || topic).trim(),
                 episodes: parsed.episodes.slice(0, epCount).map((ep, idx) => ({
                     episodeNumber: Number(ep.episodeNumber) || idx + 1,
@@ -685,6 +741,8 @@ QUY TẮC TIẾP NỐI CỐT TRUYỆN BẮT BUỘC:
                     hashtags: String(ep.hashtags || '#seri #reelsvn').trim()
                 }))
             };
+            recordCreativeItems([out.seriesTitle, ...out.episodes.map((e) => e.title)]);
+            return out;
         });
     }
 
@@ -694,15 +752,16 @@ QUY TẮC TIẾP NỐI CỐT TRUYỆN BẮT BUỘC:
         const nextEpNum = previousEpisodes.length + 1;
         const scCount = Math.max(5, Math.min(35, parseInt(scenesPerEp, 10) || 8));
         const toneRule = TONE_GUIDES[tone] || TONE_GUIDES.viral;
+        const creativeSeed = createCreativeToken();
         const historySummary = previousEpisodes
             .map((ep, i) => `Tập ${ep.episodeNumber || i + 1} (${ep.title}): Hook="${ep.hook}" | Móc câu="${ep.cliffhanger || ep.cta}"`)
             .join('\n');
 
-        const prompt = `Bạn đang viết tiếp TẬP ${nextEpNum} cho chuỗi Seri "${seriesTitle}".
+        const prompt = `Bạn đang viết tiếp TẬP ${nextEpNum} cho chuỗi Seri "${seriesTitle}" (mã sáng tạo ${creativeSeed}).
 Tóm tắt các tập đã có trước đó:
 ${historySummary}
 
-Hãy sáng tạo Tập ${nextEpNum} nối tiếp liền mạch với các tập trên (không lặp lại ý cũ, phải giải quyết móc câu tập ${nextEpNum - 1} và mở ra móc câu mới cho Tập ${nextEpNum + 1}).
+Hãy sáng tạo Tập ${nextEpNum} nối tiếp liền mạch với các tập trên (tạo bước ngoặt mới bất ngờ, không lặp lại ý cũ, phải giải quyết móc câu tập ${nextEpNum - 1} và mở ra móc câu mới cho Tập ${nextEpNum + 1}).
 ${toneRule}
 Trả về đúng 1 JSON object có:
 - episodeNumber: ${nextEpNum}
@@ -716,6 +775,8 @@ Trả về đúng 1 JSON object có:
         const payload = {
             contents: [{ parts: [{ text: prompt }] }],
             generationConfig: {
+                temperature: 1.02,
+                topP: 0.95,
                 responseMimeType: 'application/json',
                 responseSchema: {
                     type: 'OBJECT',
@@ -733,7 +794,7 @@ Trả về đúng 1 JSON object có:
             }
         };
 
-        return dedupedCall(`next-ep:${nextEpNum}:${hashString(seriesTitle + historySummary)}`, async () => {
+        return dedupedCall(`next-ep:${nextEpNum}:${creativeSeed}`, async () => {
             const result = await fetchTextWithFallback(payload, { signal });
             const raw = result?.candidates?.[0]?.content?.parts?.[0]?.text;
             const ep = safeExtractJsonFromText(raw);
@@ -757,28 +818,27 @@ Trả về đúng 1 JSON object có:
         }
         const count = Math.max(5, Math.min(65, parseInt(targetCount, 10) || 8));
         const toneRule = TONE_GUIDES[tone] || TONE_GUIDES.viral;
-        const cacheKey = `kw-studio-v2:${tone}:${count}:${hashString(cleanKw.toLowerCase())}`;
-        if (caches.prompts.has(cacheKey)) {
-            return caches.prompts.get(cacheKey);
-        }
+        const creativeSeed = createCreativeToken();
+        const antiRepeat = buildAntiRepeatClause();
 
         const CHUNK_SIZE = 15;
         const wordPace = count >= 14 ? '14–22 từ (~4 giây/cảnh để đủ chiều sâu thời lượng dài)' : '10–20 từ (~2–3 giây/cảnh)';
 
-        return dedupedCall(cacheKey, async () => {
+        return dedupedCall(`kw-studio:${tone}:${count}:${creativeSeed}`, async () => {
             if (!getApiKey()) {
                 throw new ApiError('INVALID_API_KEY', 'Bạn chưa nhập Gemini API Key Free. Hãy bấm "Cài API Key" để dán key miễn phí.');
             }
             checkCooldown('dumpKeywordStudio', API_POLICY.REWRITE_COOLDOWN_MS);
 
             if (count <= 16) {
-                const prompt = `Bạn là Đạo Diễn & Biên Kịch Video (Facebook Reels / TikTok / YouTube Shorts) hàng đầu Việt Nam.
+                const prompt = `Bạn là Đạo Diễn & Biên Kịch Video (Facebook Reels / TikTok / YouTube Shorts) hàng đầu Việt Nam (mã sáng tạo ${creativeSeed}).
 Từ khóa / Chủ đề người dùng nhập: "${cleanKw}"
 ${toneRule}
 ${CREATOR_ETHICS_AND_POLICY_RULE}
+${antiRepeat}
 
 NHIỆM VỤ:
-Dựa hoàn toàn vào từ khóa "${cleanKw}", tự sáng tạo ngay 1 kịch bản video hoàn chỉnh, văn nói tự nhiên đời thường, cuốn hút từ giây đầu tiên và khớp nhịp hoạt hình 2D:
+Dựa hoàn toàn vào từ khóa "${cleanKw}", tự sáng tạo ngay 1 kịch bản video HOÀN TOÀN MỚI LẠ theo một góc tiếp cận độc đáo chưa từng trùng lặp, văn nói tự nhiên đời thường, cuốn hút từ giây đầu tiên và khớp nhịp hoạt hình 2D:
 1. "title": Tiêu đề cực hút (tối đa 12 từ).
 2. "scenes": Mảng ĐÚNG ${count} câu lời thoại nối tiếp nhau theo diễn biến (mỗi câu ${wordPace}, có Hook cảnh 1 -> Thân bài/ví dụ thực tế/so sánh chi tiết -> Chốt & CTA đặt câu hỏi ở cảnh cuối).
 3. "caption": Caption 2–3 đoạn ngắn sẵn sàng copy đăng video.
@@ -787,6 +847,8 @@ Dựa hoàn toàn vào từ khóa "${cleanKw}", tự sáng tạo ngay 1 kịch b
                 const payload = {
                     contents: [{ parts: [{ text: prompt }] }],
                     generationConfig: {
+                        temperature: 1.05,
+                        topP: 0.95,
                         responseMimeType: 'application/json',
                         responseSchema: {
                             type: 'OBJECT',
@@ -817,7 +879,7 @@ Dựa hoàn toàn vào từ khóa "${cleanKw}", tự sáng tạo ngay 1 kịch b
                     hashtags,
                     fullPost: [caption, hashtags].filter(Boolean).join('\n\n').trim()
                 };
-                caches.prompts.set(cacheKey, out);
+                recordCreativeItems([out.title, scenes[0]]);
                 return out;
             }
 
@@ -837,15 +899,16 @@ Dựa hoàn toàn vào từ khóa "${cleanKw}", tự sáng tạo ngay 1 kịch b
 
                 const tailCtx = allScenes.slice(-3).map((s, idx) => `${allScenes.length - Math.min(3, allScenes.length) + idx + 1}. "${s}"`).join('\n');
                 const partPrompt = isFirst
-                    ? `Bạn là Đạo Diễn & Biên Kịch Video Kể Chuyện Thời Lượng Dài (1–5 phút) hàng đầu Việt Nam.
+                    ? `Bạn là Đạo Diễn & Biên Kịch Video Kể Chuyện Thời Lượng Dài (1–5 phút) hàng đầu Việt Nam (mã sáng tạo ${creativeSeed}).
 Từ khóa / Chủ đề: "${cleanKw}"
 ${toneRule}
 ${CREATOR_ETHICS_AND_POLICY_RULE}
+${antiRepeat}
 
 ĐÂY LÀ PHẦN 1/${totalParts} của video tổng ${count} phân cảnh (~${Math.round((count * 4.2) / 60 * 10) / 10} phút):
-- Hãy viết "title", "caption", "hashtags", và "scenes" gồm ĐÚNG ${partNeed} câu lời thoại mở đầu (mỗi câu ${wordPace}).
+- Hãy viết "title", "caption", "hashtags", và "scenes" gồm ĐÚNG ${partNeed} câu lời thoại mở đầu theo một góc khai thác thật mới lạ (mỗi câu ${wordPace}).
 - Cảnh 1 là Hook 3s cực cuốn; các cảnh tiếp theo đặt vấn đề, dẫn chứng và mở đầu mạch truyện lôi cuốn. CHƯA viết câu chốt CTA ở phần này.`
-                    : `Bạn đang viết tiếp PHẦN ${partIdx + 1}/${totalParts} cho video dài "${resolvedTitle}" (Chủ đề: "${cleanKw}", tổng ${count} cảnh).
+                    : `Bạn đang viết tiếp PHẦN ${partIdx + 1}/${totalParts} cho video dài "${resolvedTitle}" (Chủ đề: "${cleanKw}", tổng ${count} cảnh, mã ${creativeSeed}).
 ${toneRule}
 ${CREATOR_ETHICS_AND_POLICY_RULE}
 
@@ -877,7 +940,7 @@ Trả về JSON object với trường "scenes" là mảng ${partNeed} chuỗi l
 
                 const payload = {
                     contents: [{ parts: [{ text: partPrompt }] }],
-                    generationConfig: { responseMimeType: 'application/json', responseSchema: schema }
+                    generationConfig: { temperature: 1.03, topP: 0.95, responseMimeType: 'application/json', responseSchema: schema }
                 };
 
                 const res = await fetchTextWithFallback(payload, { signal, timeoutMs: 50000 });
@@ -905,20 +968,17 @@ Trả về JSON object với trường "scenes" là mảng ${partNeed} chuỗi l
                 hashtags: resolvedHashtags,
                 fullPost: [resolvedCaption, resolvedHashtags].filter(Boolean).join('\n\n').trim()
             };
-            caches.prompts.set(cacheKey, out);
+            recordCreativeItems([out.title, out.scenes[0]]);
             return out;
         });
     }
 
     async function generateRealisticVisualPrompts({ title, sceneTexts, signal }) {
         const cleanTexts = (sceneTexts || []).map((t) => String(t || '').trim()).filter(Boolean);
-        const cacheKey = `prompts-v2:${hashString(title + '|' + cleanTexts.join('|'))}`;
-        if (caches.prompts.has(cacheKey)) {
-            return caches.prompts.get(cacheKey);
-        }
+        const creativeSeed = createCreativeToken();
 
-        return dedupedCall(cacheKey, async () => {
-            const prompt = `You are a Viral Reels Visual Director in Vietnam. Given a vertical 9:16 video titled "${title}" and ${cleanTexts.length} Vietnamese narration segments, write ${cleanTexts.length} distinct English image prompts (1 per segment).
+        return dedupedCall(`prompts-v2:${creativeSeed}`, async () => {
+            const prompt = `You are a Viral Reels Visual Director in Vietnam (session ${creativeSeed}). Given a vertical 9:16 video titled "${title}" and ${cleanTexts.length} Vietnamese narration segments, write ${cleanTexts.length} distinct English image prompts (1 per segment).
 CRITICAL RULES:
 - Every prompt MUST visually depict the EXACT specific situation, objects, setting, emotion, and action described in its corresponding narration segment!
 - Vary camera angles (extreme close-up POV hands, over-the-shoulder desk view, wide atmospheric room, moody night lighting, sunlit cafe, bustling office) so NO two consecutive scenes look repetitive!
@@ -929,6 +989,8 @@ ${cleanTexts.map((s, idx) => `${idx + 1}. ${s}`).join('\n')}`;
             const payload = {
                 contents: [{ parts: [{ text: prompt }] }],
                 generationConfig: {
+                    temperature: 0.96,
+                    topP: 0.95,
                     responseMimeType: 'application/json',
                     responseSchema: {
                         type: 'ARRAY',
@@ -943,9 +1005,7 @@ ${cleanTexts.map((s, idx) => `${idx + 1}. ${s}`).join('\n')}`;
             if (!Array.isArray(parsed) || parsed.length < cleanTexts.length) {
                 throw new ApiError('INVALID_JSON', 'AI chưa trả về đủ gợi ý khung hình cho từng cảnh.');
             }
-            const sliced = parsed.slice(0, cleanTexts.length);
-            caches.prompts.set(cacheKey, sliced);
-            return sliced;
+            return parsed.slice(0, cleanTexts.length);
         });
     }
 
@@ -953,13 +1013,10 @@ ${cleanTexts.map((s, idx) => `${idx + 1}. ${s}`).join('\n')}`;
     async function generateRealSceneSearchQueries({ title, beatTexts, signal }) {
         const cleanBeats = (beatTexts || []).map((b) => String(b || '').trim()).filter(Boolean);
         if (cleanBeats.length === 0) return [];
-        const cacheKey = `real-queries-v1:${hashString(title + '|' + cleanBeats.join('|'))}`;
-        if (caches.prompts.has(cacheKey)) {
-            return caches.prompts.get(cacheKey);
-        }
+        const creativeSeed = createCreativeToken();
 
-        return dedupedCall(cacheKey, async () => {
-            const prompt = `You are a Documentary & Reels Film Researcher finding REAL-LIFE PHOTOGRAPHS and LIVE-ACTION CLIPS (real people, real streets, real kitchens, real nature — NEVER cartoons or diagrams).
+        return dedupedCall(`real-queries-v1:${creativeSeed}`, async () => {
+            const prompt = `You are a Documentary & Reels Film Researcher finding REAL-LIFE PHOTOGRAPHS and LIVE-ACTION CLIPS (real people, real streets, real kitchens, real nature — NEVER cartoons or diagrams, session ${creativeSeed}).
 Video topic: "${title}"
 Spoken Vietnamese beats:
 ${cleanBeats.map((s, idx) => `${idx + 1}. "${s}"`).join('\n')}
@@ -972,6 +1029,8 @@ Return a JSON ARRAY of EXACTLY ${cleanBeats.length} objects in order:
             const payload = {
                 contents: [{ parts: [{ text: prompt }] }],
                 generationConfig: {
+                    temperature: 0.94,
+                    topP: 0.95,
                     responseMimeType: 'application/json',
                     responseSchema: {
                         type: 'ARRAY',
@@ -993,16 +1052,14 @@ Return a JSON ARRAY of EXACTLY ${cleanBeats.length} objects in order:
                 const raw = result?.candidates?.[0]?.content?.parts?.[0]?.text;
                 const parsed = safeExtractJsonFromText(raw);
                 if (Array.isArray(parsed) && parsed.length > 0) {
-                    const normalized = cleanBeats.map((b, idx) => {
+                    return cleanBeats.map((b, idx) => {
                         const item = parsed[idx] || {};
                         return {
                             specificQuery: String(item.specificQuery || `${title} ${b}`).trim().slice(0, 72),
-                            broadQuery: String(item.broadQuery || 'real life people').trim().slice(0, 48),
+                            broadQuery: String(item.broadQuery || title || b).trim().slice(0, 48),
                             focusTag: String(item.focusTag || '').trim().slice(0, 18)
                         };
                     });
-                    caches.prompts.set(cacheKey, normalized);
-                    return normalized;
                 }
             } catch (err) {
                 if (err.name === 'AbortError' || err.code === 'INVALID_API_KEY') throw err;
@@ -1019,12 +1076,9 @@ Return a JSON ARRAY of EXACTLY ${cleanBeats.length} objects in order:
     async function generateCartoonVisualPrompts({ title, beatTexts, storyboard, signal }) {
         const cleanTexts = (beatTexts || []).map((t) => String(t || '').trim()).filter(Boolean);
         if (cleanTexts.length === 0) return [];
-        const cacheKey = `cartoon-prompts-v1:${hashString(title + '|' + cleanTexts.join('|'))}`;
-        if (caches.prompts.has(cacheKey)) {
-            return caches.prompts.get(cacheKey);
-        }
+        const creativeSeed = createCreativeToken();
 
-        return dedupedCall(cacheKey, async () => {
+        return dedupedCall(`cartoon-prompts-v1:${creativeSeed}`, async () => {
             const specs = cleanTexts
                 .map((s, idx) => {
                     const sb = Array.isArray(storyboard) ? storyboard[idx] : null;
@@ -1033,7 +1087,7 @@ Return a JSON ARRAY of EXACTLY ${cleanBeats.length} objects in order:
                 })
                 .join('\n');
 
-            const prompt = `You are a 2D Cel-Shaded Animation Art Director creating prompts for Imagen / Nano Banana 2D cartoon frames (9:16 vertical Reels).
+            const prompt = `You are a 2D Cel-Shaded Animation Art Director creating prompts for Imagen / Nano Banana 2D cartoon frames (9:16 vertical Reels, creative session ${creativeSeed}).
 Video title: "${title}"
 Maintain consistent lead character styling across all frames (friendly modern young Vietnamese creator/office character, crisp clean #1e293b ink linework, flat cel-shading with soft highlights, cozy/modern palette matching clean 2D animated explainer videos).
 Write ${cleanTexts.length} English image prompts (1 per spoken line) following these strict rules:
@@ -1046,6 +1100,8 @@ ${specs}`;
             const payload = {
                 contents: [{ parts: [{ text: prompt }] }],
                 generationConfig: {
+                    temperature: 0.96,
+                    topP: 0.95,
                     responseMimeType: 'application/json',
                     responseSchema: {
                         type: 'ARRAY',
@@ -1059,10 +1115,97 @@ ${specs}`;
             if (!Array.isArray(parsed) || parsed.length < cleanTexts.length) {
                 throw new ApiError('INVALID_JSON', 'AI chưa trả về đủ mô tả hoạt hình 2D cho từng cảnh.');
             }
-            const sliced = parsed.slice(0, cleanTexts.length);
-            caches.prompts.set(cacheKey, sliced);
-            return sliced;
+            return parsed.slice(0, cleanTexts.length);
         });
+    }
+
+    function normalizeHexColor(val) {
+        const s = String(val || '').trim();
+        return /^#[0-9a-f]{6}$/i.test(s) ? s : '';
+    }
+
+    function normalizeAiSceneDirection(item, fallbackText, capabilities = {}) {
+        const caps = App.motionGraphics?.getCapabilities?.() || capabilities || {};
+        const layoutList = Array.isArray(caps.layouts) && caps.layouts.length > 0 ? caps.layouts : [];
+        const backdropList = Array.isArray(caps.backdrops) && caps.backdrops.length > 0 ? caps.backdrops : [];
+        const propList = Array.isArray(caps.props) && caps.props.length > 0 ? caps.props : [];
+        const actionList = Array.isArray(caps.actions) && caps.actions.length > 0 ? caps.actions : [];
+        const effectList = Array.isArray(caps.effects) && caps.effects.length > 0 ? caps.effects : [];
+        const castList = Array.isArray(caps.casts) && caps.casts.length > 0 ? caps.casts : [];
+        const sfxOptions = Array.isArray(caps.sfxList) && caps.sfxList.length > 0 ? caps.sfxList : ['pop', 'click', 'whoosh', 'ding', 'none'];
+        const screenList = Array.isArray(caps.screenTypes) && caps.screenTypes.length > 0 ? caps.screenTypes : [];
+        const artList = Array.isArray(caps.artThemes) && caps.artThemes.length > 0 ? caps.artThemes : [];
+        const phase2List = ['none', 'wallet_empty', 'back_pain', 'stretch_up', 'cross_mistake', 'check_win', 'shock_alert', 'money_fly'];
+        const transitionList = ['cut', 'zoom-blur', 'diagonal-wipe'];
+        const clampTag = (v, max = 16) => String(v || '').trim().slice(0, max);
+
+        const pal = item?.palette && typeof item.palette === 'object' ? {
+            top: normalizeHexColor(item.palette.top),
+            bot: normalizeHexColor(item.palette.bot),
+            floor: normalizeHexColor(item.palette.floor),
+            line: normalizeHexColor(item.palette.line),
+            accent: normalizeHexColor(item.palette.accent),
+            wallTrim: normalizeHexColor(item.palette.wallTrim),
+            dark: Boolean(item.palette.dark)
+        } : null;
+
+        const cp = item?.castProfile && typeof item.castProfile === 'object' ? {
+            shirt: normalizeHexColor(item.castProfile.shirt),
+            shirtShade: normalizeHexColor(item.castProfile.shirtShade),
+            inner: normalizeHexColor(item.castProfile.inner),
+            hair: normalizeHexColor(item.castProfile.hair),
+            hairHi: normalizeHexColor(item.castProfile.hairHi),
+            skin: normalizeHexColor(item.castProfile.skin),
+            skinShade: normalizeHexColor(item.castProfile.skinShade),
+            style: ['parted', 'top-bun', 'spiky', 'high-bun', 'short'].includes(item.castProfile.style) ? item.castProfile.style : 'parted',
+            glasses: Boolean(item.castProfile.glasses),
+            tie: normalizeHexColor(item.castProfile.tie) || null
+        } : null;
+
+        const w3d = item?.world3d && typeof item.world3d === 'object' ? {
+            envStyle: String(item.world3d.envStyle || '').trim(),
+            bgHex: normalizeHexColor(item.world3d.bgHex),
+            fogHex: normalizeHexColor(item.world3d.fogHex),
+            floorHex: normalizeHexColor(item.world3d.floorHex),
+            rimHex: normalizeHexColor(item.world3d.rimHex),
+            fillHex: normalizeHexColor(item.world3d.fillHex),
+            accentHex: normalizeHexColor(item.world3d.accentHex),
+            propShape: String(item.world3d.propShape || '').trim(),
+            propColorHex: normalizeHexColor(item.world3d.propColorHex),
+            hostSuitHex: normalizeHexColor(item.world3d.hostSuitHex),
+            hostAccentHex: normalizeHexColor(item.world3d.hostAccentHex)
+        } : null;
+
+        return {
+            visualSubject: String(item?.visualSubject || fallbackText || '').trim(),
+            roleTag: String(item?.roleTag || '').trim().slice(0, 22),
+            focusTag: String(item?.focusTag || '').trim().slice(0, 20),
+            artTheme: artList.length === 0 || artList.includes(item?.artTheme) ? (item?.artTheme || '') : '',
+            palette: pal && pal.top && pal.bot ? pal : null,
+            castProfile: cp && cp.shirt ? cp : null,
+            world3d: w3d && w3d.envStyle ? w3d : null,
+            diagramData: item?.diagramData && typeof item.diagramData === 'object' ? {
+                leftLabel: clampTag(item.diagramData.leftLabel),
+                rightLabel: clampTag(item.diagramData.rightLabel),
+                badgeA: clampTag(item.diagramData.badgeA),
+                badgeB: clampTag(item.diagramData.badgeB),
+                highlightNum: clampTag(item.diagramData.highlightNum)
+            } : null,
+            layout: layoutList.length === 0 || layoutList.includes(item?.layout) ? (item?.layout || '') : '',
+            backdrop: backdropList.length === 0 || backdropList.includes(item?.backdrop) ? (item?.backdrop || '') : '',
+            transition: transitionList.includes(item?.transition) ? item.transition : 'cut',
+            cast: castList.length === 0 || castList.includes(item?.cast) ? (item?.cast || '') : '',
+            action: actionList.length === 0 || actionList.includes(item?.action) ? (item?.action || '') : '',
+            stage2Action: actionList.length === 0 || actionList.includes(item?.stage2Action) ? (item?.stage2Action || '') : '',
+            screenType: screenList.length === 0 || screenList.includes(item?.screenType) ? (item?.screenType || '') : '',
+            phase2Effect: phase2List.includes(item?.phase2Effect) ? item.phase2Effect : 'none',
+            effect: effectList.length === 0 || effectList.includes(item?.effect) ? (item?.effect || 'sparkles') : 'sparkles',
+            sfx: sfxOptions.includes(item?.sfx) ? item.sfx : 'none',
+            props: Array.isArray(item?.props) ? item.props.filter((p) => propList.length === 0 || propList.includes(p)).slice(0, 3) : [],
+            characterMood: ['happy', 'shocked', 'thinking', 'sleepy'].includes(item?.characterMood) ? item.characterMood : 'happy',
+            stage2Mood: ['happy', 'shocked', 'thinking', 'sleepy'].includes(item?.stage2Mood) ? item.stage2Mood : '',
+            crossOut: Boolean(item?.crossOut)
+        };
     }
 
     async function dumpContentTo2DScenes({ rawContent, titleHint = '', mode = 'preserve', visualStyle = 'motion', layouts, backdrops, props, actions, effects, casts, sfxList, screenTypes, signal } = {}) {
@@ -1071,40 +1214,27 @@ ${specs}`;
             throw new ApiError('EMPTY_CONTENT', 'Vui lòng dán nội dung có sẵn trước khi tách cảnh.');
         }
 
-        const layoutList = Array.isArray(layouts) && layouts.length > 0
-            ? layouts
-            : ['balance-scale', 'bar-compare', 'savings-jar-growth', 'calendar-alert', 'tech-formula-steps', 'journey-route', 'checklist-trio', 'wide-team', 'desk-closeup', 'two-shot-dialogue', 'back-monitors', 'hand-viewfinder', 'hand-pov', 'screen-pointer', 'laptop-popup', 'character-action', 'character-left', 'split-compare', 'multi-trio', 'thought-bubble', 'document-card', 'action-flow', 'center-hero', 'ui-window', 'ui-checklist', 'ui-flow', 'ui-grid-hero'];
-        const backdropList = Array.isArray(backdrops) && backdrops.length > 0
-            ? backdrops
-            : ['warm-cream-stage', 'tech-dark-indigo', 'studio-focus', 'office-shelf', 'office-desk', 'work-late', 'gym-fresh', 'bank-vault', 'home-living', 'street-rain', 'warning-stage', 'bedroom-night', 'kitchen-cozy', 'cafe-chill', 'server-tech', 'cream-room', 'hills-nature', 'city-skyline', 'sunset-warm', 'mint-fresh', 'night-calm', 'alert-tint', 'grid-light', 'blueprint-dark'];
-        const propList = Array.isArray(props) && props.length > 0
-            ? props
-            : ['scale_icon', 'hospital_card', 'bank_counter', 'speedometer', 'scissors_cut', 'umbrella', 'map_pin', 'formula_chip', 'ergo_chair', 'spine_back', 'empty_wallet', 'stretching_pose', 'price_tag', 'shopping_bag', 'house', 'envelope', 'jar', 'phone', 'lightbulb', 'clock', 'water_glass', 'plug_socket', 'laptop', 'card_doc', 'chart_bars', 'cash_stack'];
-        const actionList = Array.isArray(actions) && actions.length > 0
-            ? actions
-            : ['pointing', 'typing', 'hunched-pain', 'stretching', 'empty-wallet', 'back-ache', 'calling', 'phone-scroll', 'shocked-phone', 'cooking', 'counting-money', 'sleeping', 'running', 'drinking', 'celebrating'];
-        const effectList = Array.isArray(effects) && effects.length > 0
-            ? effects
-            : ['sparkles', 'sparks', 'sweat', 'steam', 'hearts', 'confetti', 'money', 'notes'];
-        const castList = Array.isArray(casts) && casts.length > 0
-            ? casts
-            : ['narrator', 'girl-purple', 'boy-spiky', 'girl-bun', 'manager-red'];
-        const sfxOptions = Array.isArray(sfxList) && sfxList.length > 0
-            ? sfxList
-            : ['pop', 'click', 'whoosh', 'ding', 'none'];
-        const screenList = Array.isArray(screenTypes) && screenTypes.length > 0
-            ? screenTypes
-            : ['chat_msg', 'excel_err', 'revenue_up', 'revenue_down', 'checklist_done', 'calendar_due', 'notification_bell', 'wallet_cash', 'code_bug', 'contract_sign', 'tea_break', 'night_scroll'];
+        const caps = App.motionGraphics?.getCapabilities?.() || {};
+        const layoutList = Array.isArray(layouts) && layouts.length > 0 ? layouts : (caps.layouts || []);
+        const backdropList = Array.isArray(backdrops) && backdrops.length > 0 ? backdrops : (caps.backdrops || []);
+        const propList = Array.isArray(props) && props.length > 0 ? props : (caps.props || []);
+        const actionList = Array.isArray(actions) && actions.length > 0 ? actions : (caps.actions || []);
+        const effectList = Array.isArray(effects) && effects.length > 0 ? effects : (caps.effects || []);
+        const castList = Array.isArray(casts) && casts.length > 0 ? casts : (caps.casts || []);
+        const sfxOptions = Array.isArray(sfxList) && sfxList.length > 0 ? sfxList : (caps.sfxList || ['pop', 'click', 'whoosh', 'ding', 'none']);
+        const screenList = Array.isArray(screenTypes) && screenTypes.length > 0 ? screenTypes : (caps.screenTypes || []);
+        const artList = caps.artThemes || ['comic-pop', 'bauhaus-geo', 'paper-cutout', 'neon-grid', 'editorial-zine'];
         const phase2List = ['none', 'wallet_empty', 'back_pain', 'stretch_up', 'cross_mistake', 'check_win', 'shock_alert', 'money_fly'];
         const transitionList = ['cut', 'zoom-blur', 'diagonal-wipe'];
-
-        const clampTag = (v, max = 16) => String(v || '').trim().slice(0, max);
+        const envStyles = ['orbit', 'arches', 'columns', 'meadow', 'lamp-lounge', 'ocean-orbs', 'shards', 'sunset-bokeh'];
+        const prop3dShapes = ['coin', 'heart', 'prism', 'rocket', 'crystal'];
+        const creativeSeed = createCreativeToken();
 
         const modeRule = mode === 'preserve'
             ? 'CHẾ ĐỘ GIỮ NGUYÊN CÂU CHỮ: Tuyệt đối giữ nguyên văn từng từ/ý trong bài gốc của người dùng (chỉ ngắt thành từng đoạn ngắn 6-16 từ ở các dấu phẩy/chấm/mạch ý để mỗi cảnh khớp nhịp giọng nói, KHÔNG bịa thêm ý ngoài).'
-            : 'CHẾ ĐỘ CHUỐT MƯỢT REELS: Giữ nguyên 100% thông tin cốt lõi nhưng biên tập lại thành chuỗi câu văn nói ngắn 8-16 từ thật tự nhiên tương xứng độ dài bài gốc để đọc truyền cảm và khớp chuyển cảnh 2D mượt mà.';
+            : 'CHẾ ĐỘ CHUỐT MƯỢT REELS: Giữ nguyên 100% thông tin cốt lõi nhưng biên tập lại thành chuỗi câu văn nói ngắn 8-16 từ thật tự nhiên tương xứng độ dài bài gốc để đọc truyền cảm và khớp chuyển cảnh 2D/3D mượt mà.';
 
-        const prompt = `Bạn là Tổng Đạo Diễn Phim Hoạt Hình 2D Reels chuyên chuyển đổi nội dung viết sẵn thành chuỗi phân cảnh hoạt hình khớp chặt từng câu nói.
+        const prompt = `Bạn là Tổng Đạo Diễn Hình Ảnh 2D & 3D Reels (mã sáng tạo ${creativeSeed}) chuyên chuyển đổi nội dung thành phân cảnh trực quan khớp từng câu nói.
 Tiêu đề gợi ý: "${titleHint}"
 Nội dung gốc của người dùng:
 """
@@ -1115,17 +1245,20 @@ NHIỆM VỤ:
 ${modeRule}
 Trả về 1 đối tượng JSON gồm:
 - "title": Tiêu đề ngắn gọn cực hút (tối đa 10 từ).
-- "scenes": Mảng 6 đến 40 phân cảnh tương xứng độ dài nội dung gốc, mỗi phần tử đại diện ĐÚNG 1 nhịp hình-tiếng kèm đầy đủ chỉ đạo diễn xuất 2D khớp chính xác từng câu chữ nói (CHỌN ĐÚNG THẾ GIỚI CHỦ ĐỀ — Công nghệ/Công thức dùng tech-dark-indigo + tech-formula-steps; Tài chính/Lương/So sánh dùng warm-cream-stage + balance-scale/bar-compare/savings-jar-growth/calendar-alert; Quãng đường dùng journey-route; Bếp/Gia đình dùng kitchen-cozy/home-living; Cảnh báo dùng warning-stage):
+- "scenes": Mảng 6 đến 40 phân cảnh tương xứng độ dài nội dung gốc, mỗi cảnh gồm đầy đủ câu nói + TẤT CẢ chỉ đạo mỹ thuật do chính bạn sáng tạo từ ngữ cảnh câu nói:
   + text: Câu lời thoại cho cảnh này.
   + visualSubject: Mô tả ngắn vật thể/hành động chính (6-14 từ).
-  + roleTag: Nhãn vai RẤT NGẮN 1-2 từ nếu là lời nhân vật, không cần để "".
-  + focusTag: Nhãn từ khóa RẤT NGẮN 1-3 từ nhấn mạnh (tuyệt đối KHÔNG viết câu dài), không cần để "".
-  + diagramData: Object chứa số liệu/nhãn 1-3 từ RÚT TRỰC TIẾP TỪ CÂU NÓI để vẽ vào biểu đồ/cân/lịch/hũ ({ leftLabel, rightLabel, badgeA, badgeB, highlightNum }, tối đa 16 ký tự mỗi trường, không cần để "").
-  + layout, backdrop, transition ("cut", "zoom-blur", "diagonal-wipe"), cast, action, stage2Action (động tác chuyển biến ở nửa sau câu), characterMood, stage2Mood, screenType, phase2Effect, effect, sfx, props (1-2 đạo cụ: props[0] đầu câu -> props[1] cuối câu), crossOut.`;
+  + roleTag, focusTag, diagramData ({ leftLabel, rightLabel, badgeA, badgeB, highlightNum }).
+  + palette: Bảng màu hex #RRGGBB bạn tự phối khớp tâm trạng câu nói ({ top, bot, floor, line, accent, wallTrim, dark }).
+  + castProfile: Ngoại hình/trang phục nhân vật khớp ngữ cảnh câu nói ({ shirt, shirtShade, inner, hair, hairHi, style: parted|top-bun|spiky|high-bun|short, glasses, tie }).
+  + world3d: Không gian & ánh sáng 3D cho câu nói này ({ envStyle, bgHex, fogHex, floorHex, rimHex, fillHex, accentHex, propShape, propColorHex, hostSuitHex, hostAccentHex }).
+  + artTheme, layout, backdrop, transition, cast, action, stage2Action, characterMood, stage2Mood, screenType, phase2Effect, effect, sfx, props, crossOut.`;
 
         const payload = {
             contents: [{ parts: [{ text: prompt }] }],
             generationConfig: {
+                temperature: 0.9,
+                topP: 0.95,
                 responseMimeType: 'application/json',
                 responseSchema: {
                     type: 'OBJECT',
@@ -1140,6 +1273,48 @@ Trả về 1 đối tượng JSON gồm:
                                     visualSubject: { type: 'STRING' },
                                     roleTag: { type: 'STRING' },
                                     focusTag: { type: 'STRING' },
+                                    artTheme: { type: 'STRING', enum: artList },
+                                    palette: {
+                                        type: 'OBJECT',
+                                        properties: {
+                                            top: { type: 'STRING' },
+                                            bot: { type: 'STRING' },
+                                            floor: { type: 'STRING' },
+                                            line: { type: 'STRING' },
+                                            accent: { type: 'STRING' },
+                                            wallTrim: { type: 'STRING' },
+                                            dark: { type: 'BOOLEAN' }
+                                        }
+                                    },
+                                    castProfile: {
+                                        type: 'OBJECT',
+                                        properties: {
+                                            shirt: { type: 'STRING' },
+                                            shirtShade: { type: 'STRING' },
+                                            inner: { type: 'STRING' },
+                                            hair: { type: 'STRING' },
+                                            hairHi: { type: 'STRING' },
+                                            style: { type: 'STRING', enum: ['parted', 'top-bun', 'spiky', 'high-bun', 'short'] },
+                                            glasses: { type: 'BOOLEAN' },
+                                            tie: { type: 'STRING' }
+                                        }
+                                    },
+                                    world3d: {
+                                        type: 'OBJECT',
+                                        properties: {
+                                            envStyle: { type: 'STRING', enum: envStyles },
+                                            bgHex: { type: 'STRING' },
+                                            fogHex: { type: 'STRING' },
+                                            floorHex: { type: 'STRING' },
+                                            rimHex: { type: 'STRING' },
+                                            fillHex: { type: 'STRING' },
+                                            accentHex: { type: 'STRING' },
+                                            propShape: { type: 'STRING', enum: prop3dShapes },
+                                            propColorHex: { type: 'STRING' },
+                                            hostSuitHex: { type: 'STRING' },
+                                            hostAccentHex: { type: 'STRING' }
+                                        }
+                                    },
                                     diagramData: {
                                         type: 'OBJECT',
                                         properties: {
@@ -1181,34 +1356,8 @@ Trả về 1 đối tượng JSON gồm:
             const sliced = parsed.scenes.slice(0, 45);
             const beatTexts = sliced.map((s) => String(s.text || '').trim()).filter(Boolean);
             const resolvedTitle = String(parsed.title || titleHint || beatTexts[0] || '').trim();
-            const normalizedBoard = sliced.map((item, idx) => ({
-                visualSubject: String(item.visualSubject || beatTexts[idx] || '').trim(),
-                roleTag: String(item.roleTag || '').trim().slice(0, 22),
-                focusTag: String(item.focusTag || '').trim().slice(0, 20),
-                diagramData: item.diagramData && typeof item.diagramData === 'object' ? {
-                    leftLabel: clampTag(item.diagramData.leftLabel),
-                    rightLabel: clampTag(item.diagramData.rightLabel),
-                    badgeA: clampTag(item.diagramData.badgeA),
-                    badgeB: clampTag(item.diagramData.badgeB),
-                    highlightNum: clampTag(item.diagramData.highlightNum)
-                } : null,
-                layout: layoutList.includes(item.layout) ? item.layout : '',
-                backdrop: backdropList.includes(item.backdrop) ? item.backdrop : '',
-                transition: transitionList.includes(item.transition) ? item.transition : 'cut',
-                cast: castList.includes(item.cast) ? item.cast : '',
-                action: actionList.includes(item.action) ? item.action : '',
-                stage2Action: actionList.includes(item.stage2Action) ? item.stage2Action : '',
-                screenType: screenList.includes(item.screenType) ? item.screenType : '',
-                phase2Effect: phase2List.includes(item.phase2Effect) ? item.phase2Effect : 'none',
-                effect: effectList.includes(item.effect) ? item.effect : 'sparkles',
-                sfx: sfxOptions.includes(item.sfx) ? item.sfx : 'none',
-                props: Array.isArray(item.props) ? item.props.filter((p) => propList.includes(p)).slice(0, 3) : [],
-                characterMood: ['happy', 'shocked', 'thinking', 'sleepy'].includes(item.characterMood) ? item.characterMood : 'happy',
-                stage2Mood: ['happy', 'shocked', 'thinking', 'sleepy'].includes(item.stage2Mood) ? item.stage2Mood : '',
-                crossOut: Boolean(item.crossOut)
-            }));
-            const cacheKey = `storyboard-v12:${hashString(resolvedTitle + '|' + visualStyle + '|' + beatTexts.join('|'))}`;
-            caches.prompts.set(cacheKey, normalizedBoard);
+            const normalizedBoard = sliced.map((item, idx) => normalizeAiSceneDirection(item, beatTexts[idx], caps));
+            recordCreativeItems([resolvedTitle, beatTexts[0]]);
             return { title: resolvedTitle, scenes: beatTexts, storyboard: normalizedBoard };
         }
         throw new ApiError('INVALID_JSON', 'AI chưa tách được cấu trúc phân cảnh 2D từ nội dung này.');
@@ -1720,90 +1869,59 @@ YÊU CẦU KỸ THUẬT SVG NGHIÊM NGẶT:
         const cleanBeats = (beatTexts || []).map((b) => String(b || '').trim()).filter(Boolean);
         if (cleanBeats.length === 0) return null;
 
-        const cacheKey = `storyboard-v12:${hashString(title + '|' + visualStyle + '|' + cleanBeats.join('|'))}`;
-        if (caches.prompts.has(cacheKey)) {
-            return caches.prompts.get(cacheKey);
-        }
-
-        const layoutList = Array.isArray(layouts) && layouts.length > 0
-            ? layouts
-            : ['balance-scale', 'bar-compare', 'savings-jar-growth', 'calendar-alert', 'tech-formula-steps', 'journey-route', 'checklist-trio', 'wide-team', 'desk-closeup', 'two-shot-dialogue', 'back-monitors', 'hand-viewfinder', 'hand-pov', 'screen-pointer', 'laptop-popup', 'character-action', 'character-left', 'split-compare', 'multi-trio', 'thought-bubble', 'document-card', 'action-flow', 'center-hero', 'ui-window', 'ui-checklist', 'ui-flow', 'ui-grid-hero'];
-        const backdropList = Array.isArray(backdrops) && backdrops.length > 0
-            ? backdrops
-            : ['warm-cream-stage', 'tech-dark-indigo', 'studio-focus', 'office-shelf', 'office-desk', 'work-late', 'gym-fresh', 'bank-vault', 'home-living', 'street-rain', 'warning-stage', 'bedroom-night', 'kitchen-cozy', 'cafe-chill', 'server-tech', 'cream-room', 'hills-nature', 'city-skyline', 'sunset-warm', 'mint-fresh', 'night-calm', 'alert-tint', 'grid-light', 'blueprint-dark'];
-        const propList = Array.isArray(props) && props.length > 0
-            ? props
-            : ['scale_icon', 'hospital_card', 'bank_counter', 'speedometer', 'scissors_cut', 'umbrella', 'map_pin', 'formula_chip', 'ergo_chair', 'spine_back', 'empty_wallet', 'stretching_pose', 'price_tag', 'shopping_bag', 'house', 'envelope', 'jar', 'phone', 'lightbulb', 'clock', 'water_glass', 'plug_socket', 'laptop', 'card_doc', 'chart_bars', 'cash_stack'];
-        const actionList = Array.isArray(actions) && actions.length > 0
-            ? actions
-            : ['pointing', 'typing', 'hunched-pain', 'stretching', 'empty-wallet', 'back-ache', 'calling', 'phone-scroll', 'shocked-phone', 'cooking', 'counting-money', 'sleeping', 'running', 'drinking', 'celebrating'];
-        const effectList = Array.isArray(effects) && effects.length > 0
-            ? effects
-            : ['sparkles', 'sparks', 'sweat', 'steam', 'hearts', 'confetti', 'money', 'notes'];
-        const castList = Array.isArray(casts) && casts.length > 0
-            ? casts
-            : ['narrator', 'girl-purple', 'boy-spiky', 'girl-bun', 'manager-red'];
-        const sfxOptions = Array.isArray(sfxList) && sfxList.length > 0
-            ? sfxList
-            : ['pop', 'click', 'whoosh', 'ding', 'none'];
-        const screenList = Array.isArray(screenTypes) && screenTypes.length > 0
-            ? screenTypes
-            : ['chat_msg', 'excel_err', 'revenue_up', 'revenue_down', 'checklist_done', 'calendar_due', 'notification_bell', 'wallet_cash', 'code_bug', 'contract_sign', 'tea_break', 'night_scroll'];
+        const caps = App.motionGraphics?.getCapabilities?.() || {};
+        const layoutList = Array.isArray(layouts) && layouts.length > 0 ? layouts : (caps.layouts || []);
+        const backdropList = Array.isArray(backdrops) && backdrops.length > 0 ? backdrops : (caps.backdrops || []);
+        const propList = Array.isArray(props) && props.length > 0 ? props : (caps.props || []);
+        const actionList = Array.isArray(actions) && actions.length > 0 ? actions : (caps.actions || []);
+        const effectList = Array.isArray(effects) && effects.length > 0 ? effects : (caps.effects || []);
+        const castList = Array.isArray(casts) && casts.length > 0 ? casts : (caps.casts || []);
+        const sfxOptions = Array.isArray(sfxList) && sfxList.length > 0 ? sfxList : (caps.sfxList || ['pop', 'click', 'whoosh', 'ding', 'none']);
+        const screenList = Array.isArray(screenTypes) && screenTypes.length > 0 ? screenTypes : (caps.screenTypes || []);
+        const artList = caps.artThemes || ['comic-pop', 'bauhaus-geo', 'paper-cutout', 'neon-grid', 'editorial-zine'];
         const phase2List = ['none', 'wallet_empty', 'back_pain', 'stretch_up', 'cross_mistake', 'check_win', 'shock_alert', 'money_fly'];
         const transitionList = ['cut', 'zoom-blur', 'diagonal-wipe'];
-        const clampTag = (v, max = 16) => String(v || '').trim().slice(0, max);
+        const envStyles = ['orbit', 'arches', 'columns', 'meadow', 'lamp-lounge', 'ocean-orbs', 'shards', 'sunset-bokeh'];
+        const prop3dShapes = ['coin', 'heart', 'prism', 'rocket', 'crystal'];
+        const creativeSeed = createCreativeToken();
 
-        return dedupedCall(cacheKey, async () => {
+        return dedupedCall(`storyboard-v13:${creativeSeed}`, async () => {
             try {
                 const runStoryboardBatch = async (batchBeats, startOffset, totalCount) => {
                     const numberedBeats = batchBeats.map((b, i) => `${startOffset + i + 1}. "${b}"`).join('\n');
                     const isUiMode = visualStyle === 'ui-motion';
+                    const is3dMode = visualStyle === '3d-cinema';
                     const styleDirective = isUiMode
                         ? `PHONG CÁCH HIỆN ĐẠI DOT-GRID & DATA MOTION UI:
-- Ưu tiên các bố cục [tech-formula-steps, back-monitors, bar-compare, checklist-trio, ui-window, ui-checklist, ui-flow, ui-grid-hero]. KHÔNG lặp cùng layout 2 cảnh liền nhau.
-- backdrop: Chọn từ [grid-light, tech-dark-indigo, blueprint-dark, studio-focus, mint-fresh].
+- Ưu tiên các bố cục [${(caps.uiLayouts || []).join(', ')}]. KHÔNG lặp cùng layout 2 cảnh liền nhau.
 - Dùng transition="diagonal-wipe" hoặc "zoom-blur" ở các bước chuyển ý lớn.`
-                        : `PHONG CÁCH HOẠT HÌNH 2D CHỦ ĐỀ CHUYÊN NGHIỆP (CHỌN ĐÚNG THẾ GIỚI CHO TỪNG CHỦ ĐỀ):
-- PHÂN BIỆT RÕ TỪNG THẾ GIỚI CHỦ ĐỀ (KHÔNG RẬP KHUÔN 1 STYLE):
-  + Chủ đề Tech / Mạng / Công thức / Thuật toán / Code: dùng [tech-dark-indigo, blueprint-dark, server-tech] & [tech-formula-steps, bar-compare, back-monitors, checklist-trio] + props [formula_chip, laptop].
-  + Chủ đề Tài chính / Tiết kiệm / Thu chi / Mua sắm: dùng [warm-cream-stage, bank-vault, mint-fresh] & [balance-scale, bar-compare, savings-jar-growth, calendar-alert, journey-route, split-compare].
-  + Chủ đề Nấu ăn / Gia đình / Mẹo vặt nhà cửa: dùng [kitchen-cozy, home-living, cream-room] & [character-action, character-left, hand-viewfinder, split-compare, checklist-trio, multi-trio] (TUYỆT ĐỐI KHÔNG dùng office-shelf, wide-team, desk-closeup!).
-  + Chủ đề Cảnh báo / Lừa đảo / An toàn: dùng [warning-stage, alert-tint, work-late] & [hand-viewfinder, hand-pov, split-compare, calendar-alert, character-action].
-  + Chủ đề Nhạc / Mood / Mini Vlog / Du lịch / Quê hương: dùng [cafe-chill, hills-nature, street-rain, city-skyline, night-calm] + [journey-route, character-left, center-hero].
-  + Chủ đề Sức khỏe / Giãn cơ / Nhắc nhở: dùng [gym-fresh, mint-fresh, home-living, bedroom-night (chỉ khi nói về giấc ngủ)].
-  + Chủ đề Công sở / MKT / Sale: dùng đa góc máy [wide-team, desk-closeup, two-shot-dialogue, back-monitors, screen-pointer, checklist-trio].
-- Đổi góc máy (layout) và transition ("cut", "zoom-blur", "diagonal-wipe") liên tục: TUYỆT ĐỐI KHÔNG dùng lại cùng \`layout\`, \`props[0]\` hay \`cast\` trong 2-3 cảnh liên tiếp (chuyển nhịp điện ảnh: nhân vật cận mặt -> góc nhìn tay cầm đồ -> biểu đồ/cân so sánh -> toàn cảnh/hành động -> thẻ 3 bước) để mỗi cảnh là 1 khung hình hoàn toàn mới mẻ.`;
+                        : `PHONG CÁCH ${is3dMode ? '3D CINEMA WEBGL' : 'HOẠT HÌNH 2D SÁNG TẠO'} (TỰ PHỐI MÀU, BỐI CẢNH, NHÂN VẬT & 3D THEO TỪNG CÂU LỜI THOẠI):
+- Phân tích sâu cảm xúc, đồ vật, thời gian, bối cảnh thực sự trong TỪNG câu thoại để TỰ TẠO bảng màu \`palette\`, tạo hình \`castProfile\`, không gian \`world3d\` (${envStyles.join(', ')}) và phong cách \`artTheme\` thật hài hòa, đổi mới liên tục qua mỗi cảnh.
+- Đổi góc máy (layout) và transition ("cut", "zoom-blur", "diagonal-wipe") liên tục: TUYỆT ĐỐI KHÔNG lặp lại cùng \`layout\`, \`props[0]\` hay \`cast\` trong 2-3 cảnh liên tiếp.`;
 
-                    const prompt = `Bạn là Đạo diễn Hoạt Hình 2D chuyên dựng phim ngắn hành động khớp chặt từng câu chữ lời thoại (KHÔNG viết câu phụ đề dài lên video).
+                    const prompt = `Bạn là Đạo diễn Mỹ Thuật 2D & 3D chuyên dựng phim ngắn hành động khớp chặt từng câu chữ lời thoại (mã sáng tạo ${creativeSeed}, KHÔNG viết câu phụ đề dài lên video).
 Tiêu đề tổng thể: "${title}" (Nhóm cảnh ${startOffset + 1}–${startOffset + batchBeats.length}/${totalCount})
 Danh sách ${batchBeats.length} nhịp lời thoại theo thứ tự:
 ${numberedBeats}
 
 ${styleDirective}
 
-Hãy phân cảnh ĐÚNG ${batchBeats.length} cảnh (mỗi câu nói 1 phân cảnh riêng) khớp 100% ý nghĩa câu nói:
+Hãy tự do sáng tạo phân cảnh ĐÚNG ${batchBeats.length} cảnh (mỗi câu nói 1 phân cảnh riêng) dựa hoàn toàn trên câu nói:
 - visualSubject: Mô tả ngắn 6-14 từ vật thể/tình huống trung tâm cần vẽ minh họa.
-- roleTag: Nhãn vai nhân vật RẤT NGẮN 1-2 từ nếu đang đối thoại/giải thích, không cần để rỗng "".
+- roleTag: Nhãn vai RẤT NGẮN 1-2 từ nếu đang đối thoại/giải thích, không cần để rỗng "".
 - focusTag: Nhãn từ khóa RẤT NGẮN 1-3 từ nhấn mạnh, không cần để rỗng "".
+- artTheme: Tự chọn phong cách hình họa [${artList.join(', ')}].
+- palette: Object bảng màu #RRGGBB bạn tự sáng tạo theo tâm trạng câu nói ({ top, bot, floor, line, accent, wallTrim, dark }).
+- castProfile: Ngoại hình/áo nhân vật hợp bối cảnh ({ shirt, shirtShade, inner, hair, hairHi, style: parted|top-bun|spiky|high-bun|short, glasses, tie }).
+- world3d: Không gian 3D & ánh sáng cho WebGL ({ envStyle, bgHex, fogHex, floorHex, rimHex, fillHex, accentHex, propShape, propColorHex, hostSuitHex, hostAccentHex }).
 - diagramData: Object trích xuất trực tiếp con số / nhãn 1-3 từ từ câu nói để vẽ lên biểu đồ/cân/lịch/hũ ({ leftLabel, rightLabel, badgeA, badgeB, highlightNum }, mỗi trường tối đa 16 ký tự).
-- layout: Chọn từ [${layoutList.join(', ')}].
-- backdrop: Chọn từ [${backdropList.join(', ')}].
-- transition: Chọn [${transitionList.join(', ')}].
-- cast: Chọn nhân vật từ [${castList.join(', ')}].
-- action: Chọn động tác đầu câu từ [${actionList.join(', ')}].
-- stage2Action: Động tác chuyển biến nửa sau câu từ [${actionList.join(', ')}].
-- stage2Mood: Biểu cảm nửa sau câu ("happy", "shocked", "thinking", hoặc "sleepy").
-- screenType: Chọn nội dung màn hình từ [${screenList.join(', ')}].
-- phase2Effect: Hiệu ứng chuyển biến ở vế sau của câu nói từ [${phase2List.join(', ')}].
-- characterMood: "happy", "shocked", "thinking", hoặc "sleepy".
-- effect: Hiệu ứng từ [${effectList.join(', ')}].
-- sfx: Âm thanh từ [${sfxOptions.join(', ')}].
-- props: Mảng 1-2 đạo cụ vẽ trực tiếp vật được nhắc tới trong câu (hướng dẫn: scale_icon=cân so sánh, jar/locked_jar=hũ tiền tiết kiệm, hospital_card=bệnh viện/viện phí, bank_counter=quầy ngân hàng/rút tiền, speedometer=tốc độ, scissors_cut=cắt giảm, umbrella=ô che mưa, map_pin=lộ trình bản đồ, formula_chip=công thức/bit/mã, ergo_chair=ghế ngồi, spine_back=cột sống/đau lưng, empty_wallet=ví hết tiền, stretching_pose=giãn cơ, price_tag=giá tiền, shopping_bag=mua sắm, house=ngôi nhà, bus=xe buýt, scooter=xe máy, envelope=phong bì lương, cash_stack=tiền mặt, coin=đồng xu, card_doc=tài liệu/danh sách, chart_bars=biểu đồ, rice_bowl=bữa ăn, coffee_cup=cà phê/trà, water_glass=ly nước, heart=tim/cảm xúc, cake=sinh nhật, gift_box=quà tặng, phone=điện thoại/tin nhắn, scam_link=link lừa đảo, plug_socket=ổ điện, battery=pin, padlock=khóa bảo mật, fire_flame=cháy/khẩn cấp, warning_triangle=cảnh báo, clock=thời gian, calendar=lịch tháng/ngày, lightbulb=ý tưởng, music_bars=âm nhạc, sleep_bed=giường ngủ, laptop=máy tính/code, megaphone=quảng cáo/loa, target_kpi=mục tiêu, speech_drama=hội thoại) từ [${propList.join(', ')}].
-- crossOut: true chỉ khi câu nói mang ý sai lầm / gạch bỏ / cảnh báo cấm.`;
+- layout, backdrop, transition, cast, action, stage2Action, stage2Mood, screenType, phase2Effect, characterMood, effect, sfx, props (1-2 đạo cụ bám sát câu nói), crossOut.`;
 
                     const batchPayload = {
                         contents: [{ parts: [{ text: prompt }] }],
                         generationConfig: {
+                            temperature: 0.95,
+                            topP: 0.95,
                             responseMimeType: 'application/json',
                             responseSchema: {
                                 type: 'ARRAY',
@@ -1813,6 +1931,48 @@ Hãy phân cảnh ĐÚNG ${batchBeats.length} cảnh (mỗi câu nói 1 phân c�
                                         visualSubject: { type: 'STRING' },
                                         roleTag: { type: 'STRING' },
                                         focusTag: { type: 'STRING' },
+                                        artTheme: { type: 'STRING', enum: artList },
+                                        palette: {
+                                            type: 'OBJECT',
+                                            properties: {
+                                                top: { type: 'STRING' },
+                                                bot: { type: 'STRING' },
+                                                floor: { type: 'STRING' },
+                                                line: { type: 'STRING' },
+                                                accent: { type: 'STRING' },
+                                                wallTrim: { type: 'STRING' },
+                                                dark: { type: 'BOOLEAN' }
+                                            }
+                                        },
+                                        castProfile: {
+                                            type: 'OBJECT',
+                                            properties: {
+                                                shirt: { type: 'STRING' },
+                                                shirtShade: { type: 'STRING' },
+                                                inner: { type: 'STRING' },
+                                                hair: { type: 'STRING' },
+                                                hairHi: { type: 'STRING' },
+                                                style: { type: 'STRING', enum: ['parted', 'top-bun', 'spiky', 'high-bun', 'short'] },
+                                                glasses: { type: 'BOOLEAN' },
+                                                tie: { type: 'STRING' }
+                                            }
+                                        },
+                                        world3d: {
+                                            type: 'OBJECT',
+                                            properties: {
+                                                envStyle: { type: 'STRING', enum: envStyles },
+                                                bgHex: { type: 'STRING' },
+                                                fogHex: { type: 'STRING' },
+                                                floorHex: { type: 'STRING' },
+                                                rimHex: { type: 'STRING' },
+                                                fillHex: { type: 'STRING' },
+                                                accentHex: { type: 'STRING' },
+                                                propShape: { type: 'STRING', enum: prop3dShapes },
+                                                propColorHex: { type: 'STRING' },
+                                                hostSuitHex: { type: 'STRING' },
+                                                hostAccentHex: { type: 'STRING' }
+                                            }
+                                        },
                                         diagramData: {
                                             type: 'OBJECT',
                                             properties: {
@@ -1850,32 +2010,7 @@ Hãy phân cảnh ĐÚNG ${batchBeats.length} cảnh (mỗi câu nói 1 phân c�
                     if (!Array.isArray(parsed) || parsed.length < batchBeats.length) {
                         throw new ApiError('INVALID_JSON', 'AI chưa trả về đủ phân cảnh storyboard cho video.');
                     }
-                    return parsed.slice(0, batchBeats.length).map((item, idx) => ({
-                        visualSubject: String(item.visualSubject || batchBeats[idx] || '').trim(),
-                        roleTag: String(item.roleTag || '').trim().slice(0, 22),
-                        focusTag: String(item.focusTag || '').trim().slice(0, 20),
-                        diagramData: item.diagramData && typeof item.diagramData === 'object' ? {
-                            leftLabel: clampTag(item.diagramData.leftLabel),
-                            rightLabel: clampTag(item.diagramData.rightLabel),
-                            badgeA: clampTag(item.diagramData.badgeA),
-                            badgeB: clampTag(item.diagramData.badgeB),
-                            highlightNum: clampTag(item.diagramData.highlightNum)
-                        } : null,
-                        layout: layoutList.includes(item.layout) ? item.layout : '',
-                        backdrop: backdropList.includes(item.backdrop) ? item.backdrop : '',
-                        transition: transitionList.includes(item.transition) ? item.transition : 'cut',
-                        cast: castList.includes(item.cast) ? item.cast : '',
-                        action: actionList.includes(item.action) ? item.action : '',
-                        stage2Action: actionList.includes(item.stage2Action) ? item.stage2Action : '',
-                        screenType: screenList.includes(item.screenType) ? item.screenType : '',
-                        phase2Effect: phase2List.includes(item.phase2Effect) ? item.phase2Effect : 'none',
-                        effect: effectList.includes(item.effect) ? item.effect : 'sparkles',
-                        sfx: sfxOptions.includes(item.sfx) ? item.sfx : 'none',
-                        props: Array.isArray(item.props) ? item.props.filter((p) => propList.includes(p)).slice(0, 3) : [],
-                        characterMood: ['happy', 'shocked', 'thinking', 'sleepy'].includes(item.characterMood) ? item.characterMood : 'happy',
-                        stage2Mood: ['happy', 'shocked', 'thinking', 'sleepy'].includes(item.stage2Mood) ? item.stage2Mood : '',
-                        crossOut: Boolean(item.crossOut)
-                    }));
+                    return parsed.slice(0, batchBeats.length).map((item, idx) => normalizeAiSceneDirection(item, batchBeats[idx], caps));
                 };
 
                 const BATCH_LIMIT = 14;
@@ -1885,7 +2020,6 @@ Hãy phân cảnh ĐÚNG ${batchBeats.length} cảnh (mỗi câu nói 1 phân c�
                     const batchResult = await runStoryboardBatch(batch, start, cleanBeats.length);
                     combinedBoard.push(...batchResult);
                 }
-                caches.prompts.set(cacheKey, combinedBoard);
                 return combinedBoard;
             } catch (err) {
                 if (err.name === 'AbortError' || err.code === 'INVALID_API_KEY') throw err;
@@ -2425,7 +2559,7 @@ Hãy phân cảnh ĐÚNG ${batchBeats.length} cảnh (mỗi câu nói 1 phân c�
         scenes = [],
         tone = 'viral',
         existingHashtags = '',
-        forceRefresh = false,
+        forceRefresh = true,
         signal
     } = {}) {
         const cleanTitle = String(title || '').trim();
@@ -2433,29 +2567,29 @@ Hãy phân cảnh ĐÚNG ${batchBeats.length} cảnh (mỗi câu nói 1 phân c�
             .map((s) => String(s || '').trim())
             .filter(Boolean);
 
-        const cacheKey = `social-cap:${tone}:${hashString(cleanTitle + '|' + cleanScenes.join('|'))}`;
-        if (!forceRefresh && caches.prompts.has(cacheKey)) {
-            return caches.prompts.get(cacheKey);
-        }
-
+        const creativeSeed = createCreativeToken();
+        const antiRepeat = buildAntiRepeatClause();
         const toneRule = TONE_GUIDES[tone] || TONE_GUIDES.viral;
-        const prompt = `Bạn là chuyên gia Social Media Manager chuyên tối ưu Caption & Hashtag cho Facebook Reels, TikTok và YouTube Shorts tại Việt Nam.
-Dựa vào video dưới đây, hãy viết 1 bài đăng hoàn chỉnh để người dùng copy dán đăng ngay:
-- Tiêu đề video: "${cleanTitle || 'Chia sẻ thực tế'}"
+        const prompt = `Bạn là chuyên gia Social Media Manager chuyên tối ưu Caption & Hashtag cho Facebook Reels, TikTok và YouTube Shorts tại Việt Nam (mã sáng tạo ${creativeSeed}).
+Dựa vào video dưới đây, hãy viết 1 bài đăng HOÀN TOÀN MỚI MẺ và khác biệt để người dùng copy dán đăng ngay:
+- Tiêu đề video: "${cleanTitle}"
 - Tóm tắt lời thoại các cảnh:
 ${cleanScenes.map((s, i) => `${i + 1}. ${s}`).join('\n')}
 - Phong cách: ${toneRule}
+${antiRepeat}
 
 YÊU CẦU ĐẦU RA:
 1. "caption": Đúng 2–4 đoạn ngắn dễ đọc trên điện thoại:
    - Dòng 1: Câu mở cực hút / đánh đúng tim đen + 1-2 emoji phù hợp.
    - Dòng 2: Điểm nhấn giá trị hoặc câu chuyện trong video (ngắn gọn, KHÔNG tiết lộ hết đoạn kết để người xem xem hết video).
    - Dòng 3: Câu hỏi CTA ngắn kích thích người xem bình luận, tag bạn bè hoặc lưu video.
-2. "hashtags": 6–8 hashtag tiếng Việt KHÔNG DẤU gắn sát đúng ngành/chủ đề video + hashtag khám phá (ví dụ: #reelsvn #xuhuong ...), cách nhau bằng dấu cách.`;
+2. "hashtags": 6–8 hashtag tiếng Việt KHÔNG DẤU gắn sát đúng ngành/chủ đề video + hashtag khám phá, cách nhau bằng dấu cách.`;
 
         const payload = {
             contents: [{ parts: [{ text: prompt }] }],
             generationConfig: {
+                temperature: 1.02,
+                topP: 0.95,
                 responseMimeType: 'application/json',
                 responseSchema: {
                     type: 'OBJECT',
@@ -2484,7 +2618,7 @@ YÊU CẦU ĐẦU RA:
             hashtags: normalizedTags,
             fullPost: `${caption}\n\n${normalizedTags}`.trim()
         };
-        caches.prompts.set(cacheKey, result);
+        recordCreativeItems([caption.split('\n')[0]]);
         return result;
     }
 
@@ -2693,14 +2827,13 @@ YÊU CẦU ĐẦU RA:
             social: 'trend sáng tạo nội dung, văn hóa công sở, nghề nghiệp và kỹ năng sống giới trẻ Việt Nam'
         };
         const topicLabel = nicheMap[niche] || nicheMap.all;
-        const cacheKey = `daily-trends:${todayIso}:${niche}`;
-        if (!forceRefresh && caches.prompts.has(cacheKey)) {
-            return caches.prompts.get(cacheKey);
-        }
+        const creativeSeed = createCreativeToken();
+        const antiRepeat = buildAntiRepeatClause();
+        const dedupKey = `daily-trends:${todayIso}:${niche}:${forceRefresh ? creativeSeed : 'initial'}`;
 
-        const prompt = `Hôm nay là ${todayDisplay} (ngày ${todayIso}).
+        const prompt = `Hôm nay là ${todayDisplay} (ngày ${todayIso}, phiên ${creativeSeed}).
 Hãy sử dụng Google Search để tìm ĐÚNG 4 tin tức hoặc xu hướng CÓ THẬT, MỚI NHẤT trong tuần/ngày hôm nay liên quan tới: ${topicLabel}.
-TUYỆT ĐỐI KHÔNG bịa đặt sự kiện hay số liệu; chỉ đưa tin đã được báo chí / nguồn uy tín công bố và an toàn với Chính sách Cộng đồng Facebook Reels / TikTok / YouTube Shorts (tránh tin giật gân sai lệch, tránh nội dung nhạy cảm/cấm).
+TUYỆT ĐỐI KHÔNG bịa đặt sự kiện hay số liệu; chỉ đưa tin đã được báo chí / nguồn uy tín công bố và an toàn với Chính sách Cộng đồng Facebook Reels / TikTok / YouTube Shorts (tránh tin giật gân sai lệch, tránh nội dung nhạy cảm/cấm).${antiRepeat}
 
 Trả về DUY NHẤT 1 mảng JSON hợp lệ (không giải thích thêm) gồm 4 phần tử, mỗi phần tử có đúng các trường:
 - "title": Tiêu đề kịch bản Reels ngắn gọn, thu hút nhưng trung thực sự thật.
@@ -2713,10 +2846,11 @@ Trả về DUY NHẤT 1 mảng JSON hợp lệ (không giải thích thêm) gồ
 
         const trySearchPayload = {
             contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { temperature: 0.92, topP: 0.95 },
             tools: [{ googleSearch: {} }]
         };
 
-        return dedupedCall(cacheKey, async () => {
+        return dedupedCall(dedupKey, async () => {
             const hasKey = Boolean(getApiKey());
 
             // Path 1: Only invoke Gemini Search Grounding when user explicitly triggers AI refresh (forceRefresh=true),
@@ -2758,9 +2892,8 @@ Trả về DUY NHẤT 1 mảng JSON hợp lệ (không giải thích thêm) gồ
                         })).filter((x) => x.title && x.scenes.length >= 2);
 
                         if (normalized.length > 0) {
-                            const out = { dateDisplay: todayDisplay, items: normalized, grounded: webSources.length > 0, sourceType: 'gemini-search' };
-                            caches.prompts.set(cacheKey, out);
-                            return out;
+                            recordCreativeItems(normalized.map((x) => x.title));
+                            return { dateDisplay: todayDisplay, items: normalized, grounded: webSources.length > 0, sourceType: 'gemini-search' };
                         }
                     }
                 } catch (err) {
@@ -2787,7 +2920,7 @@ Hãy chuyển thể CHÍNH XÁC 4 tin trên thành 4 kịch bản Reels ngắn t
 
                         const textPayload = {
                             contents: [{ parts: [{ text: formatPrompt }] }],
-                            generationConfig: { responseMimeType: 'application/json' }
+                            generationConfig: { temperature: 0.92, topP: 0.95, responseMimeType: 'application/json' }
                         };
                         const aiRes = await fetchTextWithFallback(textPayload, { signal, maxAttempts: 2 });
                         const aiRaw = aiRes?.candidates?.[0]?.content?.parts?.[0]?.text || '';
@@ -2812,9 +2945,8 @@ Hãy chuyển thể CHÍNH XÁC 4 tin trên thành 4 kịch bản Reels ngắn t
                                     sourceType: 'rss-gemini-free'
                                 };
                             });
-                            const out = { dateDisplay: todayDisplay, items: formattedItems, grounded: true, sourceType: 'rss-gemini-free' };
-                            caches.prompts.set(cacheKey, out);
-                            return out;
+                            recordCreativeItems(formattedItems.map((x) => x.title));
+                            return { dateDisplay: todayDisplay, items: formattedItems, grounded: true, sourceType: 'rss-gemini-free' };
                         }
                     } catch (aiErr) {
                         if (aiErr.name === 'AbortError') throw aiErr;
@@ -2823,9 +2955,7 @@ Hãy chuyển thể CHÍNH XÁC 4 tin trên thành 4 kịch bản Reels ngắn t
                 }
 
                 const rawItems = buildRawRssTrendCards(rssItems, niche, todayIso, todayDisplay);
-                const out = { dateDisplay: todayDisplay, items: rawItems, grounded: true, sourceType: 'rss-free' };
-                caches.prompts.set(cacheKey, out);
-                return out;
+                return { dateDisplay: todayDisplay, items: rawItems, grounded: true, sourceType: 'rss-free' };
             }
 
             throw new ApiError('SERVER_ERROR', 'Không thể kết nối nguồn tin nóng hoặc Google Search lúc này. Vui lòng thử lại sau.');
@@ -2898,6 +3028,9 @@ Trả về JSON object có đúng các trường:
         caches.prompts.clear();
         caches.ttsPcm.clear();
         caches.images.clear();
+        try {
+            global.sessionStorage?.removeItem(RECENT_HISTORY_KEY);
+        } catch (_) {}
     }
 
     App.geminiApi = {

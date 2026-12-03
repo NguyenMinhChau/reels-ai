@@ -45,7 +45,8 @@
     let ambientLight = null;
     let particlePoints = null;
     let particlePositions = null;
-    let activeWorldKey = '';
+    let activeWorldSig = '';
+    let activeWorldConfig = null;
     let activePropSignature = '';
     let worldMeshes = [];
     let propMeshes = [];
@@ -53,28 +54,49 @@
     let holoDisabledOnTaint = false;
     let loadErrorMsg = '';
 
-    const WORLD_THEMES = {
-        'cyber-neon': { bg: 0x050816, fog: 0x080f28, floor: 0x0b122b, gridA: 0x38bdf8, gridB: 0x1e293b, key: 0xffffff, rim: 0x38bdf8, fill: 0xc084fc, accent: 0x22d3ee },
-        'cosmos-orbit': { bg: 0x040312, fog: 0x0b0829, floor: 0x0f0b33, gridA: 0xa855f7, gridB: 0x312e81, key: 0xfef08a, rim: 0x818cf8, fill: 0xf472b6, accent: 0xfbbf24 },
-        'nature-sunrise': { bg: 0xdbeafe, fog: 0xe0f2fe, floor: 0x86efac, gridA: 0x10b981, gridB: 0x34d399, key: 0xfffbeb, rim: 0x38bdf8, fill: 0xfde68a, accent: 0x059669 },
-        'finance-vault': { bg: 0x042f2e, fog: 0x064e3b, floor: 0x065f46, gridA: 0xfacc15, gridB: 0x10b981, key: 0xffffff, rim: 0xfbbf24, fill: 0x34d399, accent: 0xf59e0b },
-        'cozy-studio': { bg: 0xfef3c7, fog: 0xfde68a, floor: 0xd97706, gridA: 0xb45309, gridB: 0xf59e0b, key: 0xfffbeb, rim: 0xf97316, fill: 0xfef08a, accent: 0xea580c },
-        'ocean-breeze': { bg: 0x082f49, fog: 0x0c4a6e, floor: 0x0369a1, gridA: 0x67e8f9, gridB: 0x0284c7, key: 0xe0f2fe, rim: 0x22d3ee, fill: 0x38bdf8, accent: 0x2dd4bf },
-        'arena-drama': { bg: 0x1f0710, fog: 0x3b0714, floor: 0x2b0910, gridA: 0xf43f5e, gridB: 0x881337, key: 0xffffff, rim: 0xfb7185, fill: 0xf59e0b, accent: 0xef4444 },
-        'sunset-lounge': { bg: 0x431407, fog: 0x7c2d12, floor: 0x9a3412, gridA: 0xfb923c, gridB: 0xc2410c, key: 0xffedd5, rim: 0xf472b6, fill: 0xfdba74, accent: 0xf97316 }
-    };
+    function parseHexInt(val, fallbackInt) {
+        if (typeof val === 'number' && Number.isFinite(val)) return val >>> 0;
+        const clean = String(val || '').trim().replace(/^#|^0x/i, '');
+        if (/^[0-9a-f]{6}$/i.test(clean)) return parseInt(clean, 16);
+        return fallbackInt;
+    }
 
-    function inferWorldTheme(text = '', title = '', sceneIdx = 0) {
-        const lower = `${text} ${title}`.toLowerCase();
-        if (/tiền|lương|tài chính|ngân hàng|tiết kiệm|chi tiêu|đầu tư|giá|sale|lãi/.test(lower)) return 'finance-vault';
-        if (/code|lập trình|ai|công nghệ|mạng|server|app|game|chip|robot|tương lai/.test(lower)) return 'cyber-neon';
-        if (/vũ trụ|sao|trăng|hành tinh|khoa học|bí ẩn|không gian/.test(lower)) return 'cosmos-orbit';
-        if (/cảnh báo|lừa đảo|cháy|nguy hiểm|sai lầm|cấm|sốc|nóng/.test(lower)) return 'arena-drama';
-        if (/biển|nước|uống|đại dương|bơi|mưa|lạnh/.test(lower)) return 'ocean-breeze';
-        if (/thiên nhiên|cây|rừng|du lịch|chạy|sức khỏe|thể thao|công viên/.test(lower)) return 'nature-sunrise';
-        if (/chiều|nhạc|tâm sự|chill|cà phê|hoàng hôn|tình cảm/.test(lower)) return sceneIdx % 2 === 0 ? 'sunset-lounge' : 'cozy-studio';
-        const allKeys = Object.keys(WORLD_THEMES);
-        return allKeys[sceneIdx % allKeys.length];
+    function hslToHexInt(h, s, l) {
+        const hh = ((h % 360) + 360) % 360;
+        const ss = Math.max(0, Math.min(100, s)) / 100;
+        const ll = Math.max(0, Math.min(100, l)) / 100;
+        const k = (n) => (n + hh / 30) % 12;
+        const a = ss * Math.min(ll, 1 - ll);
+        const f = (n) => Math.round(255 * (ll - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))));
+        return ((f(0) & 255) << 16) | ((f(8) & 255) << 8) | (f(4) & 255);
+    }
+
+    // Derives harmonious WebGL colors purely from AI storyboard data (or golden-angle math before AI runs)
+    function resolveSceneWorld3d(sceneOrCue = {}, sceneIdx = 0) {
+        const src = sceneOrCue?.world3dConfig || sceneOrCue?.world3d || sceneOrCue?.motionCue?.world3d || sceneOrCue?.motionCue || sceneOrCue || {};
+        const pal = sceneOrCue?.palette || sceneOrCue?.motionCue?.palette || null;
+        const seedHue = (sceneIdx * 137.508 + 205) % 360;
+        const isDark = pal ? Boolean(pal.dark) : sceneIdx % 3 !== 1;
+
+        const envPool = ['orbit', 'arches', 'columns', 'meadow', 'lamp-lounge', 'ocean-orbs', 'shards', 'sunset-bokeh'];
+        const envStyle = envPool.includes(src.envStyle) ? src.envStyle : envPool[sceneIdx % envPool.length];
+        const propPool = ['coin', 'heart', 'prism', 'rocket', 'crystal'];
+        const propShape = propPool.includes(src.propShape) ? src.propShape : propPool[sceneIdx % propPool.length];
+
+        const bg = parseHexInt(src.bgHex || pal?.top, hslToHexInt(seedHue, 42, isDark ? 9 : 91));
+        const fog = parseHexInt(src.fogHex || pal?.bot, hslToHexInt(seedHue + 8, 38, isDark ? 14 : 85));
+        const floor = parseHexInt(src.floorHex || pal?.floor, hslToHexInt(seedHue + 16, 36, isDark ? 18 : 76));
+        const accent = parseHexInt(src.accentHex || pal?.accent, hslToHexInt((seedHue + 165) % 360, 82, isDark ? 60 : 48));
+        const rim = parseHexInt(src.rimHex || pal?.line, hslToHexInt((seedHue + 45) % 360, 85, 62));
+        const fill = parseHexInt(src.fillHex, hslToHexInt((seedHue + 210) % 360, 75, 65));
+        const key = parseHexInt(src.keyHex, isDark ? 0xffffff : 0xfffbeb);
+
+        const cp = sceneOrCue?.castProfile || sceneOrCue?.motionCue?.castProfile || null;
+        const hostSuit = parseHexInt(src.hostSuitHex || cp?.shirt, hslToHexInt((seedHue + 195) % 360, 56, 34));
+        const hostAccent = parseHexInt(src.hostAccentHex || cp?.tie, accent);
+        const propColor = parseHexInt(src.propColorHex, accent);
+
+        return { envStyle, bg, fog, floor, key, rim, fill, accent, propShape, propColor, hostSuit, hostAccent, isDark };
     }
 
     async function ensureReady() {
@@ -141,7 +163,7 @@
                 buildStylizedHost();
                 buildHoloBillboard();
                 buildParticles();
-                buildWorld('cyber-neon');
+                buildWorld(resolveSceneWorld3d({}, 0));
                 return true;
             } catch (err) {
                 loadErrorMsg = err?.message || 'Không thể khởi tạo WebGL / Three.js.';
@@ -380,10 +402,12 @@
         }
     }
 
-    function buildWorld(worldKey) {
-        if (!THREE || !worldGroup || activeWorldKey === worldKey) return;
-        activeWorldKey = worldKey;
-        const cfg = WORLD_THEMES[worldKey] || WORLD_THEMES['cyber-neon'];
+    function buildWorld(cfg) {
+        if (!THREE || !worldGroup || !cfg) return;
+        const sig = `${cfg.envStyle}:${cfg.bg}:${cfg.floor}:${cfg.accent}:${cfg.rim}`;
+        if (activeWorldSig === sig) return;
+        activeWorldSig = sig;
+        activeWorldConfig = cfg;
 
         threeScene.background = new THREE.Color(cfg.bg);
         threeScene.fog = new THREE.FogExp2(cfg.fog, 0.085);
@@ -403,17 +427,16 @@
             emissiveIntensity: 0.18
         });
 
-        // Distinct Ground + World Architecture per Theme (zero copy-paste GridHelper!)
-        if (worldKey === 'cosmos-orbit') {
-            // Deep space void without flat grid: ringed gas planet + orbiting crystal shards
+        const envStyle = cfg.envStyle || 'arches';
+        if (envStyle === 'orbit') {
             const planet = new THREE.Mesh(
                 new THREE.SphereGeometry(0.95, 28, 28),
-                new THREE.MeshStandardMaterial({ color: 0x6366f1, roughness: 0.45, emissive: 0x312e81, emissiveIntensity: 0.35 })
+                new THREE.MeshStandardMaterial({ color: cfg.rim, roughness: 0.45, emissive: cfg.bg, emissiveIntensity: 0.35 })
             );
             planet.position.set(-1.35, 2.7, -3.5);
             const ring = new THREE.Mesh(
                 new THREE.TorusGeometry(1.48, 0.09, 12, 48),
-                new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xf59e0b, emissiveIntensity: 0.32 })
+                new THREE.MeshStandardMaterial({ color: cfg.accent, emissive: cfg.fill, emissiveIntensity: 0.32 })
             );
             ring.rotation.set(1.25, 0.4, 0.2);
             ring.position.copy(planet.position);
@@ -425,14 +448,14 @@
                 worldGroup.add(moon);
                 worldMeshes.push(moon);
             }
-        } else if (worldKey === 'cyber-neon') {
+        } else if (envStyle === 'arches') {
             const floor = new THREE.Mesh(
                 new THREE.CylinderGeometry(8.5, 8.5, 0.1, 48),
                 new THREE.MeshStandardMaterial({ color: cfg.floor, roughness: 0.35, metalness: 0.6 })
             );
             floor.position.y = -0.05;
             floor.receiveShadow = true;
-            const grid = new THREE.GridHelper(16, 22, cfg.gridA, cfg.gridB);
+            const grid = new THREE.GridHelper(16, 22, cfg.accent, cfg.floor);
             grid.position.y = 0.01;
             worldGroup.add(floor, grid);
             for (let i = 0; i < 3; i++) {
@@ -441,44 +464,43 @@
                 worldGroup.add(arch);
                 worldMeshes.push(arch);
             }
-        } else if (worldKey === 'finance-vault') {
+        } else if (envStyle === 'columns') {
             const floor = new THREE.Mesh(
                 new THREE.CylinderGeometry(6.5, 6.5, 0.12, 48),
-                new THREE.MeshStandardMaterial({ color: 0x064e3b, roughness: 0.25, metalness: 0.55 })
+                new THREE.MeshStandardMaterial({ color: cfg.floor, roughness: 0.25, metalness: 0.55 })
             );
             floor.position.y = -0.06;
             floor.receiveShadow = true;
             worldGroup.add(floor);
-            const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.82, roughness: 0.18, emissive: 0xb45309, emissiveIntensity: 0.15 });
+            const discMat = new THREE.MeshStandardMaterial({ color: cfg.accent, metalness: 0.82, roughness: 0.18, emissive: cfg.rim, emissiveIntensity: 0.15 });
             for (let i = 0; i < 6; i++) {
                 const h = 0.65 + (i % 3) * 0.58;
                 const col = new THREE.Mesh(new THREE.BoxGeometry(0.32, h, 0.32), geoMat);
                 col.position.set(-1.55 + i * 0.62, h / 2, -2.1 - (i % 2) * 0.5);
                 col.castShadow = true;
-                const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.05, 20), goldMat);
+                const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.05, 20), discMat);
                 coin.rotation.x = Math.PI / 2;
                 coin.position.set(-1.55 + i * 0.62, h + 0.38, -2.1 - (i % 2) * 0.5);
                 worldGroup.add(col, coin);
                 worldMeshes.push(col, coin);
             }
-        } else if (worldKey === 'nature-sunrise') {
-            // Emerald meadow mounds, low-poly stylized trees, golden sun & drifting fluffy clouds
+        } else if (envStyle === 'meadow') {
             const meadow = new THREE.Mesh(
                 new THREE.SphereGeometry(9, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.25),
-                new THREE.MeshStandardMaterial({ color: 0x4ade80, roughness: 0.85 })
+                new THREE.MeshStandardMaterial({ color: cfg.floor, roughness: 0.85 })
             );
             meadow.position.y = -8.1;
             meadow.receiveShadow = true;
             worldGroup.add(meadow);
             const sun = new THREE.Mesh(
                 new THREE.SphereGeometry(0.65, 24, 24),
-                new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfbbf24, emissiveIntensity: 0.65 })
+                new THREE.MeshStandardMaterial({ color: cfg.key, emissive: cfg.accent, emissiveIntensity: 0.65 })
             );
             sun.position.set(1.4, 3.0, -4.5);
             worldGroup.add(sun);
             worldMeshes.push(sun);
-            const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 });
-            const leafMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.7 });
+            const trunkMat = new THREE.MeshStandardMaterial({ color: cfg.fog, roughness: 0.8 });
+            const leafMat = new THREE.MeshStandardMaterial({ color: cfg.accent, roughness: 0.7 });
             [[-1.6, -2.0], [1.7, -2.2], [-0.9, -3.1], [1.2, -3.4]].forEach(([tx, tz]) => {
                 const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 0.5, 8), trunkMat);
                 trunk.position.set(tx, 0.25, tz);
@@ -486,56 +508,47 @@
                 crown.position.set(tx, 0.85, tz);
                 worldGroup.add(trunk, crown);
             });
-            const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
-            for (let ci = 0; ci < 3; ci++) {
-                const cloud = new THREE.Mesh(new THREE.SphereGeometry(0.38, 14, 14), cloudMat);
-                cloud.scale.set(1.7, 0.75, 0.9);
-                cloud.position.set(-1.5 + ci * 1.45, 2.95 + (ci % 2) * 0.3, -3.2);
-                worldGroup.add(cloud);
-                worldMeshes.push(cloud);
-            }
-        } else if (worldKey === 'cozy-studio') {
-            // Warm timber floor + ambient glowing pendant shade + stylized floating decor shapes
+        } else if (envStyle === 'lamp-lounge') {
             const floor = new THREE.Mesh(
                 new THREE.CylinderGeometry(7, 7, 0.1, 48),
-                new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.65 })
+                new THREE.MeshStandardMaterial({ color: cfg.floor, roughness: 0.65 })
             );
             floor.position.y = -0.05;
             floor.receiveShadow = true;
             worldGroup.add(floor);
             const lamp = new THREE.Mesh(
                 new THREE.ConeGeometry(0.45, 0.35, 24),
-                new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.4, roughness: 0.4 })
+                new THREE.MeshStandardMaterial({ color: cfg.fill, metalness: 0.4, roughness: 0.4 })
             );
             lamp.position.set(-1.1, 2.8, -0.6);
             const bulb = new THREE.Mesh(
                 new THREE.SphereGeometry(0.14, 16, 16),
-                new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfbbf24, emissiveIntensity: 0.9 })
+                new THREE.MeshStandardMaterial({ color: cfg.accent, emissive: cfg.accent, emissiveIntensity: 0.9 })
             );
             bulb.position.set(-1.1, 2.62, -0.6);
             worldGroup.add(lamp, bulb);
             worldMeshes.push(lamp);
-        } else if (worldKey === 'ocean-breeze') {
+        } else if (envStyle === 'ocean-orbs') {
             const sand = new THREE.Mesh(
                 new THREE.CylinderGeometry(8, 8, 0.12, 48),
-                new THREE.MeshStandardMaterial({ color: 0x0e7490, roughness: 0.75 })
+                new THREE.MeshStandardMaterial({ color: cfg.floor, roughness: 0.75 })
             );
             sand.position.y = -0.06;
             worldGroup.add(sand);
-            const coralCols = [0xf472b6, 0x2dd4bf, 0x38bdf8, 0xa78bfa];
+            const orbCols = [cfg.accent, cfg.rim, cfg.fill, cfg.key];
             for (let i = 0; i < 8; i++) {
                 const bubble = new THREE.Mesh(
                     new THREE.SphereGeometry(0.16 + (i % 3) * 0.08, 16, 16),
-                    new THREE.MeshStandardMaterial({ color: coralCols[i % coralCols.length], transparent: true, opacity: 0.58, roughness: 0.1 })
+                    new THREE.MeshStandardMaterial({ color: orbCols[i % orbCols.length], transparent: true, opacity: 0.58, roughness: 0.1 })
                 );
                 bubble.position.set((i - 3.5) * 0.65, 0.9 + (i % 4) * 0.55, -1.7 - (i % 2) * 0.9);
                 worldGroup.add(bubble);
                 worldMeshes.push(bubble);
             }
-        } else if (worldKey === 'arena-drama') {
+        } else if (envStyle === 'shards') {
             const floor = new THREE.Mesh(
                 new THREE.CylinderGeometry(7, 7, 0.1, 48),
-                new THREE.MeshStandardMaterial({ color: 0x2b0910, roughness: 0.3, metalness: 0.5 })
+                new THREE.MeshStandardMaterial({ color: cfg.floor, roughness: 0.3, metalness: 0.5 })
             );
             floor.position.y = -0.05;
             worldGroup.add(floor);
@@ -547,23 +560,22 @@
                 worldMeshes.push(shard);
             }
         } else {
-            // sunset-lounge warm arches & floating bokeh orbs
             const floor = new THREE.Mesh(
                 new THREE.CylinderGeometry(8, 8, 0.1, 48),
-                new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.7 })
+                new THREE.MeshStandardMaterial({ color: cfg.floor, roughness: 0.7 })
             );
             floor.position.y = -0.05;
             worldGroup.add(floor);
             const sun = new THREE.Mesh(
                 new THREE.CircleGeometry(1.4, 36),
-                new THREE.MeshStandardMaterial({ color: 0xfb923c, emissive: 0xf97316, emissiveIntensity: 0.55, side: THREE.DoubleSide })
+                new THREE.MeshStandardMaterial({ color: cfg.accent, emissive: cfg.rim, emissiveIntensity: 0.55, side: THREE.DoubleSide })
             );
             sun.position.set(0, 1.85, -4.4);
             worldGroup.add(sun);
             for (let i = 0; i < 6; i++) {
                 const orb = new THREE.Mesh(
                     new THREE.SphereGeometry(0.15 + (i % 2) * 0.08, 16, 16),
-                    new THREE.MeshStandardMaterial({ color: 0xfdba74, emissive: 0xfb923c, emissiveIntensity: 0.45, transparent: true, opacity: 0.78 })
+                    new THREE.MeshStandardMaterial({ color: cfg.fill, emissive: cfg.accent, emissiveIntensity: 0.45, transparent: true, opacity: 0.78 })
                 );
                 orb.position.set((i - 2.5) * 0.82, 1.0 + (i % 3) * 0.65, -1.9 - (i % 2) * 0.9);
                 worldGroup.add(orb);
@@ -572,18 +584,11 @@
         }
     }
 
-    function updateContextual3dProp(propName, afterPivot, globalTime, audioLevel) {
+    function updateContextual3dProp(propShape, propColorHex, afterPivot, globalTime, audioLevel) {
         if (!THREE || !propsGroup) return;
-        const targetKind = /coin|cash|jar|price|bank/.test(propName || '')
-            ? 'coin'
-            : /heart|love|gift|cake/.test(propName || '')
-              ? 'heart'
-              : /warning|fire|scam|plug|clock/.test(propName || '')
-                ? 'prism'
-                : /bus|scooter|map|rocket/.test(propName || '')
-                  ? 'rocket'
-                  : 'crystal';
-        const sig = `${targetKind}`;
+        const targetKind = propShape || 'crystal';
+        const pColor = propColorHex || 0x38bdf8;
+        const sig = `${targetKind}:${pColor}`;
         if (activePropSignature !== sig) {
             activePropSignature = sig;
             disposeGroupChildren(propsGroup);
@@ -592,29 +597,29 @@
             if (targetKind === 'coin') {
                 mesh = new THREE.Mesh(
                     new THREE.CylinderGeometry(0.28, 0.28, 0.07, 28),
-                    new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.85, roughness: 0.2, emissive: 0xb45309, emissiveIntensity: 0.2 })
+                    new THREE.MeshStandardMaterial({ color: pColor, metalness: 0.85, roughness: 0.2, emissive: pColor, emissiveIntensity: 0.2 })
                 );
                 mesh.rotation.x = Math.PI / 2;
             } else if (targetKind === 'heart') {
                 mesh = new THREE.Mesh(
                     new THREE.SphereGeometry(0.24, 20, 20),
-                    new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.25, emissive: 0xe11d48, emissiveIntensity: 0.32 })
+                    new THREE.MeshStandardMaterial({ color: pColor, roughness: 0.25, emissive: pColor, emissiveIntensity: 0.32 })
                 );
                 mesh.scale.set(1.15, 0.95, 0.85);
             } else if (targetKind === 'prism') {
                 mesh = new THREE.Mesh(
                     new THREE.OctahedronGeometry(0.26, 0),
-                    new THREE.MeshStandardMaterial({ color: 0xef4444, metalness: 0.35, roughness: 0.25, emissive: 0xdc2626, emissiveIntensity: 0.35 })
+                    new THREE.MeshStandardMaterial({ color: pColor, metalness: 0.35, roughness: 0.25, emissive: pColor, emissiveIntensity: 0.35 })
                 );
             } else if (targetKind === 'rocket') {
                 mesh = new THREE.Mesh(
                     new THREE.ConeGeometry(0.22, 0.56, 16),
-                    new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.5, roughness: 0.25, emissive: 0x0284c7, emissiveIntensity: 0.3 })
+                    new THREE.MeshStandardMaterial({ color: pColor, metalness: 0.5, roughness: 0.25, emissive: pColor, emissiveIntensity: 0.3 })
                 );
             } else {
                 mesh = new THREE.Mesh(
                     new THREE.TorusKnotGeometry(0.18, 0.06, 48, 8),
-                    new THREE.MeshStandardMaterial({ color: 0xa855f7, metalness: 0.6, roughness: 0.2, emissive: 0x7e22ce, emissiveIntensity: 0.28 })
+                    new THREE.MeshStandardMaterial({ color: pColor, metalness: 0.6, roughness: 0.2, emissive: pColor, emissiveIntensity: 0.28 })
                 );
             }
             propsGroup.add(mesh);
@@ -630,7 +635,7 @@
         });
     }
 
-    function applyVisemeAndPose(audioLevel, audioViseme, t, mood = 'happy', cast = 'narrator', progress = 0) {
+    function applyVisemeAndPose(audioLevel, audioViseme, t, mood = 'happy', suitHex = 0x1e3a8a, accentHex = 0x38bdf8, progress = 0) {
         const openAmt = Math.min(1, audioLevel * 1.65);
         const blink = Math.sin(t * 2.1) > 0.965 ? 0.12 : 1.0;
 
@@ -672,16 +677,8 @@
         if (!stylizedHost) return;
         stylizedHost.root.visible = true;
 
-        const castColors = {
-            narrator: [0x1e3a8a, 0x38bdf8],
-            'girl-purple': [0xbe185d, 0xc084fc],
-            'boy-spiky': [0x334155, 0x22c55e],
-            'girl-bun': [0xea580c, 0xfacc15],
-            'manager-red': [0xb91c1c, 0xf59e0b]
-        };
-        const [shirtCol, tieCol] = castColors[cast] || castColors.narrator;
-        stylizedHost.jacketMat.color.setHex(shirtCol);
-        stylizedHost.accentMat.color.setHex(tieCol);
+        stylizedHost.jacketMat.color.setHex(suitHex || 0x1e3a8a);
+        stylizedHost.accentMat.color.setHex(accentHex || 0x38bdf8);
 
         // Breathing & talking head gesture
         stylizedHost.bodyPivot.position.y = 0.78 + Math.sin(t * 2.6) * 0.025 + audioLevel * 0.035;
@@ -718,8 +715,8 @@
         }
 
         const cue = scene?.motionCue || {};
-        const worldKey = scene?.world3dKey || inferWorldTheme(scene?.text || '', cue?.videoTitle || '', sceneIdx);
-        buildWorld(worldKey);
+        const worldCfg = resolveSceneWorld3d(scene, sceneIdx);
+        buildWorld(worldCfg);
 
         // Smooth camera flythrough per scene index
         const camPreset = sceneIdx % 4;
@@ -740,7 +737,7 @@
         worldMeshes.forEach((m, i) => {
             m.rotation.y = globalTime * (0.45 + (i % 3) * 0.15);
             m.rotation.x = Math.sin(globalTime * 0.9 + i) * 0.25;
-            if (worldKey === 'finance-vault') {
+            if (activeWorldConfig?.envStyle === 'columns') {
                 m.scale.y = 1 + audioLevel * (i % 2 === 0 ? 0.35 : 0.15);
             }
         });
@@ -757,8 +754,7 @@
         const afterPivot = sceneProgress >= pivot;
         const activeArt = afterPivot && scene?.customPhase2Img ? scene.customPhase2Img : scene?.customHeroImg;
         updateHoloBillboardImage(activeArt);
-        const primaryProp = Array.isArray(cue?.props) ? cue.props[afterPivot && cue.props.length > 1 ? 1 : 0] : '';
-        updateContextual3dProp(primaryProp, afterPivot, globalTime, audioLevel);
+        updateContextual3dProp(worldCfg.propShape, worldCfg.propColor, afterPivot, globalTime, audioLevel);
 
         // Rotate 4 distinct 3D framing compositions so every beat feels dynamically directed!
         const stagingPreset = sceneIdx % 4;
@@ -786,7 +782,7 @@
         }
 
         const mood = afterPivot && cue.stage2Mood ? cue.stage2Mood : (cue.characterMood || 'happy');
-        applyVisemeAndPose(audioLevel, audioViseme, globalTime, mood, cue.cast || 'narrator', sceneProgress);
+        applyVisemeAndPose(audioLevel, audioViseme, globalTime, mood, worldCfg.hostSuit, worldCfg.hostAccent, sceneProgress);
 
         try {
             renderer.render(threeScene, camera);
@@ -861,7 +857,7 @@
 
     App.stage3d = {
         ensureReady,
-        inferWorldTheme,
+        resolveSceneWorld3d,
         renderSceneFrame,
         loadVrmFromFile,
         clearVrmAvatar,

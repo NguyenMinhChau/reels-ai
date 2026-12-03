@@ -213,7 +213,7 @@
                             .join('');
                 } else {
                     const list = await App.geminiApi.dumpFreshScripts({
-                        existingTitles: [],
+                        existingTitles: (App.store.getState().templates || []).map((t) => t.title),
                         customTopic: raw,
                         tone: toneEl?.value || 'viral',
                         count: 5

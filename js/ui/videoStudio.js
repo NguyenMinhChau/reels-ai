@@ -536,19 +536,20 @@
         importAbortController = new AbortController();
 
         try {
+            const caps = App.motionGraphics?.getCapabilities?.() || {};
             const result = await App.geminiApi.dumpContentTo2DScenes({
                 rawContent,
                 titleHint: titleEl?.value.trim() || '',
                 mode,
                 visualStyle,
-                layouts: App.motionGraphics?.LAYOUT_NAMES,
-                backdrops: App.motionGraphics?.BACKDROP_NAMES,
-                props: App.motionGraphics?.PROP_NAMES,
-                actions: App.motionGraphics?.ACTION_NAMES,
-                effects: App.motionGraphics?.EFFECT_NAMES,
-                casts: App.motionGraphics?.CAST_NAMES,
-                sfxList: App.motionGraphics?.SFX_NAMES,
-                screenTypes: App.motionGraphics?.SCREEN_TYPES,
+                layouts: caps.layouts,
+                backdrops: caps.backdrops,
+                props: caps.props,
+                actions: caps.actions,
+                effects: caps.effects,
+                casts: caps.casts,
+                sfxList: caps.sfxList,
+                screenTypes: caps.screenTypes,
                 signal: importAbortController.signal
             });
 
@@ -680,14 +681,14 @@
     }
 
     function buildSyncedCueSequence(flatBeats, aiStoryboard, videoTitle, visualStyle = 'motion') {
-        const layouts = App.motionGraphics?.LAYOUT_NAMES || [];
-        const backdrops = App.motionGraphics?.BACKDROP_NAMES || [];
-        const propNames = App.motionGraphics?.PROP_NAMES || [];
-        const casts = App.motionGraphics?.CAST_NAMES || [];
-        const sfxNames = App.motionGraphics?.SFX_NAMES || [];
-        const screenTypes = App.motionGraphics?.SCREEN_TYPES || [];
-        const diagramSet = new Set(['balance-scale', 'bar-compare', 'savings-jar-growth', 'calendar-alert', 'tech-formula-steps', 'journey-route', 'checklist-trio']);
-        const storyHeroLayouts = ['character-action', 'character-left', 'center-hero', 'split-compare', 'action-flow', 'thought-bubble', 'hand-viewfinder', 'document-card'];
+        const caps = App.motionGraphics?.getCapabilities?.() || {};
+        const layouts = caps.layouts || [];
+        const backdrops = caps.backdrops || [];
+        const propNames = caps.props || [];
+        const casts = caps.casts || [];
+        const sfxNames = caps.sfxList || [];
+        const screenTypes = caps.screenTypes || [];
+        const diagramSet = new Set(caps.diagramLayouts || ['balance-scale', 'bar-compare', 'savings-jar-growth', 'calendar-alert', 'tech-formula-steps', 'journey-route', 'checklist-trio']);
         const recentLayouts = [];
         const recentBackdrops = [];
         const recentProps = [];
@@ -713,7 +714,7 @@
                   )
                 : {
                       layout: 'character-action',
-                      backdrop: 'cream-room',
+                      backdrop: 'studio-focus',
                       cast: 'narrator',
                       action: 'pointing',
                       screenType: 'chat_msg',
@@ -730,43 +731,30 @@
             let finalCue = localCue;
 
             if (aiItem && layouts.includes(aiItem.layout)) {
-                const isOfficeDomain = localCue.domainKey === 'office' || localCue.domainKey === 'tech';
-                const beatMentionsOffice = /văn phòng|công ty|họp|laptop|excel|code|server|sếp|nhân viên/.test((beat.text || '').toLowerCase());
-                const officeOnlyLayouts = ['wide-team', 'desk-closeup', 'two-shot-dialogue', 'laptop-popup', 'screen-pointer'];
-
                 let lay = aiItem.layout;
-                if (!isOfficeDomain && !beatMentionsOffice && officeOnlyLayouts.includes(lay)) {
-                    lay = localCue.layout;
+                // Cap repetitive diagram layouts and enforce 3-scene anti-repetition camera variety
+                if (diagramSet.has(lay) && (diagramUsedCount >= 3 || recentLayouts.some((r) => diagramSet.has(r)))) {
+                    const storyPool = layouts.filter((l) => !diagramSet.has(l) && !recentLayouts.includes(l));
+                    if (storyPool.length > 0) lay = storyPool[idx % storyPool.length];
                 }
-                // Cap repetitive fixed card/chart diagrams to at most 2 scenes per video (and only when numbers/comparisons exist!)
-                const hasNumericData = /\d+|%|so với|tăng|giảm|bước/.test((beat.text || '').toLowerCase());
-                if (diagramSet.has(lay) && (diagramUsedCount >= 2 || !hasNumericData || recentLayouts.some((r) => diagramSet.has(r)))) {
-                    const storyPool = storyHeroLayouts.filter((l) => !recentLayouts.includes(l) && layouts.includes(l));
-                    lay = storyPool.length > 0 ? storyPool[idx % storyPool.length] : 'character-action';
-                }
-                // Enforce 3-scene anti-repetition window on camera layout (no A -> B -> A -> B!)
                 if (recentLayouts.includes(lay)) {
-                    if (localCue.layout && !recentLayouts.includes(localCue.layout) && (!diagramSet.has(localCue.layout) || diagramUsedCount < 2)) {
+                    if (localCue.layout && !recentLayouts.includes(localCue.layout) && (!diagramSet.has(localCue.layout) || diagramUsedCount < 3)) {
                         lay = localCue.layout;
                     } else if (layouts.length > 1) {
-                        const freshAlts = layouts.filter((l) => !recentLayouts.includes(l) && (!diagramSet.has(l) || diagramUsedCount < 2) && (isOfficeDomain || !officeOnlyLayouts.includes(l)));
-                        const fallbackAlts = layouts.filter((l) => l !== recentLayouts[0] && (isOfficeDomain || !officeOnlyLayouts.includes(l)));
+                        const freshAlts = layouts.filter((l) => !recentLayouts.includes(l) && (!diagramSet.has(l) || diagramUsedCount < 3));
+                        const fallbackAlts = layouts.filter((l) => l !== recentLayouts[0]);
                         const pool = freshAlts.length > 0 ? freshAlts : fallbackAlts;
                         if (pool.length > 0) lay = pool[(idx * 3 + 1) % pool.length];
                     }
                 }
                 if (diagramSet.has(lay)) diagramUsedCount++;
 
-                // Prevent non-office topics from rendering office backdrops AND prevent 2-scene backdrop repeats!
                 let bd = backdrops.includes(aiItem.backdrop) ? aiItem.backdrop : localCue.backdrop;
-                if (!isOfficeDomain && !beatMentionsOffice && ['office-shelf', 'office-desk', 'server-tech'].includes(bd)) {
-                    bd = localCue.backdrop;
-                }
                 if (recentBackdrops.includes(bd) && backdrops.length > 1) {
                     if (localCue.backdrop && !recentBackdrops.includes(localCue.backdrop)) {
                         bd = localCue.backdrop;
                     } else {
-                        const allowedBgs = backdrops.filter((b) => !recentBackdrops.includes(b) && (isOfficeDomain || !['office-shelf', 'office-desk', 'server-tech'].includes(b)));
+                        const allowedBgs = backdrops.filter((b) => !recentBackdrops.includes(b));
                         if (allowedBgs.length > 0) bd = allowedBgs[idx % allowedBgs.length];
                     }
                 }
@@ -777,7 +765,6 @@
                     if (altCasts.length > 0) cast = altCasts[idx % altCasts.length];
                 }
 
-                // Combine AI & beat props, ensuring primary prop never clones consecutive scenes!
                 const combinedProps = [...new Set([
                     ...(Array.isArray(aiItem.props) ? aiItem.props : []),
                     ...(Array.isArray(localCue.props) ? localCue.props : [])
@@ -797,6 +784,10 @@
                 finalCue = {
                     layout: lay,
                     backdrop: bd,
+                    palette: aiItem.palette || localCue.palette,
+                    castProfile: aiItem.castProfile || localCue.castProfile,
+                    artTheme: aiItem.artTheme || localCue.artTheme,
+                    world3d: aiItem.world3d || null,
                     transition: ['diagonal-wipe', 'zoom-blur'].includes(aiItem.transition) ? aiItem.transition : (localCue.transition || 'cut'),
                     cast,
                     action: aiItem.action || localCue.action,
@@ -953,20 +944,23 @@
                     visualStyle === 'ui-motion' ||
                     visualStyle === 'photo' ||
                     visualStyle === 'ai-cartoon')
-                    ? App.geminiApi.generateMultiBeatStoryboard({
-                          title: videoTitle,
-                          beatTexts: flatBeats.map((b) => b.text),
-                          layouts: App.motionGraphics?.LAYOUT_NAMES,
-                          backdrops: App.motionGraphics?.BACKDROP_NAMES,
-                          props: App.motionGraphics?.PROP_NAMES,
-                          actions: App.motionGraphics?.ACTION_NAMES,
-                          effects: App.motionGraphics?.EFFECT_NAMES,
-                          casts: App.motionGraphics?.CAST_NAMES,
-                          sfxList: App.motionGraphics?.SFX_NAMES,
-                          screenTypes: App.motionGraphics?.SCREEN_TYPES,
-                          visualStyle: visualStyle === 'ai-cartoon' ? 'motion' : visualStyle,
-                          signal
-                      }).catch((sbErr) => {
+                    ? (() => {
+                          const caps = App.motionGraphics?.getCapabilities?.() || {};
+                          return App.geminiApi.generateMultiBeatStoryboard({
+                              title: videoTitle,
+                              beatTexts: flatBeats.map((b) => b.text),
+                              layouts: caps.layouts,
+                              backdrops: caps.backdrops,
+                              props: caps.props,
+                              actions: caps.actions,
+                              effects: caps.effects,
+                              casts: caps.casts,
+                              sfxList: caps.sfxList,
+                              screenTypes: caps.screenTypes,
+                              visualStyle: visualStyle === 'ai-cartoon' ? 'motion' : visualStyle,
+                              signal
+                          });
+                      })().catch((sbErr) => {
                           if (sbErr?.name === 'AbortError' || sbErr?.code === 'INVALID_API_KEY') {
                               backgroundFatalErr = sbErr;
                               return null;
@@ -1247,7 +1241,7 @@
             const sceneCustomPhase2Imgs = new Array(flatBeats.length).fill(null);
             const sceneLayeredData = new Array(flatBeats.length).fill(null);
             const sceneStyleOverrides = new Array(flatBeats.length).fill(visualStyle);
-            const artThemePool = App.motionGraphics?.ART_THEMES || ['comic-pop', 'bauhaus-geo', 'paper-cutout', 'neon-grid', 'editorial-zine'];
+            const artThemePool = App.motionGraphics?.getCapabilities?.()?.artThemes || ['comic-pop', 'bauhaus-geo', 'paper-cutout', 'neon-grid', 'editorial-zine'];
             const videoArtTheme = artThemePool[hashString(`${videoTitle}|${storyTone}`) % artThemePool.length];
             const loadSvgBatchIntoIndices = async (targetIndices, svgUrls) => {
                 await Promise.all(
@@ -1642,7 +1636,7 @@
                             ? (Array.isArray(visualPrompts) ? visualPrompts[beatIdx] : '') || beat.text
                             : (Array.isArray(visualPrompts) ? visualPrompts[beat.chapterIdx] : '') || beat.text,
                     visualStyle: sceneStyleOverrides[beatIdx],
-                    artTheme: sceneArtTheme,
+                    artTheme: motionCues[beatIdx]?.artTheme || sceneArtTheme,
                     showSubtitles,
                     motionCue: motionCues[beatIdx],
                     imageObj: sceneImageObjs[beatIdx],
@@ -1650,7 +1644,7 @@
                     customHeroImg: sceneCustomHeroImgs[beatIdx],
                     customPhase2Img: sceneCustomPhase2Imgs[beatIdx],
                     layeredAiScene: sceneLayeredData[beatIdx],
-                    world3dKey: App.stage3d ? App.stage3d.inferWorldTheme(beat.text, videoTitle, beatIdx) : 'cyber-neon',
+                    world3dConfig: motionCues[beatIdx]?.world3d || (App.stage3d?.resolveSceneWorld3d ? App.stage3d.resolveSceneWorld3d(motionCues[beatIdx], beatIdx) : null),
                     speechPivot,
                     audioBuffer,
                     playbackRate: speedRate,
