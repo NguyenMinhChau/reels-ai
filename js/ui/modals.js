@@ -320,15 +320,15 @@
             document.getElementById('api-status-badge')?.addEventListener('click', openSettingsModal);
             document.getElementById('btn-new-script')?.addEventListener('click', () => openScriptModal());
 
-            document.querySelectorAll('[data-close-modal]').forEach((btn) => {
-                btn.addEventListener('click', () => {
-                    const target = btn.getAttribute('data-close-modal');
-                    if (target === 'script-modal') closeScriptModal();
-                    else if (target === 'goal-modal') closeGoalModal();
-                    else if (target === 'settings-modal') closeSettingsModal();
-                    else if (target === 'series-modal') App.seriesModal?.close();
-                    else if (target === 'video-studio-modal') App.videoStudio.close();
-                });
+            document.addEventListener('click', (e) => {
+                const closeBtn = e.target.closest('[data-close-modal]');
+                if (!closeBtn) return;
+                const target = closeBtn.getAttribute('data-close-modal');
+                if (target === 'script-modal') closeScriptModal();
+                else if (target === 'goal-modal') closeGoalModal();
+                else if (target === 'settings-modal') closeSettingsModal();
+                else if (target === 'series-modal') App.seriesModal?.close();
+                else if (target === 'video-studio-modal') App.videoStudio.close();
             });
 
             ['script-modal', 'goal-modal'].forEach((id) => {

@@ -110,7 +110,7 @@
         }).join('');
         return `${tabs}
             <button type="button" id="btn-mobile-drawer-toggle" class="flex-1 py-2 px-1 flex flex-col items-center justify-center gap-0.5 text-[11px] leading-tight font-semibold text-[#5a666c] dark:text-white/70 cursor-pointer">
-                <i class="fa-solid fa-grid-2 text-base"></i>
+                <i class="fa-solid fa-grip text-base"></i>
                 <span>Tất cả</span>
             </button>`;
     }
@@ -269,6 +269,8 @@
             }
         });
         document.getElementById('mobile-menu-drawer')?.classList.add('hidden');
+        document.getElementById('script-modal')?.classList.add('hidden');
+        document.getElementById('goal-modal')?.classList.add('hidden');
     }
 
     function mount(activePage, pageTitle) {

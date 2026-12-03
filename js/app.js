@@ -43,7 +43,8 @@
     const pageCache = new Map();
     const inflightFetch = new Map();
     const loadedScriptSrcs = new Set();
-    let isNavigating = false;
+    let activeNavSeq = 0;
+    let navLoaderEl = null;
     let bootListenersBound = false;
 
     function supportsSoftNavigation() {
@@ -64,7 +65,44 @@
         }
     }
 
-    async function fetchPageHtml(url) {
+    function setNavLoading(active) {
+        if (typeof document === 'undefined' || !document.body) return;
+        if (!navLoaderEl) {
+            navLoaderEl = document.createElement('div');
+            navLoaderEl.id = 'xood-nav-progress';
+            navLoaderEl.className = 'fixed top-0 left-0 h-[3px] bg-[#105aff] z-[90] pointer-events-none transition-all duration-150 opacity-0';
+            navLoaderEl.style.width = '0%';
+            document.body.appendChild(navLoaderEl);
+        }
+        if (active) {
+            navLoaderEl.style.opacity = '1';
+            navLoaderEl.style.width = '68%';
+        } else {
+            navLoaderEl.style.width = '100%';
+            setTimeout(() => {
+                if (navLoaderEl) {
+                    navLoaderEl.style.opacity = '0';
+                    navLoaderEl.style.width = '0%';
+                }
+            }, 140);
+        }
+    }
+
+    function parsePagePayload(url, htmlText) {
+        const doc = new DOMParser().parseFromString(htmlText, 'text/html');
+        const mainEl = doc.getElementById('page-main');
+        const localScripts = Array.from(doc.querySelectorAll('script[src]'))
+            .map((s) => s.getAttribute('src'))
+            .filter((src) => src && !/^https?:\/\//i.test(src));
+        return {
+            title: doc.title || document.title,
+            mainHtml: mainEl ? mainEl.innerHTML : null,
+            pageKey: doc.body?.dataset?.page || URL_TO_PAGE[url] || 'home',
+            localScripts
+        };
+    }
+
+    async function fetchPageData(url) {
         if (pageCache.has(url)) return pageCache.get(url);
         if (inflightFetch.has(url)) return inflightFetch.get(url);
         const p = fetch(url, { credentials: 'same-origin' })
@@ -73,9 +111,10 @@
                 return res.text();
             })
             .then((html) => {
-                pageCache.set(url, html);
+                const parsed = parsePagePayload(url, html);
+                pageCache.set(url, parsed);
                 inflightFetch.delete(url);
-                return html;
+                return parsed;
             })
             .catch((err) => {
                 inflightFetch.delete(url);
@@ -89,7 +128,7 @@
         if (!supportsSoftNavigation()) return;
         const url = PAGE_URLS[pageOrUrl] || pageOrUrl;
         if (!url || pageCache.has(url)) return;
-        fetchPageHtml(url).catch(() => {});
+        fetchPageData(url).catch(() => {});
     }
 
     function collectLoadedScripts() {
@@ -99,31 +138,29 @@
         });
     }
 
-    function loadScriptSequential(src) {
-        if (!src || loadedScriptSrcs.has(src)) return Promise.resolve();
-        return new Promise((resolve, reject) => {
-            const s = document.createElement('script');
-            s.src = src;
-            s.async = false;
-            s.onload = () => {
-                loadedScriptSrcs.add(src);
-                resolve();
-            };
-            s.onerror = () => reject(new Error(`Failed to load ${src}`));
-            document.head.appendChild(s);
-        });
+    // Loads missing local page modules in parallel while preserving execution order via async=false
+    function loadScriptsBatch(srcs) {
+        const needed = (srcs || []).filter((src) => src && !loadedScriptSrcs.has(src));
+        if (needed.length === 0) return Promise.resolve();
+        return Promise.all(
+            needed.map(
+                (src) =>
+                    new Promise((resolve, reject) => {
+                        const s = document.createElement('script');
+                        s.src = src;
+                        s.async = false;
+                        s.onload = () => {
+                            loadedScriptSrcs.add(src);
+                            resolve();
+                        };
+                        s.onerror = () => reject(new Error(`Failed to load ${src}`));
+                        document.head.appendChild(s);
+                    })
+            )
+        );
     }
 
     function initCurrentPageModules() {
-        document.querySelectorAll('[data-back-tab]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const target = btn.getAttribute('data-back-tab');
-                if (target && PAGE_URLS[target]) switchTab(target);
-                else switchBack();
-            });
-        });
-
-        // Re-bind settings page elements if present
         App.modals?.bindSettingsPage?.();
 
         if (App.libraryView && (document.getElementById('template-grid') || document.getElementById('home-recent-grid') || document.getElementById('daily-trends-grid') || document.getElementById('btn-dump-keyword'))) {
@@ -152,56 +189,51 @@
     }
 
     async function softNavigateToUrl(url, { pushHistory = true } = {}) {
-        if (!supportsSoftNavigation() || isNavigating) {
+        if (!supportsSoftNavigation()) {
             global.location.href = url;
             return;
         }
-        isNavigating = true;
+        const myNavId = ++activeNavSeq;
+        const fromCache = pageCache.has(url);
+        if (!fromCache) setNavLoading(true);
         try {
             App.mediaEngine?.stopPlayback?.();
             App.videoStudio?.abortActiveTasks?.();
-            const htmlText = await fetchPageHtml(url);
-            const doc = new DOMParser().parseFromString(htmlText, 'text/html');
-            const newMain = doc.getElementById('page-main');
+            const pageData = await fetchPageData(url);
+            if (myNavId !== activeNavSeq) return;
+
             const curMain = document.getElementById('page-main');
-            if (!newMain || !curMain) {
+            if (!pageData || pageData.mainHtml === null || !curMain) {
                 global.location.href = url;
                 return;
             }
 
-            // Load any page-specific scripts required by destination page
-            const neededSrcs = Array.from(doc.querySelectorAll('script[src]'))
-                .map((s) => s.getAttribute('src'))
-                .filter((src) => src && !src.includes('cdn.tailwindcss.com') && !loadedScriptSrcs.has(src));
+            // Load missing local modules in parallel (external optional CDNs load lazily when needed)
+            await loadScriptsBatch(pageData.localScripts);
+            if (myNavId !== activeNavSeq) return;
 
-            for (const src of neededSrcs) {
-                await loadScriptSequential(src);
-            }
-
-            const newPageKey = doc.body?.dataset?.page || URL_TO_PAGE[url] || 'home';
-            document.title = doc.title || document.title;
-
-            // Swap main contents cleanly without touching sticky topbar/sidebar
-            curMain.innerHTML = newMain.innerHTML;
-            curMain.classList.remove('xood-page-enter');
-            void curMain.offsetWidth;
-            curMain.classList.add('xood-page-enter');
+            document.title = pageData.title || document.title;
+            curMain.innerHTML = pageData.mainHtml;
 
             if (pushHistory) {
-                global.history.pushState({ url, pageKey: newPageKey }, '', url);
+                global.history.pushState({ url, pageKey: pageData.pageKey }, '', url);
             }
 
-            App.shell?.setActivePage(newPageKey, PAGE_TITLES[newPageKey] || '');
+            App.shell?.setActivePage(pageData.pageKey, PAGE_TITLES[pageData.pageKey] || '');
             initCurrentPageModules();
 
             if (typeof global.scrollTo === 'function') {
-                global.scrollTo({ top: 0, behavior: 'instant' });
+                global.scrollTo({ top: 0, behavior: 'auto' });
             }
         } catch (err) {
-            console.warn('Soft navigation fallback:', err);
-            global.location.href = url;
+            if (myNavId === activeNavSeq) {
+                console.warn('Soft navigation fallback:', err);
+                global.location.href = url;
+            }
         } finally {
-            isNavigating = false;
+            if (myNavId === activeNavSeq) {
+                setNavLoading(false);
+            }
         }
     }
 
@@ -290,6 +322,18 @@
         const pageKey = getCurrentPageKey();
         collectLoadedScripts();
 
+        // Capture pristine initial page markup BEFORE App.shell & modules mutate the DOM
+        const initialMain = document.getElementById('page-main');
+        const curFile = PAGE_URLS[pageKey];
+        if (supportsSoftNavigation() && curFile && initialMain && !pageCache.has(curFile)) {
+            pageCache.set(curFile, {
+                title: document.title,
+                mainHtml: initialMain.innerHTML,
+                pageKey,
+                localScripts: Array.from(loadedScriptSrcs).filter((s) => !/^https?:\/\//i.test(s))
+            });
+        }
+
         if (App.shell) {
             App.shell.mount(pageKey, PAGE_TITLES[pageKey] || '');
         }
@@ -305,29 +349,43 @@
                 App.store.setTheme(next);
             });
 
-            // Cache current page immediately for zero-lag Back button
-            if (supportsSoftNavigation()) {
-                const curFile = PAGE_URLS[pageKey];
-                if (curFile) pageCache.set(curFile, document.documentElement.outerHTML);
+            // Delegated Back button support across any soft-swapped page
+            document.addEventListener('click', (e) => {
+                const backBtn = e.target.closest('[data-back-tab]');
+                if (backBtn) {
+                    const target = backBtn.getAttribute('data-back-tab');
+                    if (target && PAGE_URLS[target]) switchTab(target);
+                    else switchBack();
+                    return;
+                }
 
-                // Hover/touch prefetch on internal links
+                if (!supportsSoftNavigation()) return;
+                if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                const link = e.target.closest('a[href]');
+                if (!link || link.target === '_blank' || link.hasAttribute('download')) return;
+                const href = link.getAttribute('href') || '';
+                const cleanFile = href.split('#')[0].split('?')[0];
+                if (URL_TO_PAGE[cleanFile]) {
+                    e.preventDefault();
+                    if (cleanFile === PAGE_URLS[getCurrentPageKey()]) return;
+                    softNavigateToUrl(cleanFile, { pushHistory: true });
+                }
+            });
+
+            if (supportsSoftNavigation()) {
+                // Prefetch on hover/touchstart for instant response
                 document.addEventListener('pointerover', (e) => {
                     const link = e.target.closest('a[data-page-link]');
                     if (link) prefetchPage(link.getAttribute('href'));
                 }, { passive: true });
 
-                // Zero-flicker PJAX click handler
-                document.addEventListener('click', (e) => {
-                    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                    const link = e.target.closest('a[href]');
-                    if (!link || link.target === '_blank' || link.hasAttribute('download')) return;
-                    const href = link.getAttribute('href') || '';
-                    const cleanFile = href.split('#')[0].split('?')[0];
-                    if (URL_TO_PAGE[cleanFile]) {
-                        e.preventDefault();
-                        if (cleanFile === PAGE_URLS[getCurrentPageKey()]) return;
-                        softNavigateToUrl(cleanFile, { pushHistory: true });
-                    }
+                // Warm cache silently in background after first paint (skip on Data Saver)
+                const scheduleWarmup = global.requestIdleCallback || ((fn) => setTimeout(fn, 650));
+                scheduleWarmup(() => {
+                    if (global.navigator?.connection?.saveData) return;
+                    ['index.html', 'studio.html', 'video-editor.html', 'library.html', 'tools.html', 'planner.html', 'trends.html', 'series.html'].forEach((u) => {
+                        prefetchPage(u);
+                    });
                 });
 
                 global.addEventListener('popstate', () => {

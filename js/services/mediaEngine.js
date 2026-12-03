@@ -850,6 +850,9 @@
         cachedRecordMix = { key: '', buffer: null };
         lastFormattedSecond = '';
         updateTimerText(0);
+        if (studioScenes.some((s) => s.visualStyle === 'rough-sketch') && typeof global.rough === 'undefined') {
+            loadOptionalExternalScript('https://cdn.jsdelivr.net/npm/roughjs@4.6.6/bundled/rough.js', 5000);
+        }
         if (studioScenes.length > 0) {
             renderFrameAtTime(0);
         }
@@ -1713,7 +1716,12 @@
         const preset = presets[style] || presets.upbeat;
         const { chords, beatDur, gain, arpHz } = preset;
 
-        for (let i = 0; i < length; i++) {
+        // Compute only ONE 4-chord cycle (~4-11s) and copy-tile across full duration (~20x-40x faster on 1-5 min videos!)
+        const cycleDuration = Math.min(roundedDur, beatDur * chords.length);
+        const cycleSamples = Math.max(1, Math.min(length, Math.ceil(sampleRate * cycleDuration)));
+        const scaleFactor = Math.min(0.22, gain * 1.65);
+
+        for (let i = 0; i < cycleSamples; i++) {
             const t = i / sampleRate;
             const chordIdx = Math.floor(t / beatDur) % chords.length;
             const chord = chords[chordIdx];
@@ -1730,7 +1738,14 @@
                 (Math.sin(2 * Math.PI * chord[arpIdx] * t) + 0.4 * Math.sin(4 * Math.PI * chord[arpIdx] * t)) *
                 arpEnv *
                 0.6;
-            data[i] = ((pad / (chord.length - 1)) * 0.52 + melody) * env * Math.min(0.22, gain * 1.65);
+            data[i] = ((pad / (chord.length - 1)) * 0.52 + melody) * env * scaleFactor;
+        }
+        if (cycleSamples < length) {
+            const pattern = data.subarray(0, cycleSamples);
+            for (let pos = cycleSamples; pos < length; pos += cycleSamples) {
+                const remain = length - pos;
+                data.set(remain >= cycleSamples ? pattern : pattern.subarray(0, remain), pos);
+            }
         }
 
         if (bgmBufferCache.size > 10) {
@@ -2125,6 +2140,47 @@
         }
     }
 
+    const lazyExternalLoaded = new Map();
+    function loadOptionalExternalScript(url, timeoutMs = 4500) {
+        if (!url || typeof document === 'undefined') return Promise.resolve(false);
+        if (lazyExternalLoaded.has(url)) return lazyExternalLoaded.get(url);
+        const p = new Promise((resolve) => {
+            const existing = document.querySelector(`script[src="${url}"]`);
+            if (existing) {
+                resolve(true);
+                return;
+            }
+            let settled = false;
+            const done = (ok) => {
+                if (settled) return;
+                settled = true;
+                resolve(ok);
+            };
+            const timer = setTimeout(() => done(false), timeoutMs);
+            const s = document.createElement('script');
+            s.src = url;
+            s.async = true;
+            s.onload = () => {
+                clearTimeout(timer);
+                done(true);
+            };
+            s.onerror = () => {
+                clearTimeout(timer);
+                done(false);
+            };
+            document.head?.appendChild(s);
+        });
+        lazyExternalLoaded.set(url, p);
+        return p;
+    }
+
+    async function ensureOptionalExportMuxers() {
+        await Promise.all([
+            typeof global.Mp4Muxer !== 'undefined' ? Promise.resolve(true) : loadOptionalExternalScript('https://cdn.jsdelivr.net/npm/mp4-muxer@5/build/mp4-muxer.js', 5000),
+            typeof global.WebMMuxer !== 'undefined' ? Promise.resolve(true) : loadOptionalExternalScript('https://cdn.jsdelivr.net/npm/webm-muxer@5/build/webm-muxer.js', 5000)
+        ]);
+    }
+
     async function probeFastExportFormat() {
         if (cachedFastFormat !== undefined) return cachedFastFormat;
 
@@ -2137,6 +2193,8 @@
             };
             return cachedFastFormat;
         }
+
+        await ensureOptionalExportMuxers();
 
         const OfflineCtx = global.OfflineAudioContext || global.webkitOfflineAudioContext;
         if (
@@ -2715,9 +2773,9 @@
         const audioEl = getOrCreatePreviewAudioEl();
         if (audioEl) {
             try {
-                // Use synchronous cache hit first so tapping Play/Unmute on iOS Safari executes .play() with ZERO await delay!
+                // Use synchronous cache hit first, or short pre-mix (<=45s). For long videos without pre-cache, jump straight to instant WebAudio!
                 let wavUrl = getCachedMixedPreviewWavUrl(bgmStyle);
-                if (!wavUrl) {
+                if (!wavUrl && totalDuration <= 45) {
                     wavUrl = await prepareMixedPreviewWavUrl(bgmStyle);
                     if (runId !== playbackRunId) return;
                 }
