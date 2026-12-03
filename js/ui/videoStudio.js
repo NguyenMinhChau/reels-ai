@@ -28,6 +28,11 @@
     let socialAbortController = null;
     let lastExportedFile = null;
     let isSeeking = false;
+    let activeMobileTab = 'edit';
+    let studioExportReady = false;
+    let studioGenerateBusy = false;
+    let studioExportBusy = false;
+    let resizeSlotBound = false;
 
     function revokeLastExport() {
         if (lastExportedFile?.url) {
@@ -114,6 +119,7 @@
     }
 
     function updateStudioProgress(pct, text, statusType = 'loading') {
+        syncStudioFeedbackSlot();
         const box = document.getElementById('vs-progress-box');
         const pctEl = document.getElementById('vs-progress-pct');
         const barEl = document.getElementById('vs-progress-bar');
@@ -139,21 +145,88 @@
         }
     }
 
+    function syncStudioFeedbackSlot() {
+        const isMobilePreview = activeMobileTab === 'preview' && ((global.innerWidth || 1280) < 1024);
+        const previewSlot = document.getElementById('vs-preview-feedback-slot');
+        const editProgressSlot = document.getElementById('vs-edit-progress-slot');
+        const editReadySlot = document.getElementById('vs-edit-ready-slot');
+        const progressBox = document.getElementById('vs-progress-box');
+        const readyBox = document.getElementById('vs-export-ready-box');
+
+        if (isMobilePreview && previewSlot) {
+            if (progressBox && progressBox.parentNode !== previewSlot) previewSlot.appendChild(progressBox);
+            if (readyBox && readyBox.parentNode !== previewSlot) previewSlot.appendChild(readyBox);
+        } else {
+            if (progressBox && editProgressSlot && progressBox.parentNode !== editProgressSlot) editProgressSlot.appendChild(progressBox);
+            if (readyBox && editReadySlot && readyBox.parentNode !== editReadySlot) editReadySlot.appendChild(readyBox);
+        }
+    }
+
+    function syncStudioActionButtons({ exportReady, generateBusy, exportBusy } = {}) {
+        if (typeof exportReady === 'boolean') studioExportReady = exportReady;
+        if (typeof generateBusy === 'boolean') studioGenerateBusy = generateBusy;
+        if (typeof exportBusy === 'boolean') studioExportBusy = exportBusy;
+
+        const btnGen = document.getElementById('btn-generate-ai-assets');
+        const btnPreviewGen = document.getElementById('btn-preview-generate-ai');
+        const btnExp = document.getElementById('btn-export-video');
+        const btnPreviewExp = document.getElementById('btn-preview-export-video');
+        const hintEl = document.getElementById('vs-preview-export-hint');
+
+        const genDisabled = studioGenerateBusy || studioExportBusy;
+        const expDisabled = !studioExportReady || studioGenerateBusy || studioExportBusy;
+
+        if (btnGen) btnGen.disabled = genDisabled;
+        if (btnPreviewGen) {
+            btnPreviewGen.disabled = genDisabled;
+            btnPreviewGen.innerHTML = studioGenerateBusy
+                ? '<i class="fa-solid fa-spinner fa-spin shrink-0"></i><span class="truncate">Đang dựng Video &amp; AI...</span>'
+                : studioExportReady
+                    ? '<i class="fa-solid fa-rotate shrink-0"></i><span class="truncate">Tạo lại Video &amp; Giọng Đọc</span>'
+                    : '<i class="fa-solid fa-wand-magic-sparkles shrink-0"></i><span class="truncate">1. Tạo Video &amp; Giọng Đọc AI</span>';
+        }
+
+        const expHtml = studioExportBusy
+            ? '<i class="fa-solid fa-spinner fa-spin shrink-0"></i><span class="truncate">Đang xuất Video...</span>'
+            : '<i class="fa-solid fa-download shrink-0"></i><span class="truncate">Xuất &amp; Tải Video Về Máy</span>';
+
+        if (btnExp) {
+            btnExp.disabled = expDisabled;
+            btnExp.innerHTML = studioExportBusy
+                ? expHtml
+                : '<i class="fa-solid fa-download shrink-0"></i><span class="truncate">2. Xuất &amp; Tải Video Về Máy</span>';
+        }
+        if (btnPreviewExp) {
+            btnPreviewExp.disabled = expDisabled;
+            btnPreviewExp.innerHTML = expHtml;
+        }
+
+        if (hintEl) {
+            hintEl.textContent = studioExportBusy
+                ? 'Đang đóng gói video... Vui lòng giữ màn hình sáng.'
+                : studioExportReady
+                    ? 'Video đã sẵn sàng — bấm nút xanh bên trên để xuất & lưu file về máy.'
+                    : 'Bấm 1. Tạo Video & Giọng Đọc AI trước để mở khóa nút Xuất Video.';
+        }
+    }
+
     function setStudioMobileTab(tab = 'edit') {
+        activeMobileTab = tab === 'preview' ? 'preview' : 'edit';
         const colEdit = document.getElementById('vs-col-edit');
         const colPreview = document.getElementById('vs-col-preview');
-        const isPreview = tab === 'preview';
+        const isPreview = activeMobileTab === 'preview';
         if (colEdit) colEdit.classList.toggle('hidden', isPreview);
         if (colPreview) {
             colPreview.classList.toggle('hidden', !isPreview);
             colPreview.classList.toggle('flex', isPreview);
         }
         document.querySelectorAll('#vs-mobile-tabs button[data-vs-mob-tab]').forEach((b) => {
-            const active = b.dataset.vsMobTab === tab;
+            const active = b.dataset.vsMobTab === activeMobileTab;
             b.className = active
                 ? 'h-9 px-3 rounded-xl bg-white dark:bg-[#1d2630] text-[#105aff] dark:text-[#709bff] shadow-sm text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer'
                 : 'h-9 px-3 rounded-xl text-[#5a666c] dark:text-white/65 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer';
         });
+        syncStudioFeedbackSlot();
         if (isPreview) {
             const st = App.mediaEngine.getPlaybackState();
             if (App.mediaEngine.getScenes().length > 0) App.mediaEngine.renderFrameAtTime(st.currentTime || 0);
@@ -244,10 +317,8 @@
         const uploadInput = document.getElementById('vs-upload-images');
         if (uploadInput) uploadInput.value = '';
 
-        const genBtn = document.getElementById('btn-generate-ai-assets');
-        if (genBtn) genBtn.disabled = false;
-        const expBtn = document.getElementById('btn-export-video');
-        if (expBtn) expBtn.disabled = true;
+        syncStudioActionButtons({ exportReady: false, generateBusy: false, exportBusy: false });
+        syncStudioFeedbackSlot();
         document.getElementById('vs-safety-report')?.classList.add('hidden');
         pendingSafeFixScenes = null;
         document.getElementById('vs-playback-controls')?.classList.add('hidden');
@@ -863,10 +934,8 @@
         if (!btn || btn.disabled) return;
 
         const prevBtnHtml = btn.innerHTML;
-        btn.disabled = true;
         btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin shrink-0"></i><span class="truncate">Đang dựng Video &amp; AI...</span>';
-        const btnExport = document.getElementById('btn-export-video');
-        if (btnExport) btnExport.disabled = true;
+        syncStudioActionButtons({ exportReady: false, generateBusy: true });
 
         App.mediaEngine.stopPlayback();
         revokeLastExport();
@@ -1711,7 +1780,7 @@
                 App.toast.show(`Đã tạo xong video ${beatCount} phân cảnh (${totalSec}s) khớp 100% âm thanh!`);
             }
 
-            if (btnExport) btnExport.disabled = false;
+            syncStudioActionButtons({ exportReady: true, generateBusy: false });
             document.getElementById('vs-playback-controls')?.classList.remove('hidden');
             document.getElementById('vs-timer-badge')?.classList.remove('hidden');
 
@@ -1733,8 +1802,8 @@
             App.toast.show(err.message || 'Lỗi tạo tài nguyên video', 'error');
         } finally {
             setCancelGenVisible(false);
-            btn.disabled = false;
             btn.innerHTML = prevBtnHtml;
+            syncStudioActionButtons({ generateBusy: false });
             generationAbortController = null;
         }
     }
@@ -1868,6 +1937,7 @@
             shareBtn.classList.toggle('hidden', !canShareFiles);
         }
 
+        syncStudioFeedbackSlot();
         readyBox?.classList.remove('hidden');
 
         const a = document.createElement('a');
@@ -1902,12 +1972,9 @@
         const scenes = App.mediaEngine.getScenes();
         if (scenes.length === 0) return;
 
-        const btnExport = document.getElementById('btn-export-video');
-        const btnGen = document.getElementById('btn-generate-ai-assets');
         const bgmStyle = document.getElementById('vs-bgm')?.value || 'upbeat';
 
-        if (btnExport) btnExport.disabled = true;
-        if (btnGen) btnGen.disabled = true;
+        syncStudioActionButtons({ exportBusy: true });
 
         if (exportAbortController) exportAbortController.abort();
         exportAbortController = new AbortController();
@@ -1915,8 +1982,7 @@
         let exportGuard = { release: () => {} };
         const restoreButtons = () => {
             exportGuard.release();
-            if (btnExport) btnExport.disabled = false;
-            if (btnGen) btnGen.disabled = false;
+            syncStudioActionButtons({ exportBusy: false });
             exportAbortController = null;
         };
 
@@ -2097,6 +2163,7 @@
             renderSceneInputs(values);
         });
         document.getElementById('btn-generate-ai-assets')?.addEventListener('click', handleGenerateAssets);
+        document.getElementById('btn-preview-generate-ai')?.addEventListener('click', handleGenerateAssets);
         document.getElementById('btn-cancel-ai-gen')?.addEventListener('click', () => {
             if (generationAbortController) {
                 generationAbortController.abort();
@@ -2107,6 +2174,14 @@
             App.toast.show('Đã dừng tiến trình AI.', 'info');
         });
         document.getElementById('btn-export-video')?.addEventListener('click', handleExportVideo);
+        document.getElementById('btn-preview-export-video')?.addEventListener('click', handleExportVideo);
+        activeMobileTab = 'edit';
+        syncStudioActionButtons();
+        syncStudioFeedbackSlot();
+        if (!resizeSlotBound && typeof global.addEventListener === 'function') {
+            resizeSlotBound = true;
+            global.addEventListener('resize', syncStudioFeedbackSlot);
+        }
         document.getElementById('btn-share-video')?.addEventListener('click', handleShareExportedVideo);
         document.getElementById('btn-regen-social')?.addEventListener('click', handleRegenSocialCaption);
         document.getElementById('btn-copy-social')?.addEventListener('click', handleCopySocialCaption);

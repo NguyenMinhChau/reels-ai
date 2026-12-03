@@ -575,7 +575,8 @@
 							</div>
 						</div>
 
-						<!-- Progress Bar -->
+						<!-- Progress Bar Slot (Edit / Desktop) -->
+						<div id="vs-edit-progress-slot">
 						<div
 							id="vs-progress-box"
 							class="hidden bg-[#eef4ff] dark:bg-[#18233d] border border-[#c0d4ff] dark:border-[#2c3a66] rounded-2xl p-3 space-y-1.5"
@@ -609,6 +610,7 @@
 								></div>
 							</div>
 						</div>
+						</div>
 
 						<!-- Action Buttons -->
 						<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
@@ -631,7 +633,8 @@
 							</button>
 						</div>
 
-						<!-- Mobile & Desktop Ready Download / Share Bar -->
+						<!-- Mobile & Desktop Ready Download / Share Bar Slot -->
+						<div id="vs-edit-ready-slot">
 						<div
 							id="vs-export-ready-box"
 							class="hidden bg-[#dcfce7]/55 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 rounded-2xl p-3 space-y-2.5"
@@ -680,6 +683,7 @@
 								preload="metadata"
 								class="hidden w-full max-h-56 rounded-xl bg-black"
 							></video>
+						</div>
 						</div>
 
 						<!-- Ready-to-Post Social Caption & Hashtags -->
@@ -793,6 +797,31 @@
 									<i class="fa-solid fa-rotate-left text-[11px]"></i>
 								</button>
 							</div>
+						</div>
+						<div class="w-full max-w-[340px] mt-4 space-y-2.5">
+							<div class="grid grid-cols-1 gap-2">
+								<button
+									type="button"
+									id="btn-preview-export-video"
+									disabled
+									class="w-full h-11 px-4 rounded-xl bg-[#16a34a] hover:bg-emerald-700 disabled:bg-[#d0d5db] dark:disabled:bg-[#25303c] disabled:text-[#5a666c] dark:disabled:text-white/50 disabled:cursor-not-allowed active:scale-[0.98] text-white text-xs sm:text-sm font-extrabold shadow-md shadow-emerald-600/20 transition inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+								>
+									<i class="fa-solid fa-download shrink-0"></i>
+									<span class="truncate">Xuất &amp; Tải Video Về Máy</span>
+								</button>
+								<button
+									type="button"
+									id="btn-preview-generate-ai"
+									class="lg:hidden w-full h-10 px-4 rounded-xl bg-white dark:bg-[#161d24] border border-[#c0d4ff] dark:border-[#2c3a66] hover:bg-[#eef4ff] text-[#105aff] dark:text-[#709bff] disabled:opacity-60 disabled:cursor-not-allowed text-xs font-extrabold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition"
+								>
+									<i class="fa-solid fa-wand-magic-sparkles shrink-0"></i>
+									<span class="truncate">1. Tạo Video &amp; Giọng Đọc AI</span>
+								</button>
+							</div>
+							<p id="vs-preview-export-hint" class="text-[11px] font-medium text-[#5a666c] dark:text-white/60 text-center leading-snug">
+								Bấm <strong>Tạo Video &amp; Giọng Đọc AI</strong> trước để mở khóa nút Xuất Video.
+							</p>
+							<div id="vs-preview-feedback-slot" class="space-y-2.5"></div>
 						</div>
 						<p
 							class="text-[11px] font-mono text-[#5a666c] dark:text-white/60 mt-3 text-center"
