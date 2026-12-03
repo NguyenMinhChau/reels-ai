@@ -59,6 +59,7 @@
 
     let isMounted = false;
     let storeSubscribed = false;
+    let keyboardGuardBound = false;
 
     const SIDEBAR_ACTIVE = ['bg-[#eef4ff]', 'dark:bg-[#18233d]', 'text-[#105aff]', 'dark:text-[#709bff]', 'border-[#c0d4ff]', 'dark:border-[#2c3a66]', 'font-bold'];
     const SIDEBAR_INACTIVE = ['border-transparent', 'font-semibold', 'text-[#5a666c]', 'dark:text-white/70', 'hover:bg-[#f7f9fc]', 'dark:hover:bg-[#161d24]', 'hover:text-[#0c1b21]', 'dark:hover:text-white'];
@@ -102,15 +103,15 @@
             const isActive = item.key === activePage;
             const cls = (isActive ? MOBILE_ACTIVE : MOBILE_INACTIVE).join(' ');
             return `
-                <a href="${item.href}" data-page-link="${item.key}" data-nav-variant="pill" class="flex-1 py-2 px-1 flex flex-col items-center justify-center gap-0.5 text-[11px] leading-tight transition ${cls}">
-                    <i class="fa-solid ${item.icon} text-base"></i>
+                <a href="${item.href}" data-page-link="${item.key}" data-nav-variant="pill" class="flex-1 min-w-0 py-2 px-1 flex flex-col items-center justify-center gap-0.5 text-[11px] leading-tight whitespace-nowrap transition ${cls}">
+                    <i class="fa-solid ${item.icon} text-base shrink-0"></i>
                     <span class="truncate max-w-full">${item.label}</span>
                 </a>
             `;
         }).join('');
         return `${tabs}
-            <button type="button" id="btn-mobile-drawer-toggle" class="flex-1 py-2 px-1 flex flex-col items-center justify-center gap-0.5 text-[11px] leading-tight font-semibold text-[#5a666c] dark:text-white/70 cursor-pointer">
-                <i class="fa-solid fa-grip text-base"></i>
+            <button type="button" id="btn-mobile-drawer-toggle" class="flex-1 min-w-0 py-2 px-1 flex flex-col items-center justify-center gap-0.5 text-[11px] leading-tight whitespace-nowrap font-semibold text-[#5a666c] dark:text-white/70 cursor-pointer">
+                <i class="fa-solid fa-grip text-base shrink-0"></i>
                 <span>Tất cả</span>
             </button>`;
     }
@@ -251,6 +252,7 @@
         }
         if (document.body) {
             document.body.dataset.page = activePage;
+            document.body.classList.remove('kb-open');
         }
 
         document.querySelectorAll('[data-page-link]').forEach((el) => {
@@ -271,6 +273,82 @@
         document.getElementById('mobile-menu-drawer')?.classList.add('hidden');
         document.getElementById('script-modal')?.classList.add('hidden');
         document.getElementById('goal-modal')?.classList.add('hidden');
+    }
+
+    function isEditableField(el) {
+        if (!el || typeof el.tagName !== 'string') return false;
+        if (el.isContentEditable) return true;
+        const tag = el.tagName.toUpperCase();
+        if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+        if (tag === 'INPUT') {
+            const type = String(el.type || 'text').toLowerCase();
+            return !['button', 'submit', 'reset', 'checkbox', 'radio', 'range', 'file', 'color', 'image', 'hidden'].includes(type);
+        }
+        return false;
+    }
+
+    function bindMobileKeyboardGuard() {
+        if (keyboardGuardBound || typeof document === 'undefined') return;
+        keyboardGuardBound = true;
+
+        let kbHideTimer = null;
+        let vvKeyboardOpen = false;
+        let maxViewportHeight = global.visualViewport?.height || global.innerHeight || 0;
+        let lastWidth = global.innerWidth || 0;
+
+        const syncKbClass = (open) => {
+            if (!document.body) return;
+            document.body.classList.toggle('kb-open', Boolean(open));
+        };
+
+        document.addEventListener('focusin', (e) => {
+            if ((global.innerWidth || 0) >= 1024) return;
+            if (!isEditableField(e.target)) return;
+            if (kbHideTimer) {
+                clearTimeout(kbHideTimer);
+                kbHideTimer = null;
+            }
+            syncKbClass(true);
+        });
+
+        document.addEventListener('focusout', () => {
+            if (kbHideTimer) clearTimeout(kbHideTimer);
+            kbHideTimer = setTimeout(() => {
+                kbHideTimer = null;
+                if ((global.innerWidth || 0) >= 1024) {
+                    syncKbClass(false);
+                    return;
+                }
+                const stillFocused = isEditableField(document.activeElement);
+                syncKbClass(stillFocused || vvKeyboardOpen);
+            }, 140);
+        });
+
+        if (global.visualViewport && typeof global.visualViewport.addEventListener === 'function') {
+            global.visualViewport.addEventListener('resize', () => {
+                const curW = global.innerWidth || 0;
+                const curH = global.visualViewport.height || 0;
+                if (Math.abs(curW - lastWidth) > 80) {
+                    lastWidth = curW;
+                    maxViewportHeight = curH;
+                } else if (curH > maxViewportHeight) {
+                    maxViewportHeight = curH;
+                }
+
+                if (curW >= 1024) {
+                    vvKeyboardOpen = false;
+                    syncKbClass(false);
+                    return;
+                }
+
+                vvKeyboardOpen = maxViewportHeight > 0 && maxViewportHeight - curH > 140;
+                if (vvKeyboardOpen) {
+                    syncKbClass(true);
+                } else if (!isEditableField(document.activeElement)) {
+                    syncKbClass(false);
+                }
+            });
+        }
     }
 
     function mount(activePage, pageTitle) {
@@ -409,6 +487,7 @@
             App.store.subscribe('templates', updateSidebarBadges);
         }
         updateSidebarBadges();
+        bindMobileKeyboardGuard();
         document.body.classList.add('xood-ready');
     }
 

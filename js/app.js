@@ -43,6 +43,9 @@
     const pageCache = new Map();
     const inflightFetch = new Map();
     const loadedScriptSrcs = new Set();
+    const loadingScriptPromises = new Map();
+    let memoryPendingStudio = null;
+    let memoryPendingEditor = null;
     let activeNavSeq = 0;
     let navLoaderEl = null;
     let bootListenersBound = false;
@@ -143,20 +146,28 @@
         const needed = (srcs || []).filter((src) => src && !loadedScriptSrcs.has(src));
         if (needed.length === 0) return Promise.resolve();
         return Promise.all(
-            needed.map(
-                (src) =>
-                    new Promise((resolve, reject) => {
-                        const s = document.createElement('script');
-                        s.src = src;
-                        s.async = false;
-                        s.onload = () => {
-                            loadedScriptSrcs.add(src);
-                            resolve();
-                        };
-                        s.onerror = () => reject(new Error(`Failed to load ${src}`));
-                        document.head.appendChild(s);
-                    })
-            )
+            needed.map((src) => {
+                if (loadingScriptPromises.has(src)) {
+                    return loadingScriptPromises.get(src);
+                }
+                const promise = new Promise((resolve, reject) => {
+                    const s = document.createElement('script');
+                    s.src = src;
+                    s.async = false;
+                    s.onload = () => {
+                        loadedScriptSrcs.add(src);
+                        loadingScriptPromises.delete(src);
+                        resolve();
+                    };
+                    s.onerror = () => {
+                        loadingScriptPromises.delete(src);
+                        reject(new Error(`Failed to load ${src}`));
+                    };
+                    document.head.appendChild(s);
+                });
+                loadingScriptPromises.set(src, promise);
+                return promise;
+            })
         );
     }
 
@@ -258,40 +269,86 @@
         }
     }
 
-    function handoffToStudio(payload) {
+    function clearStudioHandoff() {
+        memoryPendingStudio = null;
         try {
-            global.sessionStorage.setItem(PENDING_STUDIO_KEY, JSON.stringify(payload || {}));
+            global.sessionStorage.removeItem(PENDING_STUDIO_KEY);
+        } catch (e) {}
+        try {
+            global.localStorage.removeItem(PENDING_STUDIO_KEY);
+        } catch (e) {}
+    }
+
+    function handoffToStudio(payload) {
+        const record = Object.assign({ _ts: Date.now() }, payload || {});
+        memoryPendingStudio = record;
+        const raw = JSON.stringify(record);
+        try {
+            global.sessionStorage.setItem(PENDING_STUDIO_KEY, raw);
+        } catch (e) {}
+        try {
+            global.localStorage.setItem(PENDING_STUDIO_KEY, raw);
         } catch (e) {}
         switchTab('studio');
     }
 
     function consumeStudioHandoff() {
-        try {
-            const raw = global.sessionStorage.getItem(PENDING_STUDIO_KEY);
-            if (!raw) return null;
-            global.sessionStorage.removeItem(PENDING_STUDIO_KEY);
-            return JSON.parse(raw);
-        } catch (e) {
-            return null;
+        let parsed = null;
+        if (memoryPendingStudio) {
+            parsed = memoryPendingStudio;
+        } else {
+            try {
+                const raw =
+                    global.sessionStorage.getItem(PENDING_STUDIO_KEY) ||
+                    global.localStorage.getItem(PENDING_STUDIO_KEY);
+                if (raw) parsed = JSON.parse(raw);
+            } catch (e) {
+                parsed = null;
+            }
         }
+        clearStudioHandoff();
+        if (!parsed) return null;
+        if (parsed._ts && Date.now() - Number(parsed._ts) > 60000) return null;
+        return parsed;
     }
 
     function handoffToEditor(payload) {
+        const record = Object.assign({ _ts: Date.now() }, payload || {});
+        memoryPendingEditor = record;
+        const raw = JSON.stringify(record);
         try {
-            global.sessionStorage.setItem(PENDING_EDITOR_KEY, JSON.stringify(payload || {}));
+            global.sessionStorage.setItem(PENDING_EDITOR_KEY, raw);
+        } catch (e) {}
+        try {
+            global.localStorage.setItem(PENDING_EDITOR_KEY, raw);
         } catch (e) {}
         switchTab('video-editor');
     }
 
     function consumeEditorHandoff() {
-        try {
-            const raw = global.sessionStorage.getItem(PENDING_EDITOR_KEY);
-            if (!raw) return null;
-            global.sessionStorage.removeItem(PENDING_EDITOR_KEY);
-            return JSON.parse(raw);
-        } catch (e) {
-            return null;
+        let parsed = null;
+        if (memoryPendingEditor) {
+            parsed = memoryPendingEditor;
+        } else {
+            try {
+                const raw =
+                    global.sessionStorage.getItem(PENDING_EDITOR_KEY) ||
+                    global.localStorage.getItem(PENDING_EDITOR_KEY);
+                if (raw) parsed = JSON.parse(raw);
+            } catch (e) {
+                parsed = null;
+            }
         }
+        memoryPendingEditor = null;
+        try {
+            global.sessionStorage.removeItem(PENDING_EDITOR_KEY);
+        } catch (e) {}
+        try {
+            global.localStorage.removeItem(PENDING_EDITOR_KEY);
+        } catch (e) {}
+        if (!parsed) return null;
+        if (parsed._ts && Date.now() - Number(parsed._ts) > 60000) return null;
+        return parsed;
     }
 
     function ensureCrossPageStudioProxy() {
@@ -307,9 +364,7 @@
                 handoffToStudio({ type: 'userScript', userScriptId });
             },
             openFromScratch() {
-                try {
-                    global.sessionStorage.removeItem(PENDING_STUDIO_KEY);
-                } catch (e) {}
+                clearStudioHandoff();
                 switchTab('studio');
             },
             close() {
@@ -402,7 +457,7 @@
         initCurrentPageModules();
     }
 
-    App.router = { switchTab, switchBack, handoffToStudio, consumeStudioHandoff, handoffToEditor, consumeEditorHandoff, prefetchPage, PAGE_URLS };
+    App.router = { switchTab, switchBack, handoffToStudio, consumeStudioHandoff, clearStudioHandoff, handoffToEditor, consumeEditorHandoff, prefetchPage, PAGE_URLS };
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', init);

@@ -590,7 +590,11 @@
             }
         });
 
-        document.getElementById('btn-fetch-daily-trends')?.addEventListener('click', () => handleFetchDailyTrends({ forceRefresh: false }));
+        document.getElementById('btn-fetch-daily-trends')?.addEventListener('click', () => {
+            if (document.getElementById('daily-trends-grid')) {
+                handleFetchDailyTrends({ forceRefresh: false });
+            }
+        });
         document.getElementById('btn-refresh-daily-trends')?.addEventListener('click', () => handleFetchDailyTrends({ forceRefresh: true }));
         document.getElementById('daily-trend-niche')?.addEventListener('change', () => handleFetchDailyTrends({ forceRefresh: false }));
         document.getElementById('btn-close-trends-panel')?.addEventListener('click', () => {

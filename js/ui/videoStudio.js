@@ -196,7 +196,15 @@
         }
     }
 
+    function isStudioDomMounted() {
+        return Boolean(document.getElementById('reels-canvas') && document.getElementById('vs-scenes-container'));
+    }
+
     function open({ title, scenes, hashtags = '' }) {
+        if (!isStudioDomMounted()) {
+            App.router?.handoffToStudio?.({ type: 'custom', payload: { title, scenes, hashtags } });
+            return;
+        }
         App.mediaEngine.stopPlayback();
         cancelOngoingRequests();
         revokeLastExport();
@@ -236,8 +244,10 @@
         const uploadInput = document.getElementById('vs-upload-images');
         if (uploadInput) uploadInput.value = '';
 
-        document.getElementById('btn-generate-ai-assets').disabled = false;
-        document.getElementById('btn-export-video').disabled = true;
+        const genBtn = document.getElementById('btn-generate-ai-assets');
+        if (genBtn) genBtn.disabled = false;
+        const expBtn = document.getElementById('btn-export-video');
+        if (expBtn) expBtn.disabled = true;
         document.getElementById('vs-safety-report')?.classList.add('hidden');
         pendingSafeFixScenes = null;
         document.getElementById('vs-playback-controls')?.classList.add('hidden');
@@ -274,6 +284,11 @@
     }
 
     function openFromScratch() {
+        if (!isStudioDomMounted()) {
+            App.router?.clearStudioHandoff?.();
+            App.router?.switchTab?.('studio');
+            return;
+        }
         open({
             title: '',
             scenes: ['', ''],
@@ -350,6 +365,10 @@
     }
 
     function openFromTemplate(templateId) {
+        if (!isStudioDomMounted()) {
+            App.router?.handoffToStudio?.({ type: 'template', templateId });
+            return;
+        }
         const tpl = App.store.getState().templates.find((t) => t.id === templateId);
         if (!tpl) return;
         open({
@@ -360,6 +379,10 @@
     }
 
     function openFromUserScript(userScriptId) {
+        if (!isStudioDomMounted()) {
+            App.router?.handoffToStudio?.({ type: 'userScript', userScriptId });
+            return;
+        }
         const item = App.store.getState().userScripts.find((s) => s.id === userScriptId);
         if (!item) return;
         const scenes =
