@@ -275,15 +275,12 @@
                     </div>`;
             } else if (activeToolId === 'caption-seo') {
                 const scenes = raw.split(/[.!?\n]+/).map((s) => s.trim()).filter(Boolean);
-                const hasKey = Boolean(App.store.getState().apiKey?.trim());
-                const cap = hasKey
-                    ? await App.geminiApi.generateSocialCaption({ title: scenes[0] || raw, scenes, existingHashtags: '' })
-                    : App.geminiApi.buildLocalSocialCaption({ title: scenes[0] || raw, scenes, existingHashtags: '' });
+                const cap = await App.geminiApi.generateSocialCaption({ title: scenes[0] || raw, scenes, existingHashtags: '' });
                 lastGeneratedPayload = { title: scenes[0] || raw.slice(0, 60), scenes, hashtags: cap.hashtags || '' };
                 outputEl.innerHTML = `
                     <div class="p-3.5 rounded-xl bg-[#f7f9fc] dark:bg-[#1d2630] border border-[#e6e9ed] dark:border-white/10 space-y-2.5">
                         <div class="flex justify-between items-center gap-2 flex-wrap">
-                            <span class="text-[11px] font-mono font-bold text-[#105aff]">${hasKey ? 'CAPTION + HASHTAGS DO AI TẠO' : 'TRÍCH XUẤT HASHTAGS TỪ VĂN BẢN (CHƯA DÙNG AI KEY)'}</span>
+                            <span class="text-[11px] font-mono font-bold text-[#105aff]">CAPTION + HASHTAGS DO AI TẠO</span>
                             <button type="button" data-copy-text="${escapeHtml(cap.fullPost)}" class="h-7 px-2.5 rounded-lg bg-[#105aff] text-white text-[11px] font-bold cursor-pointer">Copy Ngay</button>
                         </div>
                         <pre class="whitespace-pre-wrap font-sans text-xs text-[#0c1b21] dark:text-white/90 leading-relaxed">${escapeHtml(cap.fullPost)}</pre>

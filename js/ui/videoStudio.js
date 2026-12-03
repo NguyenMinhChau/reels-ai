@@ -862,11 +862,18 @@
         const signal = generationAbortController.signal;
         setCancelGenVisible(true);
 
-        const videoTitle = document.getElementById('vs-title')?.value.trim() || 'Mẹo hay cuộc sống';
         const texts = getSceneInputs()
             .map((el) => (el ? el.value.trim() : ''))
             .filter(Boolean);
-        if (texts.length === 0) texts.push('Chia sẻ khoảnh khắc đời sống hằng ngày gần gũi.');
+        if (texts.length === 0) {
+            App.toast.show('Hãy nhập từ khóa để AI tạo kịch bản hoặc nhập ít nhất 1 câu lời thoại!', 'warning');
+            setCancelGenVisible(false);
+            btn.disabled = false;
+            btn.innerHTML = prevBtnHtml;
+            generationAbortController = null;
+            return;
+        }
+        const videoTitle = document.getElementById('vs-title')?.value.trim() || texts[0].slice(0, 60);
 
         // Fast zero-latency deterministic policy/anti-misinfo pre-scan
         const preScan = App.geminiApi?.quickLocalPolicyScan?.([videoTitle, ...texts].join('\n'));
@@ -896,7 +903,10 @@
                 actionLabel: 'Cài Key',
                 onAction: () => App.modals.openSettingsModal()
             });
+            setCancelGenVisible(false);
             btn.disabled = false;
+            btn.innerHTML = prevBtnHtml;
+            generationAbortController = null;
             return;
         }
 
@@ -935,7 +945,14 @@
             // Launch 1 Free Gemini AI Storyboard Director call in parallel with TTS
             let backgroundFatalErr = null;
             const storyboardPromise =
-                hasApiKey && (visualStyle === '3d-cinema' || visualStyle === 'rough-sketch' || visualStyle === 'motion' || visualStyle === 'ui-motion' || visualStyle === 'photo' || visualStyle === 'ai-cartoon')
+                hasApiKey &&
+                (visualStyle === 'ai-layered-2d' ||
+                    visualStyle === '3d-cinema' ||
+                    visualStyle === 'rough-sketch' ||
+                    visualStyle === 'motion' ||
+                    visualStyle === 'ui-motion' ||
+                    visualStyle === 'photo' ||
+                    visualStyle === 'ai-cartoon')
                     ? App.geminiApi.generateMultiBeatStoryboard({
                           title: videoTitle,
                           beatTexts: flatBeats.map((b) => b.text),
@@ -1208,20 +1225,16 @@
                           existingHashtags: currentTopicHashtags,
                           signal
                       })
-                      .catch(() =>
-                          App.geminiApi.buildLocalSocialCaption({
-                              title: videoTitle,
-                              scenes: texts,
-                              existingHashtags: currentTopicHashtags
-                          })
-                      )
-                : Promise.resolve(
-                      App.geminiApi.buildLocalSocialCaption({
-                          title: videoTitle,
-                          scenes: texts,
-                          existingHashtags: currentTopicHashtags
-                      })
-                  );
+                      .catch(() => ({
+                          caption: '',
+                          hashtags: currentTopicHashtags || '',
+                          fullPost: currentTopicHashtags || ''
+                      }))
+                : Promise.resolve({
+                      caption: '',
+                      hashtags: currentTopicHashtags || '',
+                      fullPost: currentTopicHashtags || ''
+                  });
 
             const [aiStoryboard, visualPrompts] = await Promise.all([storyboardPromise, visualPromptsPromise]);
             if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -1712,8 +1725,12 @@
     async function handleRegenSocialCaption() {
         const btn = document.getElementById('btn-regen-social');
         if (!btn || btn.disabled) return;
-        const title = document.getElementById('vs-title')?.value.trim() || 'Chia sẻ hay mỗi ngày';
         const scenes = getSceneInputs().map((el) => el.value.trim()).filter(Boolean);
+        const title = document.getElementById('vs-title')?.value.trim() || scenes[0]?.slice(0, 60) || '';
+        if (!title && scenes.length === 0) {
+            App.toast.show('Hãy nhập tiêu đề hoặc lời thoại trước khi tạo Caption AI!', 'warning');
+            return;
+        }
         const tone = document.getElementById('vs-tone')?.value || 'viral';
 
         btn.disabled = true;

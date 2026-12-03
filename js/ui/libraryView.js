@@ -552,14 +552,7 @@
             } else if (action === 'copy-tpl') {
                 const tpl = App.store.getState().templates.find((t) => t.id === id);
                 if (!tpl) return;
-                const scenes = [tpl.hook, ...(tpl.body || '').split('\n').map((s) => s.replace(/^[•\-]\s*/, '').trim()), tpl.cta].filter(Boolean);
-                const post = App.geminiApi?.buildLocalSocialCaption
-                    ? App.geminiApi.buildLocalSocialCaption({
-                          title: tpl.title,
-                          scenes,
-                          existingHashtags: tpl.hashtags || ''
-                      }).fullPost
-                    : [tpl.title, tpl.hook, tpl.cta, tpl.hashtags].filter(Boolean).join('\n\n');
+                const post = [tpl.title, tpl.hook, tpl.body, tpl.cta, tpl.hashtags].filter(Boolean).join('\n\n');
                 copyToClipboard(post).then((ok) => {
                     if (ok) {
                         App.toast.show('Đã copy Nội dung + Hashtag! Dán ngay khi đăng Reels nhé.');

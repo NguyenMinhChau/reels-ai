@@ -157,34 +157,19 @@
             .map((l) => cleanNarrationText(l))
             .filter(Boolean);
 
-        const cleanHook = cleanNarrationText(hook) || 'Bí quyết cuộc sống hằng ngày cực hay mà bạn nhất định phải biết!';
-        const cleanCta = cleanNarrationText(cta) || 'Lưu ngay video này và Follow mình để xem thêm nhiều mẹo hay mỗi ngày nhé!';
+        const cleanHook = cleanNarrationText(hook);
+        const cleanCta = cleanNarrationText(cta);
+        const midLines = [];
+        rawLines.forEach((line) => {
+            if (rawLines.length >= 3) {
+                midLines.push(line);
+            } else {
+                const sentences = line.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
+                midLines.push(...(sentences.length > 0 ? sentences : [line]));
+            }
+        });
 
-        let mid1 = '';
-        let mid2 = '';
-        let mid3 = '';
-
-        if (rawLines.length >= 3) {
-            mid1 = rawLines[0];
-            mid2 = rawLines[1];
-            mid3 = rawLines.slice(2).join(' ');
-        } else if (rawLines.length === 2) {
-            mid1 = rawLines[0];
-            const sentences = rawLines[1].split(/(?<=[.!?])\s+/).filter(Boolean);
-            mid2 = sentences[0] || rawLines[1];
-            mid3 = sentences.slice(1).join(' ') || 'Áp dụng cách này vừa tiết kiệm thời gian lại hiệu quả bất ngờ.';
-        } else if (rawLines.length === 1) {
-            const sentences = rawLines[0].split(/(?<=[.!?])\s+/).filter(Boolean);
-            mid1 = sentences[0] || rawLines[0];
-            mid2 = sentences[1] || 'Thực hiện từng bước cực kỳ đơn giản ngay tại nhà.';
-            mid3 = sentences.slice(2).join(' ') || 'Kết quả thay đổi rõ rệt ngay từ lần đầu áp dụng.';
-        } else {
-            mid1 = 'Tình huống quen thuộc mà hầu như ngày nào chúng ta cũng gặp phải.';
-            mid2 = 'Chỉ cần thay đổi một thói quen nhỏ là mọi thứ trở nên gọn gàng và dễ dàng hơn.';
-            mid3 = 'Thành quả thực tế vừa nhanh gọn lại tiết kiệm được rất nhiều công sức.';
-        }
-
-        return [cleanHook, mid1, mid2, mid3, cleanCta];
+        return [cleanHook, ...midLines, cleanCta].filter(Boolean);
     }
 
     function splitScriptIntoScenes(hook, body, cta) {
@@ -193,18 +178,18 @@
             .map((l) => cleanNarrationText(l))
             .filter(Boolean);
 
-        const cleanHook = cleanNarrationText(hook) || 'Bí quyết cuộc sống hằng ngày cực hay mà bạn nhất định phải biết!';
-        const cleanCta = cleanNarrationText(cta) || 'Lưu ngay video này và Follow mình để đón xem phần tiếp theo nhé!';
+        const cleanHook = cleanNarrationText(hook);
+        const cleanCta = cleanNarrationText(cta);
 
         if (rawLines.length >= 4) {
-            return [cleanHook, ...rawLines, cleanCta];
+            return [cleanHook, ...rawLines, cleanCta].filter(Boolean);
         }
         return splitScriptIntoFiveScenes(hook, body, cta);
     }
 
     function splitTextIntoVisualBeats(text, maxBeats = 3) {
         const cleaned = cleanNarrationText(text);
-        if (!cleaned) return ['Khoảnh khắc đời sống hằng ngày.'];
+        if (!cleaned) return [];
 
         // Split on natural Vietnamese pauses first
         let parts = cleaned

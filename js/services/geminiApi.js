@@ -440,30 +440,6 @@
         };
     }
 
-    const CREATIVE_DOMAINS = [
-        'Drama công sở: sếp giao việc sát giờ tan tầm, đồng nghiệp thảo mai, tin nhắn lúc 10h đêm, họp dài không hồi kết, xin tăng lương',
-        'Ngành IT & Lập trình: bug production tối thứ 6, PM đổi requirement phút chót, "chỉ sửa 1 dòng code thôi mà", OT fix server',
-        'Ngành Marketing & Content: chạy Ads đốt tiền không ra đơn, khách chê đắt đòi KPI X10, sếp bắt trend muộn 3 tuần, viết 10 bản sửa chọn bản 1',
-        'Ngành Sale & Kinh doanh: khách hẹn mai chốt rồi mất tích, nghệ thuật xử lý từ chối trong 5 giây, chạy số cuối tháng, giữ chân khách cũ',
-        'Tài chính cá nhân & Tiền bạc: lương 15tr vẫn hết tiền cuối tháng, cái bẫy trả góp 0%, quỹ dự phòng 3 tháng, lạm phát ngầm khi đi siêu thị',
-        'Kinh doanh tự do, Freelancer & Chủ shop: khách bom hàng, làm việc quán cafe 4 tiếng thực hư ra sao, cân bằng dòng tiền khi mới mở quán',
-        'Nhân sự, Kế toán & Văn phòng: câu chuyện phỏng vấn xin việc, KPI đánh giá cuối năm, hóa đơn chứng từ sát deadline, văn hóa giữ người',
-        'Tâm lý học hành vi & Giao tiếp: hiệu ứng tâm lý khi nói chuyện, cách từ chối khéo không mất lòng, đọc vị người đối diện, vượt qua trì hoãn',
-        'Cảnh báo an toàn đời sống & Công nghệ: chiêu lừa đảo OTP/link lạ mới, an toàn ổ điện cháy nổ, bảo mật tài khoản ngân hàng & Facebook',
-        'Nhắc nhở thói quen tốt, Sức khỏe & Giấc ngủ: uống nước, giãn cơ văn phòng, ngủ sâu giấc ban đêm, cai nghiện lướt điện thoại sáng sớm',
-        'Chủ đề Nhạc Chill, Lo-Fi & Chữa lành: playlist làm việc tập trung, âm thanh giảm stress sau giờ làm, tâm sự tuổi 25–30',
-        'Mẹo vặt đời thường, Nhà bếp, Dọn nhà & Tiết kiệm chi phí hằng ngày'
-    ];
-
-    const CREATIVE_ANGLES = [
-        'Sự thật phũ phàng ít ai dám nói thẳng (POV người trong cuộc)',
-        'Sai lầm 90% người mới vào nghề hoặc người đi làm hay mắc phải',
-        'Kịch bản tình huống đối đáp cực gắt / xử lý thông minh trong 1 câu nói',
-        'So sánh giữa kỳ vọng màu hồng vs thực tế phũ phàng (gây đồng cảm mạnh)',
-        'Bóc tách con số tiền bạc / thời gian mất đi mà không ai nhận ra',
-        'Danh sách Top 3 dấu hiệu cảnh báo sớm ai nghe xong cũng phải giật mình'
-    ];
-
     const TONE_GUIDES = {
         viral: 'Phong cách TRIỆU VIEW BẮT TREND: Hook cực gắt dưới 15 từ đánh thẳng vào sai lầm/bí mật/tình huống thực tế; văn nói đời thường gãy gọn ("Khoan đã...", "Nghe vô lý nhưng..."); có bước ngoặt bất ngờ ở cảnh cuối; CTA đặt câu hỏi kích thích bình luận.',
         funny: 'Phong cách HÀI XÉO XẮT / GEN Z: Tự trào, lầy lội, duyên dáng nhưng văn minh; câu ngắn tung hứng với bạn thân; CTA rủ bạn bè vào điểm danh.',
@@ -493,23 +469,16 @@
                         ? 'Đúng 10–13 ý mạch lạc (mỗi ý 12–18 từ, dùng ký tự "• " đầu dòng), có cao trào và bước ngoặt rõ ràng (~1 phút đọc)'
                         : 'Đúng 5–6 ý ngắn (mỗi ý 12–20 từ, dùng ký tự "• " đầu dòng), nhịp cuốn, có cao trào hoặc bước ngoặt bất ngờ ở cuối';
             const durExample = durKey === '3m' ? '"2m50s", "3m10s"' : durKey === '2m' ? '"1m55s", "2m15s"' : durKey === '1m' ? '"58s", "1m10s"' : '"28s", "32s"';
-            const pickedDomains = [...CREATIVE_DOMAINS]
-                .sort(() => Math.random() - 0.5)
-                .slice(0, 4)
-                .join(' | ');
-            const pickedAngles = [...CREATIVE_ANGLES]
-                .sort(() => Math.random() - 0.5)
-                .slice(0, 3)
-                .join('; ');
 
             const toneRule = TONE_GUIDES[tone] || TONE_GUIDES.viral;
             const cleanCustom = String(customTopic || '').trim();
+            const creativeSeed = Date.now().toString(36);
 
             const categoryContext = cleanCustom
-                ? `CHỦ ĐỀ TRỌNG TÂM DO NGƯỜI DÙNG YÊU CẦU: "${cleanCustom}". Hãy khai thác ${targetCount} góc nhìn hoàn toàn khác nhau xoay quanh chủ đề này (${pickedAngles}).`
+                ? `CHỦ ĐỀ TRỌNG TÂM DO NGƯỜI DÙNG YÊU CẦU: "${cleanCustom}". Hãy tự sáng tạo ${targetCount} góc nhìn hoàn toàn khác biệt xoay quanh chủ đề này (mã phiên ${creativeSeed}).`
                 : category !== 'all'
-                    ? `Tập trung khai thác sâu và mới lạ trong ngách "${categoryLabel || category}", kết hợp các góc tiếp cận: (${pickedAngles}).`
-                    : `Hãy chọn ngẫu nhiên các ngách đa dạng từ những lĩnh vực đời sống & nghề nghiệp sau để KHÔNG BAO GIỜ bị lặp: [${pickedDomains}], kết hợp góc khai thác: (${pickedAngles}).`;
+                    ? `Tự do sáng tạo ${targetCount} câu chuyện/góc tiếp cận hoàn toàn mới lạ thuộc ngách "${categoryLabel || category}" (mã phiên ${creativeSeed}).`
+                    : `Hãy tự do sáng tạo ${targetCount} chủ đề HOÀN TOÀN NGẪU NHIÊN, ĐA DẠNG LĨNH VỰC (mỗi kịch bản một lĩnh vực/tình huống đời sống, nghề nghiệp, khoa học, kỹ năng, tâm lý hoặc mẹo thực tế hoàn toàn khác nhau — mã phiên ${creativeSeed}).`;
 
             const prompt = `Bạn là Creative Director chuyên viết kịch bản Facebook Reels / TikTok / YouTube Shorts triệu view tại Việt Nam với nguồn ý tưởng vô tận.
 Hãy sáng tạo ĐÚNG ${targetCount} kịch bản hoàn toàn MỚI LẠ, ĐỜI THỰC, ĐỌC LÊN NGHE NHƯ NGƯỜI THẬT KỂ CHUYỆN (tuyệt đối CẤM văn phong sách giáo khoa hay sáo rỗng).
@@ -1040,8 +1009,8 @@ Return a JSON ARRAY of EXACTLY ${cleanBeats.length} objects in order:
                 console.warn('Real scene query generator fallback:', err.message);
             }
             return cleanBeats.map((b) => ({
-                specificQuery: `${title} ${b}`.slice(0, 64),
-                broadQuery: 'lifestyle photography',
+                specificQuery: `${title} ${b}`.trim().slice(0, 64),
+                broadQuery: String(title || b || '').trim().slice(0, 48),
                 focusTag: ''
             }));
         });
@@ -2395,7 +2364,8 @@ Hãy phân cảnh ĐÚNG ${batchBeats.length} cảnh (mỗi câu nói 1 phân c�
     }
 
     async function fetchBatchLiveTtsPcm({ texts, voiceName, model, onSceneDone, signal }) {
-        const cleanTexts = (texts || []).map((t) => String(t || '').trim() || 'Khoảnh khắc đời sống hằng ngày.');
+        const cleanTexts = (texts || []).map((t) => String(t || '').trim()).filter(Boolean);
+        if (cleanTexts.length === 0) return { buffers: [], mimeTypes: [], errorReason: '' };
         const voice = voiceName || 'Aoede';
         const liveModel = model || MODELS.LIVE_38;
 
@@ -2448,65 +2418,6 @@ Hãy phân cảnh ĐÚNG ${batchBeats.length} cảnh (mỗi câu nói 1 phân c�
         }
 
         return { buffers: results, mimeTypes: resultMimeTypes, errorReason: lastError };
-    }
-
-    function buildLocalSocialCaption({ title = '', scenes = [], existingHashtags = '' } = {}) {
-        const cleanTitle = String(title || '').trim();
-        const cleanScenes = (Array.isArray(scenes) ? scenes : [])
-            .map((s) => String(s || '').trim())
-            .filter(Boolean);
-        const firstLine = cleanScenes[0] || cleanTitle || 'Góc nhìn thực tế ít ai nói tới!';
-        const lastLine =
-            cleanScenes.length > 1
-                ? cleanScenes[cleanScenes.length - 1]
-                : 'Bạn nghĩ sao về điều này? Chia sẻ góc nhìn bên dưới nhé!';
-
-        let tags = String(existingHashtags || '').trim();
-        if (!tags) {
-            const hay = `${cleanTitle} ${cleanScenes.join(' ')}`.toLowerCase();
-            const picked = new Set(['#reelsvn', '#xuhuong', '#chiase']);
-            if (/công sở|sếp|deadline|đồng nghiệp|tan tầm|văn phòng|lương/.test(hay)) {
-                picked.add('#congsovietnam');
-                picked.add('#dramacongso');
-                picked.add('#dilam');
-            }
-            if (/code|bug|server|it|dev|lập trình|pm/.test(hay)) {
-                picked.add('#devvietnam');
-                picked.add('#danit');
-                picked.add('#congnghe');
-            }
-            if (/marketing|ads|content|chạy quảng cáo|trend|kpi/.test(hay)) {
-                picked.add('#marketingvietnam');
-                picked.add('#contentcreator');
-            }
-            if (/sale|khách|chốt đơn|bán hàng|từ chối/.test(hay)) {
-                picked.add('#kynangbanhang');
-                picked.add('#kinhdoanh');
-            }
-            if (/tiền|tài chính|lương|tiết kiệm|chi tiêu|trả góp|nợ/.test(hay)) {
-                picked.add('#taichinhcanhan');
-                picked.add('#tietkiem');
-            }
-            if (/bếp|nấu|hành|tủ lạnh|nhà|mẹo/.test(hay)) {
-                picked.add('#meohaydoisong');
-                picked.add('#meovat');
-            }
-            tags = Array.from(picked).slice(0, 7).join(' ');
-        }
-
-        const caption = [
-            cleanTitle ? `🎬 ${cleanTitle}` : '',
-            firstLine,
-            `💬 ${lastLine}`
-        ]
-            .filter(Boolean)
-            .join('\n\n');
-
-        return {
-            caption,
-            hashtags: tags,
-            fullPost: `${caption}\n\n${tags}`.trim()
-        };
     }
 
     async function generateSocialCaption({
@@ -2743,7 +2654,7 @@ YÊU CẦU ĐẦU RA:
         return [];
     }
 
-    function buildKeylessTrendCards(rssItems, niche, todayIso, todayDisplay) {
+    function buildRawRssTrendCards(rssItems, niche, todayIso, todayDisplay) {
         return rssItems.slice(0, 4).map((it, idx) => {
             const summary = it.desc.length > 170 ? `${it.desc.slice(0, 167)}...` : it.desc;
             const cleanTitle = it.rawTitle.length > 95 ? `${it.rawTitle.slice(0, 92)}...` : it.rawTitle;
@@ -2753,17 +2664,10 @@ YÊU CẦU ĐẦU RA:
                 title: cleanTitle,
                 category: pickCategoryFromNewsText(`${cleanTitle} ${summary}`, niche),
                 factSummary: summary,
-                sourceNote: `${it.publisher || 'Báo chí Việt Nam'} (Tin cập nhật hôm nay)`,
-                hook: `Tin mới hôm nay: ${cleanTitle}`,
-                scenes: [
-                    `Điểm tin nổi bật hôm nay: ${cleanTitle}.`,
-                    summary && summary !== cleanTitle ? summary : `Thông tin vừa được ${it.publisher || 'báo chí chính thống'} cập nhật mới nhất.`,
-                    'Điều đáng chú ý nhất là tác động trực tiếp đến thói quen hằng ngày của nhiều người.',
-                    'Khi theo dõi tin mới, hãy luôn kiểm chứng từ báo chí chính thống trước khi chia sẻ.',
-                    'Lưu lại ý chính này để áp dụng và chủ động hơn trong công việc lẫn cuộc sống.',
-                    'Bạn nghĩ sao về thông tin hôm nay? Để lại bình luận và theo dõi kênh nhé!'
-                ],
-                hashtags: '#tinnong #tinthoisu #reelsvn #capnhatmoingay',
+                sourceNote: it.publisher || 'RSS News',
+                hook: cleanTitle,
+                scenes: summary && summary !== cleanTitle ? [cleanTitle, summary] : [cleanTitle],
+                hashtags: '',
                 sources: /^https?:\/\//i.test(it.url) ? [{ title: it.publisher || cleanTitle.slice(0, 50), url: it.url }] : [],
                 grounded: true,
                 sourceType: 'rss-free'
@@ -2865,10 +2769,10 @@ Trả về DUY NHẤT 1 mảng JSON hợp lệ (không giải thích thêm) gồ
                 }
             }
 
-            // Path 2: Fast Free Public RSS Feeds (Google News VN / VnExpress) — ZERO Gemini quota wasted on browse!
+            // Path 2: Fetch live Public RSS Feeds; if API Key is set, let AI adapt them into genuine 6-scene stories
             const rssItems = await fetchPublicRssTrends({ niche, signal });
             if (rssItems.length > 0) {
-                if (hasKey && forceRefresh) {
+                if (hasKey) {
                     try {
                         const rssDigest = rssItems
                             .slice(0, 4)
@@ -2901,8 +2805,8 @@ Hãy chuyển thể CHÍNH XÁC 4 tin trên thành 4 kịch bản Reels ngắn t
                                     hook: String(item.hook || srcItem.rawTitle).trim(),
                                     scenes: Array.isArray(item.scenes) && item.scenes.length >= 2
                                         ? item.scenes.map((s) => String(s || '').trim()).filter(Boolean)
-                                        : buildKeylessTrendCards([srcItem], niche, todayIso, todayDisplay)[0].scenes,
-                                    hashtags: String(item.hashtags || '#tinnong #reelsvn #xuhuong').trim(),
+                                        : [srcItem.rawTitle, srcItem.desc].filter(Boolean),
+                                    hashtags: String(item.hashtags || '').trim(),
                                     sources: /^https?:\/\//i.test(srcItem.url) ? [{ title: srcItem.publisher || 'Bài viết gốc', url: srcItem.url }] : [],
                                     grounded: true,
                                     sourceType: 'rss-gemini-free'
@@ -2914,12 +2818,12 @@ Hãy chuyển thể CHÍNH XÁC 4 tin trên thành 4 kịch bản Reels ngắn t
                         }
                     } catch (aiErr) {
                         if (aiErr.name === 'AbortError') throw aiErr;
-                        console.warn('RSS + Gemini Free format fallback to pure RSS cards:', aiErr.message);
+                        console.warn('RSS + Gemini Free format fallback to raw RSS cards:', aiErr.message);
                     }
                 }
 
-                const keylessItems = buildKeylessTrendCards(rssItems, niche, todayIso, todayDisplay);
-                const out = { dateDisplay: todayDisplay, items: keylessItems, grounded: true, sourceType: 'rss-free' };
+                const rawItems = buildRawRssTrendCards(rssItems, niche, todayIso, todayDisplay);
+                const out = { dateDisplay: todayDisplay, items: rawItems, grounded: true, sourceType: 'rss-free' };
                 caches.prompts.set(cacheKey, out);
                 return out;
             }
@@ -2975,14 +2879,7 @@ Trả về JSON object có đúng các trường:
         const raw = res?.candidates?.[0]?.content?.parts?.[0]?.text;
         const parsed = safeExtractJsonFromText(raw);
         if (!parsed) {
-            return {
-                status: localScan.status,
-                score: 85,
-                summary: 'Hoàn tất kiểm tra nhanh tiêu chuẩn an toàn nội dung.',
-                flags: localScan.flags,
-                factCheckNotes: [],
-                improvedScenes: cleanScenes
-            };
+            throw new ApiError('INVALID_JSON', 'AI chưa trả về báo cáo kiểm duyệt hợp lệ. Vui lòng thử lại.');
         }
         return {
             status: ['safe', 'caution', 'risk'].includes(parsed.status) ? parsed.status : 'safe',
@@ -3023,7 +2920,6 @@ Trả về JSON object có đúng các trường:
         generateCustomPropSvgs,
         generateLayeredAiScenes,
         generateMultiBeatStoryboard,
-        buildLocalSocialCaption,
         generateSocialCaption,
         fetchSceneTtsPcm,
         fetchCombinedTtsPcm,

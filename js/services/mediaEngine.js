@@ -10,7 +10,6 @@
     'use strict';
 
     const App = (global.ReelsStudio = global.ReelsStudio || {});
-    const { STOCK_PHOTOS } = App.CONFIG;
     const { cleanNarrationText, formatTimeMMSS } = App.utils;
 
     const CANVAS_W = 540;
@@ -598,60 +597,14 @@
         octx.fillStyle = accent;
         octx.font = '800 22px Inter, sans-serif';
         octx.textAlign = 'center';
-        octx.fillText(`CẢNH ${sceneIndex + 1} / 5`, 270, 265);
+        octx.fillText(`CẢNH ${sceneIndex + 1}`, 270, 265);
 
         octx.fillStyle = '#ffffff';
         octx.font = '700 24px Inter, sans-serif';
-        const lines = measureWrappedLines(octx, title || 'Reels Studio', 370);
+        const lines = measureWrappedLines(octx, title || '', 370);
         lines.forEach((l, i) => octx.fillText(l, 270, 325 + i * 34));
 
         return offCanvas;
-    }
-
-    function pickStockBucketForText(text) {
-        const lower = (text || '').toLowerCase();
-        if (/cảnh báo|lừa đảo|cháy|nổ|ổ điện|hỏng|vi khuẩn|cốp xe|sạc|otp|link/.test(lower)) return 'warning';
-        if (/nhắc nhở|nhắc nhẹ|uống nước|giãn cơ|bố mẹ|khóa cửa|thay định kỳ|21 giờ/.test(lower)) return 'reminder';
-        if (/nhạc|lofi|lo-fi|giai điệu|âm thanh|stress|piano|playlist|nghe/.test(lower)) return 'music';
-        if (/ngủ|đêm|sáng|trà|cà phê|thức dậy/.test(lower)) return 'sleep';
-        if (/bếp|hành|tỏi|cơm|chảo|nấu|ăn|đồ ăn/.test(lower)) return 'kitchen';
-        if (/áo|giày|dọn|phòng|quần|giũ|mùa|gọn/.test(lower)) return 'tidy';
-        if (/bàn|laptop|làm việc|văn phòng|điện thoại|pin|deadline/.test(lower)) return 'work';
-        if (/lương|tiền|50k|100k|siêu thị|chợ|tiết kiệm|hũ/.test(lower)) return 'money';
-        if (/ảnh|quay|reels|sống ảo|sáng tạo|video|tiêu đề/.test(lower)) return 'creator';
-        return '';
-    }
-
-    async function loadRealLifeStockPhoto(sceneIndex, videoTitle, phraseText = '', usedPhotoIds = null) {
-        const bucketKey = pickStockBucketForText(phraseText) || pickStockBucketForText(videoTitle) || 'default';
-        const candidatePool = [
-            ...(STOCK_PHOTOS[bucketKey] || []),
-            ...(STOCK_PHOTOS.default || []),
-            ...Object.values(STOCK_PHOTOS).flat()
-        ];
-
-        let chosenId = null;
-        if (usedPhotoIds instanceof Set) {
-            for (const id of candidatePool) {
-                if (!usedPhotoIds.has(id)) {
-                    chosenId = id;
-                    usedPhotoIds.add(id);
-                    break;
-                }
-            }
-        }
-        if (!chosenId) {
-            const pool = STOCK_PHOTOS[bucketKey] || STOCK_PHOTOS.default;
-            chosenId = pool[sceneIndex % pool.length];
-        }
-
-        const url = `https://images.unsplash.com/photo-${chosenId}?auto=format&fit=crop&w=720&h=1280&q=85`;
-
-        try {
-            return await loadImageFromUrl(url, 'anonymous');
-        } catch (_) {
-            return createIllustratedFallbackCard(sceneIndex, phraseText || videoTitle);
-        }
     }
 
     async function searchWikimediaRealMedia(query, usedUrls = null, { signal } = {}) {
@@ -714,36 +667,18 @@
         return null;
     }
 
-    function extractLocalMediaKeywords(text, title) {
-        const lower = `${text || ''} ${title || ''}`.toLowerCase();
-        const dict = [
-            [/nấu|bếp|cơm|phở|chảo|ăn|món|đầu bếp/, 'chef cooking asian kitchen food'],
-            [/tiền|lương|ngân hàng|tiết kiệm|chi tiêu|đầu tư/, 'counting money cafe laptop finance'],
-            [/chạy|thể thao|tập gym|sức khỏe|giãn cơ/, 'athlete running sunrise outdoor fitness'],
-            [/code|lập trình|server|máy tính|công nghệ|ai/, 'software developer computer desk office'],
-            [/du lịch|biển|núi|phố|mưa|cà phê|hoàng hôn/, 'traveler scenic street sunset cafe'],
-            [/bệnh|bác sĩ|thuốc|ngủ|nghỉ ngơi/, 'doctor hospital health wellness'],
-            [/cảnh báo|lừa đảo|an toàn|cháy|điện/, 'smartphone security warning night city'],
-            [/họp|sếp|văn phòng|công ty|phỏng vấn/, 'business meeting modern office people']
-        ];
-        for (const [rx, q] of dict) {
-            if (rx.test(lower)) return q;
-        }
-        return 'candid daily life people portrait city';
-    }
-
     async function loadRealMediaForScene(sceneIndex, videoTitle, phraseText, querySpec = null, usedUrls = null, usedPhotoIds = null, { signal } = {}) {
         const queries = [];
         if (querySpec?.specificQuery) queries.push(querySpec.specificQuery);
         if (querySpec?.broadQuery) queries.push(querySpec.broadQuery);
-        const fallbackKw = extractLocalMediaKeywords(phraseText, videoTitle);
-        if (!queries.includes(fallbackKw)) queries.push(fallbackKw);
+        const directQuery = String(phraseText || videoTitle || '').trim().slice(0, 64);
+        if (directQuery && !queries.includes(directQuery)) queries.push(directQuery);
 
         for (const q of queries) {
             const img = await searchWikimediaRealMedia(q, usedUrls, { signal });
             if (img) return img;
         }
-        return loadRealLifeStockPhoto(sceneIndex, videoTitle, phraseText, usedPhotoIds);
+        return createIllustratedFallbackCard(sceneIndex, phraseText || videoTitle);
     }
 
     function measureWrappedLines(targetCtx, text, maxWidth) {
@@ -3023,7 +2958,6 @@
         splitCombinedAudioBuffer,
         createSilentBuffer,
         loadImageFromUrl,
-        loadRealLifeStockPhoto,
         searchWikimediaRealMedia,
         loadRealMediaForScene,
         createIllustratedFallbackCard,
