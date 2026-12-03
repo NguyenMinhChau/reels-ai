@@ -132,7 +132,32 @@
                     : '<i class="fa-solid fa-spinner fa-spin mr-1.5"></i>';
 
         textEl.innerHTML = `${iconHtml}<span></span>`;
-        textEl.lastElementChild.textContent = text;
+        if (textEl.lastElementChild) {
+            textEl.lastElementChild.textContent = text;
+        } else {
+            textEl.textContent = text;
+        }
+    }
+
+    function setStudioMobileTab(tab = 'edit') {
+        const colEdit = document.getElementById('vs-col-edit');
+        const colPreview = document.getElementById('vs-col-preview');
+        const isPreview = tab === 'preview';
+        if (colEdit) colEdit.classList.toggle('hidden', isPreview);
+        if (colPreview) {
+            colPreview.classList.toggle('hidden', !isPreview);
+            colPreview.classList.toggle('flex', isPreview);
+        }
+        document.querySelectorAll('#vs-mobile-tabs button[data-vs-mob-tab]').forEach((b) => {
+            const active = b.dataset.vsMobTab === tab;
+            b.className = active
+                ? 'h-9 px-3 rounded-xl bg-white dark:bg-[#1d2630] text-[#105aff] dark:text-[#709bff] shadow-sm text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer'
+                : 'h-9 px-3 rounded-xl text-[#5a666c] dark:text-white/65 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer';
+        });
+        if (isPreview) {
+            const st = App.mediaEngine.getPlaybackState();
+            if (App.mediaEngine.getScenes().length > 0) App.mediaEngine.renderFrameAtTime(st.currentTime || 0);
+        }
     }
 
     function updateImageStatusLabel() {
@@ -858,7 +883,7 @@
 
         const chapterCount = texts.length;
         const voiceName = document.getElementById('vs-voice')?.value || 'Aoede';
-        const ttsEngine = document.getElementById('vs-tts-engine')?.value || 'live-3.8';
+        const ttsEngine = document.getElementById('vs-tts-engine')?.value || 'tts-lite';
         const speedRate = parseFloat(document.getElementById('vs-speed')?.value || '1.0') || 1.0;
         const bgmStyle = document.getElementById('vs-bgm')?.value || 'upbeat';
         const visualStyle = document.getElementById('vs-visual-style')?.value || 'ai-layered-2d';
@@ -908,6 +933,7 @@
             );
 
             // Launch 1 Free Gemini AI Storyboard Director call in parallel with TTS
+            let backgroundFatalErr = null;
             const storyboardPromise =
                 hasApiKey && (visualStyle === '3d-cinema' || visualStyle === 'rough-sketch' || visualStyle === 'motion' || visualStyle === 'ui-motion' || visualStyle === 'photo' || visualStyle === 'ai-cartoon')
                     ? App.geminiApi.generateMultiBeatStoryboard({
@@ -924,7 +950,10 @@
                           visualStyle: visualStyle === 'ai-cartoon' ? 'motion' : visualStyle,
                           signal
                       }).catch((sbErr) => {
-                          if (sbErr?.name === 'AbortError' || sbErr?.code === 'INVALID_API_KEY') throw sbErr;
+                          if (sbErr?.name === 'AbortError' || sbErr?.code === 'INVALID_API_KEY') {
+                              backgroundFatalErr = sbErr;
+                              return null;
+                          }
                           console.warn('Storyboard fallback:', sbErr?.message);
                           return null;
                       })
@@ -935,12 +964,14 @@
             const visualPromptsPromise = needAiImagePrompts
                 ? (visualStyle === 'ai-cartoon'
                       ? storyboardPromise.then((sb) =>
-                            App.geminiApi.generateCartoonVisualPrompts({
-                                title: videoTitle,
-                                beatTexts: flatBeats.map((b) => b.text),
-                                storyboard: sb,
-                                signal
-                            })
+                            signal.aborted
+                                ? null
+                                : App.geminiApi.generateCartoonVisualPrompts({
+                                      title: videoTitle,
+                                      beatTexts: flatBeats.map((b) => b.text),
+                                      storyboard: sb,
+                                      signal
+                                  })
                         )
                       : App.geminiApi.generateRealisticVisualPrompts({
                             title: videoTitle,
@@ -948,7 +979,10 @@
                             signal
                         })
                   ).catch((vpErr) => {
-                      if (vpErr?.name === 'AbortError' || vpErr?.code === 'INVALID_API_KEY') throw vpErr;
+                      if (vpErr?.name === 'AbortError' || vpErr?.code === 'INVALID_API_KEY') {
+                          if (!backgroundFatalErr) backgroundFatalErr = vpErr;
+                          return null;
+                      }
                       console.warn('Visual prompt fallback:', vpErr?.message);
                       return flatBeats.map((b, idx) => `${videoTitle} - ${idx + 1}: ${b.text}`);
                   })
@@ -1190,6 +1224,8 @@
                   );
 
             const [aiStoryboard, visualPrompts] = await Promise.all([storyboardPromise, visualPromptsPromise]);
+            if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+            if (backgroundFatalErr) throw backgroundFatalErr;
             const motionCues = buildSyncedCueSequence(flatBeats, aiStoryboard, videoTitle, visualStyle);
 
             const sceneImageObjs = new Array(flatBeats.length).fill(null);
@@ -1653,8 +1689,8 @@
                 App.mediaEngine.prepareMixedPreviewWavUrl?.(bgmStyle),
                 App.mediaEngine.prebuildExportAssets?.(bgmStyle)
             ]);
-            if (window.innerWidth < 1024) {
-                document.getElementById('reels-canvas')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                setStudioMobileTab('preview');
             }
             await App.mediaEngine.startPlayback({ startAt: 0, bgmStyle, recordMode: false });
         } catch (err) {
@@ -1974,6 +2010,10 @@
             handleTogglePlayPause();
         });
 
+        document.getElementById('vs-mobile-tabs')?.addEventListener('click', (e) => {
+            const tabBtn = e.target.closest('button[data-vs-mob-tab]');
+            if (tabBtn) setStudioMobileTab(tabBtn.dataset.vsMobTab);
+        });
         document.getElementById('btn-studio-dump-keyword')?.addEventListener('click', () => handleStudioDumpKeyword(false));
         document.getElementById('vs-keyword-input')?.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {

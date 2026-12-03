@@ -35,14 +35,14 @@
         if (badge && dot && label) {
             if (hasKey) {
                 badge.className =
-                    'h-9 px-3 rounded-xl bg-[#dcfce7] dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 border border-emerald-200 dark:border-emerald-500/30 text-xs font-bold text-[#16a34a] dark:text-emerald-300 transition inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap cursor-pointer';
+                    'h-8 sm:h-9 px-2.5 sm:px-3 rounded-full bg-[#dcfce7] dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 border border-emerald-200 dark:border-emerald-500/30 text-xs font-bold text-[#16a34a] dark:text-emerald-300 transition inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap cursor-pointer';
                 dot.className = 'w-2 h-2 rounded-full bg-[#16a34a] shrink-0';
-                label.textContent = 'API Key Riêng';
+                label.textContent = 'Key OK';
             } else {
                 badge.className =
-                    'h-9 px-3 rounded-xl bg-[#fff0e8] dark:bg-[#2a1c12] hover:bg-[#ffe2cc] border border-[#ffe2cc] dark:border-[#ff5900]/30 text-xs font-bold text-[#ff5900] dark:text-[#ff7a33] transition inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap cursor-pointer';
+                    'h-8 sm:h-9 px-2.5 sm:px-3 rounded-full bg-[#fff0e8] dark:bg-[#2a1c12] hover:bg-[#ffe2cc] border border-[#ffe2cc] dark:border-[#ff5900]/30 text-xs font-bold text-[#ff5900] dark:text-[#ff7a33] transition inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap cursor-pointer';
                 dot.className = 'w-2 h-2 rounded-full bg-[#ff5900] shrink-0';
-                label.textContent = 'Cài API Key';
+                label.textContent = 'Cài Key';
             }
         }
 

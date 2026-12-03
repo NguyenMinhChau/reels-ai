@@ -40,8 +40,8 @@
         document.querySelectorAll('.mobile-planner-tab').forEach((btn) => {
             const isActive = btn.dataset.status === activeStatus;
             btn.className = isActive
-                ? 'mobile-planner-tab h-9 px-3 rounded-xl text-xs font-extrabold bg-white dark:bg-[#1d2630] text-[#105aff] dark:text-[#709bff] shadow-sm transition cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap'
-                : 'mobile-planner-tab h-9 px-3 rounded-xl text-xs font-bold text-[#5a666c] dark:text-white/60 transition cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap';
+                ? 'mobile-planner-tab h-10 px-1.5 sm:px-3 rounded-xl text-xs font-extrabold bg-white dark:bg-[#1d2630] text-[#105aff] dark:text-[#709bff] shadow-sm transition cursor-pointer inline-flex items-center justify-center gap-1 whitespace-nowrap min-w-0'
+                : 'mobile-planner-tab h-10 px-1.5 sm:px-3 rounded-xl text-xs font-bold text-[#5a666c] dark:text-white/60 transition cursor-pointer inline-flex items-center justify-center gap-1 whitespace-nowrap min-w-0';
         });
     }
 

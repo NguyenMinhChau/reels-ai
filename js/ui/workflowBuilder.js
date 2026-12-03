@@ -413,6 +413,11 @@
             renderNodes();
             renderInspector();
 
+            const isDesktopCanvas = typeof window !== 'undefined' ? window.innerWidth >= 768 : true;
+            if (!isDesktopCanvas) {
+                document.getElementById('wb-inspector-body')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                return;
+            }
             const node = nodes.find((n) => n.id === id);
             if (!node) return;
             dragging = { node, startX: e.clientX, startY: e.clientY, origX: node.x, origY: node.y };

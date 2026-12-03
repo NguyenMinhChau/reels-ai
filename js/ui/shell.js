@@ -36,18 +36,25 @@
         }
     ];
 
-    const MOBILE_ITEMS = [
+    const MOBILE_BOTTOM_TABS = [
         { key: 'home', href: 'index.html', icon: 'fa-house', label: 'Trang chủ' },
-        { key: 'tools', href: 'tools.html', icon: 'fa-toolbox', label: 'Tools' },
-        { key: 'builder', href: 'builder.html', icon: 'fa-diagram-project', label: 'Builder' },
         { key: 'studio', href: 'studio.html', icon: 'fa-film', label: 'Studio 2D' },
-        { key: 'video-editor', href: 'video-editor.html', icon: 'fa-scissors', label: 'Editor' },
-        { key: 'library', href: 'library.html', icon: 'fa-book-open', label: 'Thư viện' },
-        { key: 'trends', href: 'trends.html', icon: 'fa-satellite-dish', label: 'Tin Hot' },
-        { key: 'series', href: 'series.html', icon: 'fa-layer-group', label: 'Seri Phim' },
-        { key: 'planner', href: 'planner.html', icon: 'fa-calendar-check', label: 'Lịch Đăng' },
-        { key: 'guide', href: 'guide.html', icon: 'fa-bolt', label: 'Thuật toán' },
-        { key: 'settings', href: 'settings.html', icon: 'fa-sliders', label: 'Cài đặt' }
+        { key: 'video-editor', href: 'video-editor.html', icon: 'fa-sliders-h', label: 'Editor' },
+        { key: 'library', href: 'library.html', icon: 'fa-book-open', label: 'Thư viện' }
+    ];
+
+    const ALL_PAGES_FOR_DRAWER = [
+        { key: 'home', href: 'index.html', icon: 'fa-house', label: 'Trang chủ AI', desc: 'Ý tưởng & Bắt đầu nhanh' },
+        { key: 'studio', href: 'studio.html', icon: 'fa-film', label: 'Studio Video 2D', desc: 'Tạo video & Giọng AI' },
+        { key: 'video-editor', href: 'video-editor.html', icon: 'fa-sliders-h', label: 'Video Editor', desc: 'Chỉnh Timeline từng Clip' },
+        { key: 'library', href: 'library.html', icon: 'fa-book-open', label: 'Thư viện & Assets', desc: 'Kho kịch bản & Dự án' },
+        { key: 'tools', href: 'tools.html', icon: 'fa-toolbox', label: 'AI Tools Hub', desc: 'Hook 3s, Cắt nhịp, SEO' },
+        { key: 'builder', href: 'builder.html', icon: 'fa-diagram-project', label: 'Workflow Builder', desc: 'Quy trình Node tự động' },
+        { key: 'series', href: 'series.html', icon: 'fa-layer-group', label: 'Chuỗi Seri Phim', desc: 'Kịch bản nhiều tập' },
+        { key: 'trends', href: 'trends.html', icon: 'fa-satellite-dish', label: 'Radar Tin Hot', desc: 'Xu hướng mới hôm nay' },
+        { key: 'planner', href: 'planner.html', icon: 'fa-calendar-check', label: 'Lịch Đăng Reels', desc: 'Quản lý lịch xuất bản' },
+        { key: 'guide', href: 'guide.html', icon: 'fa-bolt', label: 'Thuật Toán 1M', desc: 'Cẩm nang tăng view' },
+        { key: 'settings', href: 'settings.html', icon: 'fa-sliders', label: 'Cài Đặt AI', desc: 'API Key Free & Sao lưu' }
     ];
 
     let isMounted = false;
@@ -56,8 +63,8 @@
     const SIDEBAR_ACTIVE = ['bg-[#eef4ff]', 'dark:bg-[#18233d]', 'text-[#105aff]', 'dark:text-[#709bff]', 'border-[#c0d4ff]', 'dark:border-[#2c3a66]', 'font-bold'];
     const SIDEBAR_INACTIVE = ['border-transparent', 'font-semibold', 'text-[#5a666c]', 'dark:text-white/70', 'hover:bg-[#f7f9fc]', 'dark:hover:bg-[#161d24]', 'hover:text-[#0c1b21]', 'dark:hover:text-white'];
 
-    const MOBILE_ACTIVE = ['bg-white', 'dark:bg-[#1d2630]', 'text-[#105aff]', 'dark:text-[#709bff]', 'shadow-sm'];
-    const MOBILE_INACTIVE = ['text-[#5a666c]', 'dark:text-white/65', 'hover:text-[#0c1b21]', 'dark:hover:text-white'];
+    const MOBILE_ACTIVE = ['text-[#105aff]', 'dark:text-[#709bff]', 'font-extrabold'];
+    const MOBILE_INACTIVE = ['text-[#5a666c]', 'dark:text-white/65', 'font-semibold'];
 
     function buildSidebarNavHtml(activePage) {
         return NAV_GROUPS.map((grp) => {
@@ -90,22 +97,60 @@
         }).join('');
     }
 
-    function buildMobileCapsuleHtml(activePage) {
-        return MOBILE_ITEMS.map((item) => {
+    function buildMobileBottomBarHtml(activePage) {
+        const tabs = MOBILE_BOTTOM_TABS.map((item) => {
             const isActive = item.key === activePage;
             const cls = (isActive ? MOBILE_ACTIVE : MOBILE_INACTIVE).join(' ');
             return `
-                <a href="${item.href}" data-page-link="${item.key}" data-nav-variant="pill" class="snap-center shrink-0 h-8 px-3 rounded-full text-xs font-bold transition inline-flex items-center gap-1.5 whitespace-nowrap ${cls}">
-                    <i class="fa-solid ${item.icon} text-[10px]"></i>
-                    <span>${item.label}</span>
+                <a href="${item.href}" data-page-link="${item.key}" data-nav-variant="pill" class="flex-1 py-2 px-1 flex flex-col items-center justify-center gap-0.5 text-[11px] leading-tight transition ${cls}">
+                    <i class="fa-solid ${item.icon} text-base"></i>
+                    <span class="truncate max-w-full">${item.label}</span>
                 </a>
             `;
         }).join('');
+        return `${tabs}
+            <button type="button" id="btn-mobile-drawer-toggle" class="flex-1 py-2 px-1 flex flex-col items-center justify-center gap-0.5 text-[11px] leading-tight font-semibold text-[#5a666c] dark:text-white/70 cursor-pointer">
+                <i class="fa-solid fa-grid-2 text-base"></i>
+                <span>Tất cả</span>
+            </button>`;
+    }
+
+    function buildMobileDrawerHtml(activePage) {
+        const cards = ALL_PAGES_FOR_DRAWER.map((item) => {
+            const isActive = item.key === activePage;
+            const cls = isActive
+                ? 'border-[#105aff] bg-[#eef4ff] dark:bg-[#18233d] text-[#105aff] dark:text-[#709bff]'
+                : 'border-[#e6e9ed] dark:border-white/10 bg-[#f7f9fc] dark:bg-[#1d2630] text-[#0c1b21] dark:text-white';
+            return `
+                <a href="${item.href}" data-page-link="${item.key}" data-nav-variant="drawer" class="p-3 rounded-2xl border flex items-start gap-2.5 transition ${cls}">
+                    <div class="w-8 h-8 rounded-xl bg-white dark:bg-[#0e1419] border border-[#e6e9ed] dark:border-white/10 flex items-center justify-center shrink-0 text-sm text-[#105aff] dark:text-[#709bff]">
+                        <i class="fa-solid ${item.icon}"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <div class="text-xs font-extrabold truncate">${item.label}</div>
+                        <div class="text-[11px] text-[#5a666c] dark:text-white/60 truncate">${item.desc}</div>
+                    </div>
+                </a>
+            `;
+        }).join('');
+        return `
+            <div id="mobile-menu-drawer" class="lg:hidden fixed inset-0 z-50 hidden bg-[#0c1b21]/55 flex items-end justify-center">
+                <div class="bg-white dark:bg-[#161d24] w-full rounded-t-3xl border-t border-[#e6e9ed] dark:border-white/15 p-4 space-y-3 max-h-[82vh] overflow-y-auto safe-pb">
+                    <div class="flex items-center justify-between">
+                        <span class="text-sm font-extrabold text-[#0c1b21] dark:text-white">Tất cả tính năng Studio</span>
+                        <button type="button" id="btn-close-mobile-drawer" class="w-9 h-9 rounded-full bg-[#f7f9fc] dark:bg-[#1d2630] border border-[#e6e9ed] dark:border-white/10 flex items-center justify-center text-[#5a666c] dark:text-white/75 cursor-pointer">
+                            <i class="fa-solid fa-xmark"></i>
+                        </button>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2.5">${cards}</div>
+                </div>
+            </div>
+        `;
     }
 
     function buildModalsAndToastsHtml() {
         return `
-            <div id="toast-container" class="fixed bottom-4 right-4 left-4 sm:left-auto z-[70] flex flex-col items-stretch sm:items-end gap-2 pointer-events-none safe-pb"></div>
+            <div id="toast-container" class="fixed bottom-20 lg:bottom-4 right-4 left-4 sm:left-auto z-[70] flex flex-col items-stretch sm:items-end gap-2 pointer-events-none"></div>
 
             <!-- Quick Script Create / Edit Dialog -->
             <div id="script-modal" class="fixed inset-0 z-50 hidden bg-[#0c1b21]/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
@@ -217,13 +262,13 @@
             } else if (variant === 'pill') {
                 MOBILE_ACTIVE.forEach((c) => el.classList.toggle(c, isActive));
                 MOBILE_INACTIVE.forEach((c) => el.classList.toggle(c, !isActive));
-                if (isActive) {
-                    try {
-                        el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-                    } catch (e) {}
-                }
+            } else if (variant === 'drawer') {
+                el.classList.toggle('border-[#105aff]', isActive);
+                el.classList.toggle('bg-[#eef4ff]', isActive);
+                el.classList.toggle('dark:bg-[#18233d]', isActive);
             }
         });
+        document.getElementById('mobile-menu-drawer')?.classList.add('hidden');
     }
 
     function mount(activePage, pageTitle) {
@@ -258,7 +303,7 @@
                 <div class="flex items-center gap-1.5 shrink-0">
                     <button type="button" id="api-status-badge" class="h-8 sm:h-9 px-2.5 sm:px-3 rounded-full bg-[#fff0e8] dark:bg-[#2a1c12] border border-[#ffe2cc] dark:border-[#ff5900]/30 text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer" title="Cấu hình Gemini API Key">
                         <span id="api-status-dot" class="w-2 h-2 rounded-full bg-[#ff5900]"></span>
-                        <span id="api-status-label" class="hidden md:inline">Cài API Key</span>
+                        <span id="api-status-label" class="inline text-xs">Cài Key</span>
                     </button>
                     <button type="button" id="btn-toggle-theme" class="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#f7f9fc] dark:bg-[#1d2630] border border-[#e6e9ed] dark:border-white/10 hover:bg-[#eef1f6] dark:hover:bg-[#25303c] inline-flex items-center justify-center transition shrink-0 cursor-pointer" title="Chuyển giao diện Sáng / Tối">
                         <i id="theme-toggle-icon" class="fa-solid fa-moon text-[#5a666c]"></i>
@@ -281,14 +326,16 @@
             </div>
         `;
 
-        // 2. Sticky Mobile Sub-Header Capsule (lg:hidden, always accessible while scrolling)
-        const mobileWrap = document.createElement('div');
-        mobileWrap.className = 'lg:hidden sticky top-14 z-20 glass-header px-3 py-2';
-        mobileWrap.innerHTML = `
-            <nav id="mobile-tab-nav" class="xood-capsule snap-x flex items-center gap-1 overflow-x-auto no-scrollbar w-full">
-                ${buildMobileCapsuleHtml(activePage)}
-            </nav>
-        `;
+        // 2. Native Thumb-Friendly Sticky Mobile Bottom Tab Bar + Drawer (lg:hidden)
+        const mobileWrap = document.createElement('nav');
+        mobileWrap.id = 'mobile-tab-nav';
+        mobileWrap.className = 'lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white dark:bg-[#0e1419] border-t border-[#e6e9ed] dark:border-white/12 flex items-stretch shadow-[0_-4px_16px_rgba(12,27,33,0.06)]';
+        mobileWrap.style.paddingBottom = 'env(safe-area-inset-bottom)';
+        mobileWrap.innerHTML = buildMobileBottomBarHtml(activePage);
+
+        const drawerContainer = document.createElement('div');
+        drawerContainer.innerHTML = buildMobileDrawerHtml(activePage);
+        const mobileDrawerEl = drawerContainer.firstElementChild;
 
         // 3. Desktop Left Sidebar + Main Viewport Shell
         const shellWrap = document.createElement('div');
@@ -332,10 +379,21 @@
 
         const parent = mainEl.parentNode;
         parent.insertBefore(header, mainEl);
-        parent.insertBefore(mobileWrap, mainEl);
         parent.insertBefore(shellWrap, mainEl);
         shellWrap.appendChild(sidebar);
         shellWrap.appendChild(mainEl);
+        document.body.appendChild(mobileWrap);
+        if (mobileDrawerEl) document.body.appendChild(mobileDrawerEl);
+
+        document.getElementById('btn-mobile-drawer-toggle')?.addEventListener('click', () => {
+            document.getElementById('mobile-menu-drawer')?.classList.toggle('hidden');
+        });
+        document.getElementById('btn-close-mobile-drawer')?.addEventListener('click', () => {
+            document.getElementById('mobile-menu-drawer')?.classList.add('hidden');
+        });
+        mobileDrawerEl?.addEventListener('click', (e) => {
+            if (e.target === mobileDrawerEl) mobileDrawerEl.classList.add('hidden');
+        });
 
         const modalsContainer = document.createElement('div');
         modalsContainer.innerHTML = buildModalsAndToastsHtml();

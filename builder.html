@@ -111,10 +111,10 @@
 
 				<!-- Split Node Graph Stage + Right Inspector -->
 				<div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-					<div class="xl:col-span-8 xood-builder-stage rounded-3xl border border-[#e6e9ed] dark:border-white/10 overflow-x-auto">
-						<div id="wb-canvas" class="relative min-w-[820px] h-[420px] sm:h-[460px]">
-							<svg id="wb-edges-svg" class="absolute inset-0 w-full h-full pointer-events-none"></svg>
-							<div id="wb-nodes-layer" class="absolute inset-0"></div>
+					<div class="xl:col-span-8 xood-builder-stage rounded-3xl border border-[#e6e9ed] dark:border-white/10 overflow-hidden md:overflow-x-auto">
+						<div id="wb-canvas" class="relative w-full md:min-w-[820px] min-h-0 md:h-[460px]">
+							<svg id="wb-edges-svg" class="hidden md:block absolute inset-0 w-full h-full pointer-events-none"></svg>
+							<div id="wb-nodes-layer" class="relative md:absolute md:inset-0 p-3 md:p-0 grid grid-cols-1 sm:grid-cols-2 gap-2.5 md:block"></div>
 						</div>
 					</div>
 					<aside class="xl:col-span-4 xood-surface rounded-3xl p-4 sm:p-5">

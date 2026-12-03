@@ -48,7 +48,7 @@
         apiKey: safeStorage.getRaw(STORAGE_KEYS.API_KEY, '').trim(),
         textModel: safeStorage.getRaw(STORAGE_KEYS.TEXT_MODEL, 'auto').trim() || 'auto',
         theme: safeStorage.getRaw(STORAGE_KEYS.THEME, 'light'),
-        autoDumpOnBoot: safeStorage.get(STORAGE_KEYS.AUTO_DUMP_ON_BOOT, true) !== false
+        autoDumpOnBoot: safeStorage.get(STORAGE_KEYS.AUTO_DUMP_ON_BOOT, false) === true
     };
 
     const subscribers = {

@@ -331,7 +331,7 @@
         return { ...payload, contents: nextContents, generationConfig: nextConfig };
     }
 
-    async function fetchTextWithFallback(payload, { signal, apiKeyOverride, timeoutMs, maxAttempts = 5 } = {}) {
+    async function fetchTextWithFallback(payload, { signal, apiKeyOverride, timeoutMs, maxAttempts = 3 } = {}) {
         const activeKey = apiKeyOverride !== undefined ? String(apiKeyOverride).trim() : getApiKey();
         if (!activeKey) {
             throw new ApiError('INVALID_API_KEY', 'Bạn chưa nhập Gemini API Key Free. Hãy bấm "Cài API Key" để dán key miễn phí.');
@@ -1546,11 +1546,22 @@ Tách làm 3 lớp SVG tách biệt để động cơ hoạt hình cho chuyển 
             };
         };
 
+        // Process at most 8 evenly-spaced key scenes per run so long videos never trigger Free-Tier 429 storms
+        let targetIndices = missingIndices;
+        if (missingIndices.length > 8) {
+            const picked = new Set([missingIndices[0], missingIndices[missingIndices.length - 1]]);
+            const step = (missingIndices.length - 1) / 7;
+            for (let k = 1; k < 7; k++) {
+                picked.add(missingIndices[Math.round(k * step)]);
+            }
+            targetIndices = [...picked].sort((a, b) => a - b);
+        }
+
         // Process 2 scenes concurrently per wave with fast rate-limit circuit breaker
         let rateLimitedOrStalled = false;
         let consecutiveFails = 0;
-        for (let i = 0; i < missingIndices.length && !rateLimitedOrStalled; i += 2) {
-            const pair = missingIndices.slice(i, i + 2);
+        for (let i = 0; i < targetIndices.length && !rateLimitedOrStalled; i += 2) {
+            const pair = targetIndices.slice(i, i + 2);
             let pairSuccesses = 0;
             await Promise.all(
                 pair.map(async (sceneIdx) => {
@@ -1570,7 +1581,7 @@ Tách làm 3 lớp SVG tách biệt để động cơ hoạt hình cho chuyển 
                         }
                     } finally {
                         doneCount++;
-                        if (onProgress) onProgress(doneCount, cleanBeats.length);
+                        if (onProgress) onProgress(doneCount, targetIndices.length);
                     }
                 })
             );
@@ -1578,8 +1589,8 @@ Tách làm 3 lớp SVG tách biệt để động cơ hoạt hình cho chuyển 
             if (consecutiveFails >= 2) rateLimitedOrStalled = true;
         }
 
-        // Single retry pass ONLY when not rate-limited/stalled and <= 4 scenes missed
-        const stillMissing = rateLimitedOrStalled ? [] : missingIndices.filter((idx) => !results[idx]).slice(0, 4);
+        // Single retry pass ONLY when not rate-limited/stalled and <= 2 target scenes missed
+        const stillMissing = rateLimitedOrStalled ? [] : targetIndices.filter((idx) => !results[idx]).slice(0, 2);
         for (const idx of stillMissing) {
             try {
                 const retryBuilt = await fetchSingleScene(idx);
@@ -2667,7 +2678,7 @@ YÊU CẦU ĐẦU RA:
             // 1. Primary CORS JSON bridge (no API key needed)
             try {
                 const apiUrl = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rssUrl)}`;
-                const res = await fetch(apiUrl, { signal });
+                const res = await fetchWithTimeout(apiUrl, { method: 'GET' }, 8000, signal);
                 if (res.ok) {
                     const data = await res.json();
                     if (Array.isArray(data?.items) && data.items.length > 0) {
@@ -2699,7 +2710,7 @@ YÊU CẦU ĐẦU RA:
             if (typeof global.DOMParser !== 'undefined') {
                 try {
                     const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(rssUrl)}`;
-                    const res = await fetch(proxyUrl, { signal });
+                    const res = await fetchWithTimeout(proxyUrl, { method: 'GET' }, 8000, signal);
                     if (res.ok) {
                         const xmlText = await res.text();
                         const doc = new global.DOMParser().parseFromString(xmlText, 'text/xml');
@@ -2804,62 +2815,60 @@ Trả về DUY NHẤT 1 mảng JSON hợp lệ (không giải thích thêm) gồ
         return dedupedCall(cacheKey, async () => {
             const hasKey = Boolean(getApiKey());
 
-            // Path 1: Free Gemini API Key + Google Search Grounding (across user's Free models)
-            if (hasKey) {
-                const candidates = [MODELS.TEXT, ...(MODELS.TEXT_FALLBACKS || [])].filter(Boolean);
-                for (const modelName of candidates) {
-                    try {
-                        const res = await fetchGeminiWithRetry(modelName, trySearchPayload, { signal });
-                        const cand = res?.candidates?.[0];
-                        const rawText = cand?.content?.parts?.map((p) => p.text || '').join('\n') || '';
-                        const parsed = safeExtractJsonFromText(rawText);
-                        if (Array.isArray(parsed) && parsed.length > 0) {
-                            const chunks = cand?.groundingMetadata?.groundingChunks || [];
-                            const webSources = [];
-                            const seenUrls = new Set();
-                            chunks.forEach((ch) => {
-                                const uri = ch?.web?.uri;
-                                const st = ch?.web?.title;
-                                if (uri && !seenUrls.has(uri)) {
-                                    seenUrls.add(uri);
-                                    webSources.push({ title: String(st || uri).slice(0, 65), url: uri });
-                                }
-                            });
-
-                            const normalized = parsed.slice(0, 5).map((item, idx) => ({
-                                id: `trend-${todayIso}-${niche}-${idx}`,
-                                dateDisplay: todayDisplay,
-                                title: String(item.title || '').trim(),
-                                category: String(item.category || 'lifehack').trim(),
-                                factSummary: String(item.factSummary || '').trim(),
-                                sourceNote: String(item.sourceNote || 'Tổng hợp báo chí chính thống').trim(),
-                                hook: String(item.hook || '').trim(),
-                                scenes: Array.isArray(item.scenes) ? item.scenes.map((s) => String(s || '').trim()).filter(Boolean) : [],
-                                hashtags: String(item.hashtags || '#tinnong #reelsvn #xuhuong').trim(),
-                                sources: webSources.slice(0, 4),
-                                grounded: webSources.length > 0,
-                                sourceType: 'gemini-search'
-                            })).filter((x) => x.title && x.scenes.length >= 2);
-
-                            if (normalized.length > 0) {
-                                const out = { dateDisplay: todayDisplay, items: normalized, grounded: webSources.length > 0, sourceType: 'gemini-search' };
-                                caches.prompts.set(cacheKey, out);
-                                return out;
+            // Path 1: Only invoke Gemini Search Grounding when user explicitly triggers AI refresh (forceRefresh=true),
+            // and try at most 1 active model (never loop across 7 models!)
+            if (hasKey && forceRefresh) {
+                const discovered = caches.modelsByKey.get(hashString(getApiKey())) || [];
+                const searchModel = lastActiveTextModel || discovered.find((m) => /gemini/i.test(m)) || MODELS.TEXT;
+                try {
+                    const res = await fetchGeminiWithRetry(searchModel, trySearchPayload, { signal, timeoutMs: 18000 });
+                    const cand = res?.candidates?.[0];
+                    const rawText = cand?.content?.parts?.map((p) => p.text || '').join('\n') || '';
+                    const parsed = safeExtractJsonFromText(rawText);
+                    if (Array.isArray(parsed) && parsed.length > 0) {
+                        const chunks = cand?.groundingMetadata?.groundingChunks || [];
+                        const webSources = [];
+                        const seenUrls = new Set();
+                        chunks.forEach((ch) => {
+                            const uri = ch?.web?.uri;
+                            const st = ch?.web?.title;
+                            if (uri && !seenUrls.has(uri)) {
+                                seenUrls.add(uri);
+                                webSources.push({ title: String(st || uri).slice(0, 65), url: uri });
                             }
+                        });
+
+                        const normalized = parsed.slice(0, 5).map((item, idx) => ({
+                            id: `trend-${todayIso}-${niche}-${idx}`,
+                            dateDisplay: todayDisplay,
+                            title: String(item.title || '').trim(),
+                            category: String(item.category || 'lifehack').trim(),
+                            factSummary: String(item.factSummary || '').trim(),
+                            sourceNote: String(item.sourceNote || 'Tổng hợp báo chí chính thống').trim(),
+                            hook: String(item.hook || '').trim(),
+                            scenes: Array.isArray(item.scenes) ? item.scenes.map((s) => String(s || '').trim()).filter(Boolean) : [],
+                            hashtags: String(item.hashtags || '#tinnong #reelsvn #xuhuong').trim(),
+                            sources: webSources.slice(0, 4),
+                            grounded: webSources.length > 0,
+                            sourceType: 'gemini-search'
+                        })).filter((x) => x.title && x.scenes.length >= 2);
+
+                        if (normalized.length > 0) {
+                            const out = { dateDisplay: todayDisplay, items: normalized, grounded: webSources.length > 0, sourceType: 'gemini-search' };
+                            caches.prompts.set(cacheKey, out);
+                            return out;
                         }
-                    } catch (err) {
-                        if (err.name === 'AbortError' || err.code === 'INVALID_API_KEY') throw err;
-                        console.warn(`Daily trends grounding on ${modelName} fallback to public RSS:`, err.message);
                     }
+                } catch (err) {
+                    if (err.name === 'AbortError' || err.code === 'INVALID_API_KEY') throw err;
+                    console.warn(`Daily trends grounding on ${searchModel} fallback to public RSS:`, err.message);
                 }
             }
 
-            // Path 2: 100% Free Public RSS Feeds (Google News VN / VnExpress) — works even WITHOUT Gemini API Key
-            // or when Gemini Search Grounding isn't enabled on Free Tier!
+            // Path 2: Fast Free Public RSS Feeds (Google News VN / VnExpress) — ZERO Gemini quota wasted on browse!
             const rssItems = await fetchPublicRssTrends({ niche, signal });
             if (rssItems.length > 0) {
-                // If user HAS a Free Gemini text Key, polish the real RSS news into crisp 6-scene 2D stories without inventing facts!
-                if (hasKey) {
+                if (hasKey && forceRefresh) {
                     try {
                         const rssDigest = rssItems
                             .slice(0, 4)
@@ -2876,7 +2885,7 @@ Hãy chuyển thể CHÍNH XÁC 4 tin trên thành 4 kịch bản Reels ngắn t
                             contents: [{ parts: [{ text: formatPrompt }] }],
                             generationConfig: { responseMimeType: 'application/json' }
                         };
-                        const aiRes = await fetchTextWithFallback(textPayload, { signal });
+                        const aiRes = await fetchTextWithFallback(textPayload, { signal, maxAttempts: 2 });
                         const aiRaw = aiRes?.candidates?.[0]?.content?.parts?.[0]?.text || '';
                         const aiParsed = safeExtractJsonFromText(aiRaw);
                         if (Array.isArray(aiParsed) && aiParsed.length > 0) {

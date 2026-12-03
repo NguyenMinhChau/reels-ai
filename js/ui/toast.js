@@ -12,7 +12,7 @@
         if (!container) return;
 
         // Cap visible toasts so rapid clicks don't stack infinitely
-        while (container.children.length >= MAX_TOASTS) {
+        while (container.children.length >= MAX_TOASTS && container.firstElementChild) {
             container.firstElementChild.remove();
         }
 

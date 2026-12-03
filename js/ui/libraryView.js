@@ -669,8 +669,10 @@
 
         if (!App.libraryView._subscribed) {
             App.libraryView._subscribed = true;
-            App.store.subscribe('apiKey', () => {
-                maybeAutoDumpOnBoot();
+            App.store.subscribe('apiKey', (st) => {
+                if (st.autoDumpOnBoot && document.getElementById('btn-dump-keyword')) {
+                    maybeAutoDumpOnBoot();
+                }
             });
 
             App.store.subscribe('templates', () => {

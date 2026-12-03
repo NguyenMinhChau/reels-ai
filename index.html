@@ -125,35 +125,35 @@
 						</div>
 
 						<!-- Composer Bottom Toolbar -->
-						<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-[#e6e9ed] dark:border-white/10">
-							<div class="flex items-center gap-2 flex-wrap">
+						<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2.5 border-t border-[#e6e9ed] dark:border-white/10">
+							<div class="grid grid-cols-2 sm:flex items-center gap-2">
 								<select
 									id="library-tone"
-									class="h-9 px-3 rounded-xl border border-[#e6e9ed] dark:border-white/15 bg-[#f7f9fc] dark:bg-[#161d24] text-xs font-bold text-[#0c1b21] dark:text-white focus:outline-none focus:border-[#105aff]"
+									class="h-10 px-2.5 rounded-xl border border-[#e6e9ed] dark:border-white/15 bg-[#f7f9fc] dark:bg-[#161d24] text-xs font-bold text-[#0c1b21] dark:text-white focus:outline-none focus:border-[#105aff] truncate"
 									title="Phong cách AI viết kịch bản"
 								>
-									<option value="viral" selected>🔥 Gu Triệu View</option>
+									<option value="viral" selected>🔥 Triệu View</option>
 									<option value="funny">😂 Hài Xéo Xắt</option>
-									<option value="drama">⚠️ Kịch Tính / Sốc</option>
-									<option value="healing">🌙 Tâm Sự / Chữa Lành</option>
+									<option value="drama">⚠️ Kịch Tính</option>
+									<option value="healing">🌙 Chữa Lành</option>
 								</select>
 								<select
 									id="library-duration"
-									class="h-9 px-3 rounded-xl border border-[#e6e9ed] dark:border-white/15 bg-[#eef4ff] dark:bg-[#18233d] text-xs font-mono font-bold text-[#105aff] dark:text-[#709bff] focus:outline-none focus:border-[#105aff]"
+									class="h-10 px-2.5 rounded-xl border border-[#e6e9ed] dark:border-white/15 bg-[#eef4ff] dark:bg-[#18233d] text-xs font-mono font-bold text-[#105aff] dark:text-[#709bff] focus:outline-none focus:border-[#105aff] truncate"
 									title="Thời lượng kịch bản mong muốn"
 								>
-									<option value="30s" selected>⏱ ~30s (Reels nhanh)</option>
-									<option value="1m">⏱ ~1 phút (Chuyên sâu)</option>
-									<option value="2m">⏱ ~2 phút (Kể chuyện dài)</option>
-									<option value="3m">⏱ ~3 phút (Phân tích sâu)</option>
+									<option value="30s" selected>⏱ ~30s Ngắn</option>
+									<option value="1m">⏱ ~1 phút</option>
+									<option value="2m">⏱ ~2 phút</option>
+									<option value="3m">⏱ ~3 phút</option>
 								</select>
 								<button
 									type="button"
 									id="btn-dump-scripts"
-									class="flex-1 sm:flex-initial h-9 px-3.5 rounded-xl bg-[#fff0e8] dark:bg-[#2a1c12] hover:bg-[#ffe2cc] border border-[#ffe2cc] dark:border-[#ff5900]/30 text-[#ff5900] dark:text-[#ff7a33] text-xs font-extrabold transition inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+									class="col-span-2 sm:col-span-1 h-10 px-3.5 rounded-xl bg-[#fff0e8] dark:bg-[#2a1c12] hover:bg-[#ffe2cc] border border-[#ffe2cc] dark:border-[#ff5900]/30 text-[#ff5900] dark:text-[#ff7a33] text-xs font-extrabold transition inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
 								>
 									<i class="fa-solid fa-sparkles shrink-0"></i>
-									<span>Dump 5 Ý Tưởng Ngẫu Nhiên</span>
+									<span>Dump Ý Tưởng AI</span>
 								</button>
 							</div>
 							<div class="grid grid-cols-2 sm:flex items-center gap-2">

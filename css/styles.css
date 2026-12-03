@@ -95,7 +95,6 @@ body {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     overflow-x: clip;
-    transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 body:not(.xood-ready) {
@@ -104,7 +103,7 @@ body:not(.xood-ready) {
 
 body.xood-ready {
     opacity: 1;
-    transition: opacity 0.14s ease-out, background-color 0.2s ease, color 0.2s ease;
+    transition: opacity 0.14s ease-out;
 }
 
 @keyframes xoodPageSwap {
@@ -122,7 +121,13 @@ body.xood-ready {
     animation: xoodPageSwap 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Prevent Safari iOS auto-zoom when tapping inputs & improve mobile spacing */
+/* Mobile-First Smoothness, Unified Typography & Zero Clipping */
+@media (max-width: 1023px) {
+    #page-main {
+        padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+    }
+}
+
 @media (max-width: 639px) {
     input[type="text"],
     input[type="search"],
@@ -132,6 +137,46 @@ body.xood-ready {
     select,
     textarea {
         font-size: 16px !important;
+        line-height: 1.35;
+    }
+
+    input[type="text"],
+    input[type="search"],
+    input[type="number"],
+    input[type="password"],
+    input[type="datetime-local"],
+    select {
+        min-height: 42px;
+        height: auto;
+        padding-top: 0.45rem;
+        padding-bottom: 0.45rem;
+    }
+
+    /* Normalize inconsistent microscopic text on mobile into a clean readable scale */
+    #page-main .text-\[9px\],
+    #page-main .text-\[10px\] {
+        font-size: 11px !important;
+        line-height: 1.35 !important;
+    }
+
+    #page-main .text-\[11px\],
+    #page-main .text-xs {
+        font-size: 13px !important;
+        line-height: 1.45 !important;
+    }
+
+    /* Prevent desktop backdrop blur GPU stutter on mobile scroll */
+    .backdrop-blur-sm,
+    .backdrop-blur-md {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+    }
+}
+
+@media (max-width: 767px) {
+    .wb-node {
+        position: static !important;
+        width: 100% !important;
     }
 }
 
@@ -221,12 +266,18 @@ html.dark .xood-btn-ink:hover:not(:disabled) {
     background-color: var(--xood-blue-80);
 }
 
-/* Glass Header & Chrome */
+/* Glass Header & Chrome (solid crisp surface on mobile for 60fps scroll, blur on desktop) */
 .glass-header {
-    background: var(--header-glass);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
+    background: var(--paper);
     border-bottom: 1px solid var(--line);
+}
+
+@media (min-width: 1024px) {
+    .glass-header {
+        background: var(--header-glass);
+        backdrop-filter: blur(16px);
+        -webkit-backdrop-filter: blur(16px);
+    }
 }
 
 /* Custom Clean Scrollbars */
