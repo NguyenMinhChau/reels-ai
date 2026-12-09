@@ -980,14 +980,115 @@
         return drawMediaElementWithMotion(img, progress, motionType, alpha, null);
     }
 
+    function computeVideoTargetTime(videoEl, sceneProgress, sceneDur) {
+        const vDur = Number.isFinite(videoEl?.duration) && videoEl.duration > 0.2 ? videoEl.duration : Math.max(1, sceneDur || 3);
+        return (Math.max(0, sceneProgress) * (sceneDur || 3)) % vDur;
+    }
+
+    function pauseAllSceneVideos(exceptVideoEl = null) {
+        for (const sc of studioScenes) {
+            if (sc?.videoEl && sc.videoEl !== exceptVideoEl && !sc.videoEl.paused) {
+                try {
+                    sc.videoEl.pause();
+                } catch (_) {}
+            }
+        }
+    }
+
+    function hasVideoClipScenes() {
+        return studioScenes.some((sc) => Boolean(sc?.videoEl));
+    }
+
     function syncVideoToSceneProgress(videoEl, sceneProgress, sceneDur) {
         if (!videoEl || typeof videoEl.readyState !== 'number' || videoEl.readyState < 1) return;
-        const vDur = Number.isFinite(videoEl.duration) && videoEl.duration > 0.2 ? videoEl.duration : Math.max(1, sceneDur || 3);
-        const targetTime = (Math.max(0, sceneProgress) * (sceneDur || 3)) % vDur;
-        if (Math.abs((videoEl.currentTime || 0) - targetTime) > 0.11) {
+        const targetTime = computeVideoTargetTime(videoEl, sceneProgress, sceneDur);
+        if (isPlaying && !isRecording) {
+            pauseAllSceneVideos(videoEl);
+            if (Math.abs((videoEl.currentTime || 0) - targetTime) > 0.25) {
+                try {
+                    videoEl.currentTime = targetTime;
+                } catch (_) {}
+            }
+            if (videoEl.paused && typeof videoEl.play === 'function') {
+                try {
+                    const p = videoEl.play();
+                    if (p && typeof p.catch === 'function') p.catch(() => {});
+                } catch (_) {}
+            }
+            return;
+        }
+        if (!videoEl.paused) {
+            try {
+                videoEl.pause();
+            } catch (_) {}
+        }
+        if (Math.abs((videoEl.currentTime || 0) - targetTime) > 0.05) {
             try {
                 videoEl.currentTime = targetTime;
             } catch (_) {}
+        }
+    }
+
+    function syncVideoElementSeek(videoEl, targetTime, timeoutMs = 260) {
+        if (!videoEl || typeof videoEl.readyState !== 'number' || videoEl.readyState < 1) {
+            return Promise.resolve();
+        }
+        if (!videoEl.paused) {
+            try {
+                videoEl.pause();
+            } catch (_) {}
+        }
+        if (Math.abs((videoEl.currentTime || 0) - targetTime) <= 0.025 && videoEl.readyState >= 2) {
+            return Promise.resolve();
+        }
+        return new Promise((resolve) => {
+            let done = false;
+            const finish = () => {
+                if (done) return;
+                done = true;
+                clearTimeout(timer);
+                videoEl.removeEventListener('seeked', finish);
+                resolve();
+            };
+            const timer = setTimeout(finish, timeoutMs);
+            videoEl.addEventListener('seeked', finish, { once: true });
+            try {
+                videoEl.currentTime = targetTime;
+            } catch (_) {
+                finish();
+            }
+        });
+    }
+
+    async function syncActiveVideoForExportAtTime(elapsed) {
+        if (studioScenes.length === 0) return;
+        let acc = 0;
+        let activeIdx = 0;
+        let sceneProgress = 0;
+        for (let i = 0; i < studioScenes.length; i++) {
+            const dur = studioScenes[i].duration;
+            if (elapsed >= acc && elapsed < acc + dur) {
+                activeIdx = i;
+                sceneProgress = (elapsed - acc) / dur;
+                break;
+            }
+            acc += dur;
+            if (i === studioScenes.length - 1) {
+                activeIdx = i;
+                sceneProgress = 1;
+            }
+        }
+        const cur = studioScenes[activeIdx];
+        if (cur?.videoEl) {
+            const targetTime = computeVideoTargetTime(cur.videoEl, sceneProgress, cur.duration);
+            await syncVideoElementSeek(cur.videoEl, targetTime);
+        }
+        if (sceneProgress < 0.14 && activeIdx > 0) {
+            const prev = studioScenes[activeIdx - 1];
+            if (prev?.videoEl && prev.videoEl !== cur?.videoEl) {
+                const prevEnd = computeVideoTargetTime(prev.videoEl, 1, prev.duration);
+                await syncVideoElementSeek(prev.videoEl, prevEnd, 140);
+            }
         }
     }
 
@@ -1350,13 +1451,18 @@
         const isCartoonAiVisual = !is3dCinema && currentScene.visualStyle === 'ai-cartoon' && Boolean(currentScene.imageObj);
         const isPhotoVisual =
             !is3dCinema &&
-            (currentScene.visualStyle === 'real-cinema' || currentScene.visualStyle === 'photo' || currentScene.visualStyle === 'ai-image') &&
+            (currentScene.visualStyle === 'real-cinema' ||
+                currentScene.visualStyle === 'photo' ||
+                currentScene.visualStyle === 'ai-image' ||
+                currentScene.visualStyle === 'google-flow') &&
             Boolean(currentScene.videoEl || currentScene.imageObj);
         const isMotionStyle = !is3dCinema && !isLayeredAi2d && !isSvgVisual && !isPhotoVisual && !isCartoonAiVisual && Boolean(App.motionGraphics);
         ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
 
         if (currentScene.videoEl) {
             syncVideoToSceneProgress(currentScene.videoEl, sceneProgress, currentScene.duration);
+        } else if (isPlaying && !isRecording) {
+            pauseAllSceneVideos(null);
         }
 
         if (is3dCinema) {
@@ -1798,6 +1904,7 @@
         isPlaying = false;
         stopTimers();
         clearScheduledAudio();
+        pauseAllSceneVideos(null);
         if (callbacks.onStateChange) callbacks.onStateChange(getPlaybackState());
     }
 
@@ -1806,6 +1913,7 @@
         isPlaying = false;
         stopTimers();
         clearScheduledAudio();
+        pauseAllSceneVideos(null);
         if (activeRecorder && activeRecorder.state !== 'inactive') {
             try {
                 activeRecorder.onstop = null;
@@ -2106,10 +2214,14 @@
             const fps = 30;
             const frameDur = 1 / fps;
             const totalFrames = Math.max(1, Math.ceil(totalDuration * fps));
+            const needVideoSeek = hasVideoClipScenes();
 
             for (let f = 0; f < totalFrames; f++) {
                 if (signal && signal.aborted) throw new DOMException('Aborted', 'AbortError');
                 const t = Math.min(Math.max(0, totalDuration - 0.001), f * frameDur);
+                if (needVideoSeek) {
+                    await syncActiveVideoForExportAtTime(t);
+                }
                 renderFrameAtTime(t);
                 await videoSource.add(t, frameDur);
 
@@ -2473,12 +2585,16 @@
             // 4. Render & Encode Video Frames (~8-10x faster than realtime)
             const totalFrames = Math.max(1, Math.ceil(totalDuration * fps));
             const frameDurationUs = Math.round(1_000_000 / fps);
+            const needVideoSeek = hasVideoClipScenes();
 
             for (let f = 0; f < totalFrames; f++) {
                 if (signal && signal.aborted) throw new DOMException('Aborted', 'AbortError');
                 if (encodeErr) throw encodeErr;
 
                 const t = Math.min(Math.max(0, totalDuration - 0.001), f / fps);
+                if (needVideoSeek) {
+                    await syncActiveVideoForExportAtTime(t);
+                }
                 renderFrameAtTime(t);
 
                 const videoFrame = new VideoFrame(canvasEl, {

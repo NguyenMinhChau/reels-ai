@@ -336,6 +336,9 @@
 									<option value="ai-layered-2d" selected>
 										🎨 Hoạt Hình 2D AI Sáng Tác Độc Bản 3 Lớp (Cuốn Hút • Mới Từng Cảnh)
 									</option>
+									<option value="google-flow">
+										🌊 Google Flow AI Video (Veo 3.1 • Dùng Gói Google AI Pro)
+									</option>
 									<option value="motion">
 										🎬 Hoạt Hình 2D Đạo Diễn Nhanh (Khớp Giọng &amp; Khẩu Hình)
 									</option>
@@ -573,6 +576,96 @@
 									</button>
 								</div>
 							</div>
+						</div>
+
+						<!-- Google Flow Bridge Panel (Veo 3.1 + Google AI Pro Workflow) -->
+						<div
+							id="vs-flow-bridge-panel"
+							class="hidden p-3.5 rounded-2xl bg-[#eef4ff]/80 dark:bg-[#121d31]/90 border border-[#c0d4ff] dark:border-[#2c3a66] space-y-3"
+						>
+							<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+								<div class="min-w-0">
+									<div class="flex items-center gap-2 flex-wrap">
+										<span class="px-2 py-0.5 rounded-full bg-[#105aff] text-white text-[10px] font-mono font-extrabold">GOOGLE FLOW BRIDGE</span>
+										<span class="text-xs font-extrabold text-[#0c1b21] dark:text-white">Tận dụng Google AI Pro (Veo 3.1 · 9:16)</span>
+									</div>
+									<p class="text-[11px] text-[#5a666c] dark:text-white/65 mt-0.5 leading-snug">
+										1. Bấm sinh Prompt Veo → 2. Copy tạo video trên Google Flow (10 credits/clip) → 3. Gắn file .MP4 vào từng cảnh để ghép giọng đọc &amp; xuất Reels.
+									</p>
+								</div>
+								<a
+									href="https://labs.google/fx/tools/flow"
+									target="_blank"
+									rel="noopener noreferrer"
+									class="h-8 px-3 rounded-xl bg-white dark:bg-[#1d2630] border border-[#c0d4ff] dark:border-[#2c3a66] hover:bg-[#dfeaff] dark:hover:bg-[#24324d] text-[#105aff] dark:text-[#709bff] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition"
+								>
+									<i class="fa-solid fa-up-right-from-square text-[10px]"></i>
+									<span>Mở Google Flow</span>
+								</a>
+							</div>
+
+							<div class="space-y-1.5">
+								<label for="vs-flow-bible" class="block text-[11px] font-bold text-[#1f2c33] dark:text-white/80">
+									<i class="fa-solid fa-user-check text-[#105aff] dark:text-[#709bff] mr-1"></i>
+									Nhân vật &amp; bối cảnh xuyên suốt (tùy chọn để các cảnh Flow đồng bộ)
+								</label>
+								<input
+									type="text"
+									id="vs-flow-bible"
+									placeholder="VD: Cô gái Việt Nam 25 tuổi mặc blazer kem, văn phòng tối giản ánh nắng chiều, màu phim ấm..."
+									class="w-full h-9 px-3 rounded-xl border border-[#c0d4ff] dark:border-[#2c3a66] bg-white dark:bg-[#0e1419] text-xs text-[#0c1b21] dark:text-white focus:outline-none focus:border-[#105aff]"
+								/>
+							</div>
+
+							<div class="flex flex-wrap items-center gap-2">
+								<button
+									type="button"
+									id="btn-flow-gen-prompts"
+									class="h-9 px-3 rounded-xl bg-[#105aff] hover:bg-[#1e31a8] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer disabled:opacity-60"
+								>
+									<i class="fa-solid fa-wand-magic-sparkles"></i>
+									<span>Sinh Prompt Veo cho từng cảnh</span>
+								</button>
+								<button
+									type="button"
+									id="btn-flow-copy-all"
+									class="h-9 px-3 rounded-xl bg-white dark:bg-[#1d2630] hover:bg-[#dfeaff] border border-[#c0d4ff] dark:border-[#2c3a66] text-[#105aff] dark:text-[#709bff] text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer"
+								>
+									<i class="fa-regular fa-copy"></i>
+									<span>Copy tất cả Prompt</span>
+								</button>
+								<label
+									class="h-9 px-3 rounded-xl bg-[#fff0e8] dark:bg-[#2a1c12] hover:bg-[#ffe2cc] border border-[#ffe2cc] dark:border-[#ff5900]/35 text-[#ff5900] dark:text-[#ff7a33] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer"
+									title="Chọn nhiều file .MP4 cùng lúc để gắn lần lượt vào Cảnh 1, 2, 3..."
+								>
+									<i class="fa-solid fa-photo-film"></i>
+									<span>Nạp hàng loạt .MP4</span>
+									<input type="file" id="vs-flow-batch-upload" accept="video/*,image/*" multiple class="hidden" />
+								</label>
+								<button
+									type="button"
+									id="btn-flow-clear-all"
+									class="h-9 px-2.5 rounded-xl bg-white dark:bg-[#1d2630] hover:bg-[#fee2e2] hover:text-[#dc2626] border border-[#e6e9ed] dark:border-white/10 text-[#5a666c] dark:text-white/70 text-xs font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap transition cursor-pointer"
+									title="Xóa toàn bộ clip Flow đã gắn"
+								>
+									<i class="fa-solid fa-trash-can"></i>
+									<span class="hidden sm:inline">Xóa hết clip</span>
+								</button>
+							</div>
+
+							<div class="flex items-center justify-between gap-2 flex-wrap text-[11px]">
+								<span id="vs-flow-summary" class="font-mono font-bold text-[#105aff] dark:text-[#709bff]">
+									Đã gắn 0/0 clip Flow · Prompt: 0/0
+								</span>
+								<span class="text-[#5a666c] dark:text-white/55">
+									Mẹo: Cảnh chưa có .MP4 sẽ tự dùng ảnh AI / nền minh họa thay thế
+								</span>
+							</div>
+
+							<div
+								id="vs-flow-scenes-list"
+								class="space-y-2.5 max-h-[340px] overflow-y-auto pr-1"
+							></div>
 						</div>
 
 						<!-- Progress Bar Slot (Edit / Desktop) -->

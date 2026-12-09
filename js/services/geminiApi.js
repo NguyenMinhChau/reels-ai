@@ -1119,6 +1119,89 @@ ${specs}`;
         });
     }
 
+    async function generateGoogleFlowPrompts({ title = '', scenes = [], consistencyBible = '', tone = 'viral', signal } = {}) {
+        const cleanScenes = (scenes || []).map((t) => String(t || '').trim());
+        const nonEmptyCount = cleanScenes.filter(Boolean).length;
+        if (nonEmptyCount === 0) return [];
+
+        const creativeSeed = createCreativeToken();
+        const bibleNote = String(consistencyBible || '').trim();
+        const CHUNK_SIZE = 15;
+        const results = new Array(cleanScenes.length);
+
+        for (let start = 0; start < cleanScenes.length; start += CHUNK_SIZE) {
+            if (signal && signal.aborted) {
+                throw new DOMException('Aborted', 'AbortError');
+            }
+            const slice = cleanScenes.slice(start, start + CHUNK_SIZE);
+            const numberedLines = slice
+                .map((txt, localIdx) => `${start + localIdx + 1}. "${txt || title || 'Atmospheric establishing shot'}"`)
+                .join('\n');
+
+            const prompt = `You are a Cinematic AI Video Director crafting English prompts for Google Flow (Veo 3.1 Text-to-Video, vertical 9:16 Reels/Shorts, session ${creativeSeed}).
+Video Title: "${title}"
+Tone: "${tone}"
+${bibleNote ? `Visual & Character Consistency Bible (MUST weave into relevant scenes so characters/environment stay cohesive): "${bibleNote}"` : 'Keep visual setting, Vietnamese everyday realism, and color grading cohesive across scenes.'}
+
+Write EXACTLY ${slice.length} Google Flow Veo 3.1 video generation prompts (1 per narration line below).
+STRICT RULES FOR EVERY PROMPT:
+1. Write in vivid, natural cinematic English (45-85 words per prompt) describing: subject + concrete physical action/motion + setting + lighting + lens/camera movement + vertical 9:16 framing.
+2. Depict the EXACT situation, emotion, and objects from the corresponding Vietnamese narration line. Vary camera angles (slow dolly-in, handheld medium close-up, over-the-shoulder, tracking shot, POV hands, shallow depth of field) so consecutive clips feel dynamically edited.
+3. Explicitly avoid on-screen text, captions, watermarks, or split-screens ("no text, no subtitles, no watermark, vertical 9:16").
+4. Keep motion physically realistic and suitable for a 5-8 second Veo 3.1 clip (single continuous shot, no jarring jump cuts inside one clip).
+
+Narration lines:
+${numberedLines}
+
+Return a JSON ARRAY of EXACTLY ${slice.length} objects in order:
+- veoPrompt: Full English Veo 3.1 prompt ready to paste into Google Flow.
+- cameraMove: Short 2-4 word camera cue (e.g. "Slow Dolly In", "Handheld Close-Up", "Tracking Shot").
+- durationHint: Recommended clip length ("5s" or "8s").`;
+
+            const payload = {
+                contents: [{ parts: [{ text: prompt }] }],
+                generationConfig: {
+                    temperature: 0.88,
+                    topP: 0.94,
+                    responseMimeType: 'application/json',
+                    responseSchema: {
+                        type: 'ARRAY',
+                        items: {
+                            type: 'OBJECT',
+                            properties: {
+                                veoPrompt: { type: 'STRING' },
+                                cameraMove: { type: 'STRING' },
+                                durationHint: { type: 'STRING' }
+                            },
+                            required: ['veoPrompt', 'cameraMove', 'durationHint']
+                        }
+                    }
+                }
+            };
+
+            const res = await fetchTextWithFallback(payload, { signal, timeoutMs: 36000 });
+            const raw = res?.candidates?.[0]?.content?.parts?.[0]?.text;
+            const parsed = safeExtractJsonFromText(raw);
+            if (!Array.isArray(parsed) || parsed.length === 0) {
+                throw new ApiError('INVALID_JSON', 'AI chưa trả về danh sách prompt Google Flow hợp lệ. Vui lòng thử lại.');
+            }
+
+            for (let i = 0; i < slice.length; i++) {
+                const item = parsed[i] || {};
+                const fallbackLine = slice[i] || title || 'Cinematic lifestyle scene';
+                results[start + i] = {
+                    veoPrompt:
+                        String(item.veoPrompt || '').trim() ||
+                        `Vertical 9:16 cinematic shot illustrating: ${fallbackLine}. Natural lighting, smooth slow dolly-in, realistic motion, 4k film grain, no text, no watermark.`,
+                    cameraMove: String(item.cameraMove || 'Slow Dolly In').trim().slice(0, 28),
+                    durationHint: String(item.durationHint || '5s').trim().slice(0, 8)
+                };
+            }
+        }
+
+        return results;
+    }
+
     function normalizeHexColor(val) {
         const s = String(val || '').trim();
         return /^#[0-9a-f]{6}$/i.test(s) ? s : '';
@@ -3115,6 +3198,7 @@ Trả về JSON object có đúng các trường:
         generateRealisticVisualPrompts,
         generateRealSceneSearchQueries,
         generateCartoonVisualPrompts,
+        generateGoogleFlowPrompts,
         dumpContentTo2DScenes,
         fetchDailyTrendsAndNews,
         quickLocalPolicyScan,

@@ -14,6 +14,8 @@
 
     const MAX_DIALOGUE_SCENES = 65;
     let customImages = [];
+    let flowSceneSlots = [];
+    let flowPromptAbortController = null;
     let currentTopicHashtags = '';
     let lastChapterAudioMeta = [];
     let cachedChapterAudios = [];
@@ -116,6 +118,7 @@
             container.appendChild(row);
         });
         updateSceneCountUI();
+        renderFlowBridgeList();
     }
 
     function updateStudioProgress(pct, text, statusType = 'loading') {
@@ -284,6 +287,7 @@
 
         const initialScenes = Array.isArray(scenes) && scenes.length >= 2 ? scenes.slice(0, MAX_DIALOGUE_SCENES) : ['', '', '', '', ''];
         customImages = [];
+        clearAllFlowClips({ resetPrompts: true });
         currentTopicHashtags = String(hashtags || '').trim();
         lastChapterAudioMeta = [];
         cachedChapterAudios = [];
@@ -500,6 +504,10 @@
             keywordDumpAbortController.abort();
             keywordDumpAbortController = null;
         }
+        if (flowPromptAbortController) {
+            flowPromptAbortController.abort();
+            flowPromptAbortController = null;
+        }
     }
 
     function close() {
@@ -561,6 +569,374 @@
             };
             reader.readAsDataURL(file);
         });
+    }
+
+    function createEmptyFlowSlot() {
+        return {
+            prompt: '',
+            cameraMove: '',
+            durationHint: '',
+            kind: '',
+            videoEl: null,
+            posterImg: null,
+            imageObj: null,
+            fileName: '',
+            clipDuration: 0,
+            objectUrl: ''
+        };
+    }
+
+    function revokeFlowSlotMedia(slot) {
+        if (!slot) return;
+        if (slot.videoEl) {
+            try {
+                slot.videoEl.pause();
+                slot.videoEl.removeAttribute('src');
+                slot.videoEl.load();
+            } catch (_) {}
+        }
+        if (slot.objectUrl) {
+            try {
+                URL.revokeObjectURL(slot.objectUrl);
+            } catch (_) {}
+        }
+        slot.kind = '';
+        slot.videoEl = null;
+        slot.posterImg = null;
+        slot.imageObj = null;
+        slot.fileName = '';
+        slot.clipDuration = 0;
+        slot.objectUrl = '';
+    }
+
+    function clearAllFlowClips({ resetPrompts = false } = {}) {
+        flowSceneSlots.forEach((slot) => revokeFlowSlotMedia(slot));
+        if (resetPrompts) {
+            flowSceneSlots = [];
+        }
+        const batchInput = document.getElementById('vs-flow-batch-upload');
+        if (batchInput) batchInput.value = '';
+        renderFlowBridgeList();
+    }
+
+    function syncFlowSlotsLength(targetCount) {
+        const count = Math.max(0, Number(targetCount) || 0);
+        while (flowSceneSlots.length > count) {
+            const removed = flowSceneSlots.pop();
+            revokeFlowSlotMedia(removed);
+        }
+        while (flowSceneSlots.length < count) {
+            flowSceneSlots.push(createEmptyFlowSlot());
+        }
+    }
+
+    function captureVideoPosterImage(video) {
+        return new Promise((resolve) => {
+            try {
+                const w = Math.min(540, video.videoWidth || 540);
+                const h = Math.min(960, video.videoHeight || 960);
+                if (!w || !h) {
+                    resolve(null);
+                    return;
+                }
+                const c = document.createElement('canvas');
+                c.width = w;
+                c.height = h;
+                const cctx = c.getContext('2d');
+                if (!cctx) {
+                    resolve(null);
+                    return;
+                }
+                cctx.drawImage(video, 0, 0, w, h);
+                const dataUrl = c.toDataURL('image/jpeg', 0.75);
+                const img = new Image();
+                img.onload = () => resolve(img);
+                img.onerror = () => resolve(null);
+                img.src = dataUrl;
+            } catch (_) {
+                resolve(null);
+            }
+        });
+    }
+
+    function loadMediaFileForFlowSlot(file) {
+        return new Promise((resolve, reject) => {
+            if (!file) {
+                reject(new Error('Không có file hợp lệ.'));
+                return;
+            }
+            const mime = String(file.type || '').toLowerCase();
+            const isVideo = mime.startsWith('video/') || /\.(mp4|mov|webm|m4v)$/i.test(file.name || '');
+            const objectUrl = URL.createObjectURL(file);
+
+            if (isVideo) {
+                const video = document.createElement('video');
+                video.muted = true;
+                video.playsInline = true;
+                video.loop = true;
+                video.preload = 'auto';
+                video.src = objectUrl;
+                let done = false;
+                const finish = async () => {
+                    if (done) return;
+                    done = true;
+                    const posterImg = await captureVideoPosterImage(video);
+                    resolve({
+                        kind: 'video',
+                        videoEl: video,
+                        posterImg,
+                        imageObj: null,
+                        fileName: file.name || 'flow-clip.mp4',
+                        clipDuration: Number.isFinite(video.duration) ? video.duration : 0,
+                        objectUrl
+                    });
+                };
+                video.addEventListener('loadeddata', finish, { once: true });
+                video.addEventListener(
+                    'error',
+                    () => {
+                        if (done) return;
+                        done = true;
+                        try {
+                            URL.revokeObjectURL(objectUrl);
+                        } catch (_) {}
+                        reject(new Error(`Không đọc được video "${file.name}".`));
+                    },
+                    { once: true }
+                );
+                return;
+            }
+
+            const img = new Image();
+            img.onload = () => {
+                resolve({
+                    kind: 'image',
+                    videoEl: null,
+                    posterImg: null,
+                    imageObj: img,
+                    fileName: file.name || 'flow-frame.png',
+                    clipDuration: 0,
+                    objectUrl
+                });
+            };
+            img.onerror = () => {
+                try {
+                    URL.revokeObjectURL(objectUrl);
+                } catch (_) {}
+                reject(new Error(`Không đọc được ảnh "${file.name}".`));
+            };
+            img.src = objectUrl;
+        });
+    }
+
+    async function attachFileToFlowSlot(idx, file) {
+        const inputs = getSceneInputs();
+        syncFlowSlotsLength(inputs.length);
+        if (idx < 0 || idx >= flowSceneSlots.length) return;
+        try {
+            const loaded = await loadMediaFileForFlowSlot(file);
+            revokeFlowSlotMedia(flowSceneSlots[idx]);
+            Object.assign(flowSceneSlots[idx], loaded);
+            renderFlowBridgeList();
+            App.toast.show(`Đã gắn "${loaded.fileName}" vào Cảnh ${idx + 1}!`);
+        } catch (err) {
+            App.toast.show(err?.message || 'Lỗi tải file video/ảnh.', 'error');
+        }
+    }
+
+    async function handleFlowBatchUpload(e) {
+        const rawFiles = Array.from(e.target.files || []);
+        if (rawFiles.length === 0) return;
+
+        const inputs = getSceneInputs();
+        syncFlowSlotsLength(inputs.length);
+        const sortedFiles = rawFiles
+            .slice()
+            .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true, sensitivity: 'base' }));
+
+        const assignCount = Math.min(sortedFiles.length, flowSceneSlots.length);
+        let okCount = 0;
+        await Promise.all(
+            sortedFiles.slice(0, assignCount).map(async (file, idx) => {
+                try {
+                    const loaded = await loadMediaFileForFlowSlot(file);
+                    revokeFlowSlotMedia(flowSceneSlots[idx]);
+                    Object.assign(flowSceneSlots[idx], loaded);
+                    okCount++;
+                } catch (_) {}
+            })
+        );
+        renderFlowBridgeList();
+        if (sortedFiles.length > flowSceneSlots.length) {
+            App.toast.show(`Đã gắn ${okCount}/${flowSceneSlots.length} clip (bỏ qua ${sortedFiles.length - flowSceneSlots.length} file dư so với số cảnh).`, 'warning');
+        } else {
+            App.toast.show(`Đã nạp ${okCount} clip Google Flow vào các cảnh!`);
+        }
+    }
+
+    function updateFlowSummaryOnly() {
+        const summaryEl = document.getElementById('vs-flow-summary');
+        if (!summaryEl) return;
+        const total = flowSceneSlots.length;
+        const attached = flowSceneSlots.filter((s) => Boolean(s?.videoEl || s?.imageObj)).length;
+        const prompted = flowSceneSlots.filter((s) => Boolean((s?.prompt || '').trim())).length;
+        summaryEl.textContent = `Đã gắn ${attached}/${total} clip Flow · Prompt sẵn sàng: ${prompted}/${total}`;
+    }
+
+    function renderFlowBridgeList() {
+        const listEl = document.getElementById('vs-flow-scenes-list');
+        if (!listEl) return;
+        const inputs = getSceneInputs();
+        syncFlowSlotsLength(inputs.length);
+        updateFlowSummaryOnly();
+
+        if (document.getElementById('vs-visual-style')?.value !== 'google-flow') {
+            return;
+        }
+        if (inputs.length === 0) {
+            listEl.innerHTML = '';
+            return;
+        }
+
+        listEl.innerHTML = inputs
+            .map((inp, idx) => {
+                const slot = flowSceneSlots[idx] || createEmptyFlowSlot();
+                const text = String(inp?.value || '').trim();
+                const words = text ? text.split(/\s+/).filter(Boolean).length : 0;
+                const estSec = Math.max(2.5, Math.round(words * 0.34 * 10) / 10);
+                const hasMedia = Boolean(slot.videoEl || slot.imageObj);
+                const durTag = slot.kind === 'video' && slot.clipDuration > 0 ? ` · ${slot.clipDuration.toFixed(1)}s` : '';
+
+                const mediaHtml = hasMedia
+                    ? `
+                        <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[#dcfce7]/70 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 text-[11px]">
+                            <div class="flex items-center gap-1.5 min-w-0 text-[#15803d] dark:text-emerald-300 font-bold">
+                                <i class="fa-solid ${slot.kind === 'video' ? 'fa-film' : 'fa-image'} shrink-0"></i>
+                                <span class="truncate">${escapeHtml(slot.fileName || 'clip.mp4')}${durTag}</span>
+                            </div>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                <label class="px-2 py-0.5 rounded-lg bg-white dark:bg-[#1d2630] border border-emerald-300 dark:border-emerald-500/40 text-[#0c1b21] dark:text-white font-bold cursor-pointer hover:bg-emerald-50">
+                                    Đổi
+                                    <input type="file" data-flow-file-input="${idx}" accept="video/*,image/*" class="hidden" />
+                                </label>
+                                <button type="button" data-flow-remove-media="${idx}" class="px-2 py-0.5 rounded-lg bg-[#fee2e2] dark:bg-rose-500/20 text-[#dc2626] dark:text-rose-300 font-bold cursor-pointer">Gỡ</button>
+                            </div>
+                        </div>`
+                    : `
+                        <label class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl border border-dashed border-[#709bff] dark:border-[#2c3a66] bg-[#f7f9fc] dark:bg-[#0e1419] hover:bg-[#eef4ff] dark:hover:bg-[#18233d] text-[11px] font-bold text-[#105aff] dark:text-[#709bff] cursor-pointer transition">
+                            <span class="truncate"><i class="fa-solid fa-cloud-arrow-up mr-1.5"></i>Gắn file .MP4 từ Google Flow (hoặc kéo thả vào thẻ)</span>
+                            <span class="px-2 py-0.5 rounded-md bg-[#eef4ff] dark:bg-[#18233d] text-[10px] shrink-0">Chọn file</span>
+                            <input type="file" data-flow-file-input="${idx}" accept="video/*,image/*" class="hidden" />
+                        </label>`;
+
+                const cameraPill = slot.cameraMove
+                    ? `<span class="px-2 py-0.5 rounded-full bg-[#fff0e8] dark:bg-[#2a1c12] text-[#ff5900] dark:text-[#ff7a33] text-[10px] font-mono font-bold shrink-0">${escapeHtml(slot.cameraMove)}${slot.durationHint ? ` · ${escapeHtml(slot.durationHint)}` : ''}</span>`
+                    : '';
+
+                return `
+                    <div data-flow-card="${idx}" class="p-2.5 rounded-xl bg-white dark:bg-[#161d24] border border-[#e6e9ed] dark:border-white/10 space-y-2 transition">
+                        <div class="flex items-center justify-between gap-2 flex-wrap">
+                            <div class="flex items-center gap-2 min-w-0 flex-1">
+                                <span class="px-2 py-0.5 rounded-lg bg-[#eef4ff] dark:bg-[#18233d] text-[#105aff] dark:text-[#709bff] text-[10px] font-mono font-extrabold shrink-0">CẢNH ${idx + 1} · ~${estSec}s</span>
+                                <span class="text-[11px] font-semibold text-[#0c1b21] dark:text-white/85 truncate">${escapeHtml(text || '(Chưa nhập lời thoại)')}</span>
+                            </div>
+                            ${cameraPill}
+                        </div>
+                        ${mediaHtml}
+                        <div class="flex items-start gap-1.5">
+                            <textarea
+                                rows="2"
+                                data-flow-prompt-idx="${idx}"
+                                placeholder="Bấm 'Sinh Prompt Veo cho từng cảnh' hoặc tự nhập English prompt cho Google Flow (9:16)..."
+                                class="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl border border-[#d0d5db] dark:border-white/15 bg-[#f7f9fc] dark:bg-[#0e1419] text-[11px] leading-snug text-[#0c1b21] dark:text-white focus:outline-none focus:border-[#105aff]"
+                            >${escapeHtml(slot.prompt || '')}</textarea>
+                            <button
+                                type="button"
+                                data-flow-copy-idx="${idx}"
+                                class="h-9 px-2.5 rounded-xl bg-[#eef4ff] dark:bg-[#18233d] hover:bg-[#dfeaff] border border-[#c0d4ff] dark:border-[#2c3a66] text-[#105aff] dark:text-[#709bff] text-[11px] font-extrabold shrink-0 inline-flex items-center gap-1 cursor-pointer transition"
+                                title="Copy Prompt Cảnh ${idx + 1} để dán vào Google Flow"
+                            >
+                                <i class="fa-regular fa-copy"></i>
+                                <span>Copy</span>
+                            </button>
+                        </div>
+                    </div>`;
+            })
+            .join('');
+    }
+
+    async function handleGenerateFlowPrompts() {
+        const btn = document.getElementById('btn-flow-gen-prompts');
+        if (!btn || btn.disabled) return;
+
+        const scenes = getSceneInputs().map((el) => (el ? el.value.trim() : ''));
+        if (!scenes.some(Boolean)) {
+            App.toast.show('Hãy nhập lời thoại các cảnh trước khi sinh Prompt Google Flow!', 'warning');
+            return;
+        }
+        const title = document.getElementById('vs-title')?.value.trim() || scenes.find(Boolean)?.slice(0, 60) || '';
+        const tone = document.getElementById('vs-tone')?.value || 'viral';
+        const consistencyBible = document.getElementById('vs-flow-bible')?.value.trim() || '';
+
+        btn.disabled = true;
+        const prevHtml = btn.innerHTML;
+        btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> <span>Đang viết ${scenes.length} Prompt Veo...</span>`;
+
+        if (flowPromptAbortController) flowPromptAbortController.abort();
+        flowPromptAbortController = new AbortController();
+
+        try {
+            const items = await App.geminiApi.generateGoogleFlowPrompts({
+                title,
+                scenes,
+                consistencyBible,
+                tone,
+                signal: flowPromptAbortController.signal
+            });
+            syncFlowSlotsLength(scenes.length);
+            items.forEach((item, idx) => {
+                if (!flowSceneSlots[idx]) return;
+                flowSceneSlots[idx].prompt = item?.veoPrompt || '';
+                flowSceneSlots[idx].cameraMove = item?.cameraMove || '';
+                flowSceneSlots[idx].durationHint = item?.durationHint || '';
+            });
+            renderFlowBridgeList();
+            App.toast.show(`Đã sinh ${items.length} Prompt chuẩn Google Flow (Veo 3.1)! Bấm Copy để tạo clip trên Flow.`);
+        } catch (err) {
+            if (err.name === 'AbortError') return;
+            if (err.code === 'INVALID_API_KEY') {
+                App.toast.show(err.message, 'warning', {
+                    actionLabel: 'Cài Key',
+                    onAction: () => App.modals.openSettingsModal()
+                });
+            } else {
+                App.toast.show(err.message || 'Không thể sinh Prompt Google Flow lúc này.', 'error');
+            }
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = prevHtml;
+            flowPromptAbortController = null;
+        }
+    }
+
+    async function handleCopyAllFlowPrompts() {
+        const inputs = getSceneInputs();
+        syncFlowSlotsLength(inputs.length);
+        const blocks = flowSceneSlots
+            .map((slot, idx) => {
+                const p = String(slot?.prompt || '').trim();
+                if (!p) return '';
+                const line = String(inputs[idx]?.value || '').trim();
+                return `--- CẢNH ${idx + 1}${line ? `: ${line}` : ''} ---\n${p}`;
+            })
+            .filter(Boolean);
+
+        if (blocks.length === 0) {
+            App.toast.show('Chưa có Prompt nào. Hãy bấm "Sinh Prompt Veo cho từng cảnh" trước!', 'info');
+            return;
+        }
+        const ok = await copyToClipboard(blocks.join('\n\n'));
+        App.toast.show(ok ? `Đã copy ${blocks.length} Prompt Google Flow vào bộ nhớ tạm!` : 'Không thể tự động copy, hãy bôi đen copy thủ công.', ok ? 'success' : 'warning');
     }
 
     async function handleEnhanceStorytelling() {
@@ -1063,7 +1439,15 @@
                     : Promise.resolve(null);
 
             const needAiImagePrompts =
-                hasApiKey && (visualStyle === 'ai-image' || visualStyle === 'ai-cartoon' || ((visualStyle === 'real-cinema' || visualStyle === 'photo') && imageSourceMode !== 'stock'));
+                hasApiKey &&
+                (visualStyle === 'ai-image' ||
+                    visualStyle === 'ai-cartoon' ||
+                    ((visualStyle === 'real-cinema' || visualStyle === 'photo') && imageSourceMode !== 'stock') ||
+                    (visualStyle === 'google-flow' &&
+                        flatBeats.some((b) => {
+                            const slot = flowSceneSlots[b.chapterIdx];
+                            return !slot?.videoEl && !slot?.imageObj && !String(slot?.prompt || '').trim();
+                        })));
             const visualPromptsPromise = needAiImagePrompts
                 ? (visualStyle === 'ai-cartoon'
                       ? storyboardPromise.then((sb) =>
@@ -1637,6 +2021,70 @@
                     );
                     updateStudioProgress(72, `Chưa có API Key → dùng ảnh chụp thực tế cho ${flatBeats.length} cảnh...`);
                 }
+            } else if (visualStyle === 'google-flow') {
+                const attachedClipsCount = texts.filter((_, cIdx) => Boolean(flowSceneSlots[cIdx]?.videoEl || flowSceneSlots[cIdx]?.imageObj)).length;
+                updateStudioProgress(
+                    64,
+                    attachedClipsCount > 0
+                        ? `Đang ghép ${attachedClipsCount}/${texts.length} clip Google Flow khớp từng câu nói...`
+                        : `Đang chuẩn bị khung hình cho ${flatBeats.length} cảnh (chưa gắn clip Flow sẽ dùng ảnh AI/nền)...`
+                );
+                let completedCount = 0;
+                const usedPhotoIds = new Set();
+                const usedUrls = new Set();
+
+                await Promise.all(
+                    flatBeats.map(async (beat, beatIdx) => {
+                        const slot = flowSceneSlots[beat.chapterIdx];
+                        let imgObj = null;
+                        let vidEl = null;
+
+                        if (slot && (slot.videoEl || slot.imageObj)) {
+                            if (slot.videoEl) {
+                                vidEl = slot.videoEl;
+                                imgObj = slot.posterImg || null;
+                            } else {
+                                imgObj = slot.imageObj;
+                            }
+                        } else {
+                            const fallbackPrompt =
+                                String(slot?.prompt || '').trim() ||
+                                (Array.isArray(visualPrompts) ? visualPrompts[beat.chapterIdx] : '') ||
+                                `${videoTitle}: ${beat.text}`;
+
+                            if (hasApiKey && beat.beatInChapter === 0) {
+                                const imgRes = await App.geminiApi
+                                    .fetchSceneImageDataUrl({ promptText: fallbackPrompt, signal })
+                                    .catch(() => ({ dataUrl: null }));
+                                if (imgRes?.dataUrl) {
+                                    try {
+                                        imgObj = await App.mediaEngine.loadImageFromUrl(imgRes.dataUrl);
+                                    } catch (_) {
+                                        imgObj = null;
+                                    }
+                                }
+                            }
+                            if (!imgObj) {
+                                sceneStyleOverrides[beatIdx] = 'photo';
+                                imgObj = await App.mediaEngine.loadRealMediaForScene(
+                                    beatIdx,
+                                    videoTitle,
+                                    beat.text,
+                                    null,
+                                    usedUrls,
+                                    usedPhotoIds,
+                                    { signal }
+                                );
+                            }
+                        }
+
+                        sceneVideoEls[beatIdx] = vidEl;
+                        sceneImageObjs[beatIdx] = imgObj;
+                        completedCount++;
+                        const pct = 66 + Math.round((completedCount / flatBeats.length) * 30);
+                        updateStudioProgress(pct, `Đã ghép ${completedCount}/${flatBeats.length} cảnh Google Flow khớp giọng đọc...`);
+                    })
+                );
             } else if (visualStyle === 'real-cinema' || visualStyle === 'photo') {
                 updateStudioProgress(62, `AI đang tìm ${flatBeats.length} cảnh người thật & bối cảnh thực tế khớp từng câu...`);
                 let completedCount = 0;
@@ -2199,6 +2647,7 @@
         });
         document.getElementById('vs-scenes-container')?.addEventListener('input', () => {
             updateSceneCountUI();
+            renderFlowBridgeList();
         });
         document.getElementById('vs-scenes-container')?.addEventListener('click', (e) => {
             const rmBtn = e.target.closest('button[data-remove-scene]');
@@ -2207,6 +2656,10 @@
             const values = getSceneInputs().map((el) => el.value);
             if (values.length <= 2) return;
             values.splice(rmIdx, 1);
+            if (flowSceneSlots[rmIdx]) {
+                revokeFlowSlotMedia(flowSceneSlots[rmIdx]);
+                flowSceneSlots.splice(rmIdx, 1);
+            }
             renderSceneInputs(values);
         });
         document.getElementById('btn-generate-ai-assets')?.addEventListener('click', handleGenerateAssets);
@@ -2282,14 +2735,99 @@
         const visualStyleEl = document.getElementById('vs-visual-style');
         const photoRowEl = document.getElementById('vs-photo-options-row');
         const vrmRowEl = document.getElementById('vs-vrm-options-row');
+        const flowPanelEl = document.getElementById('vs-flow-bridge-panel');
         const syncStyleControls = () => {
             if (!visualStyleEl) return;
             const val = visualStyleEl.value;
             photoRowEl?.classList.toggle('hidden', val !== 'photo' && val !== 'real-cinema');
             vrmRowEl?.classList.toggle('hidden', val !== '3d-cinema');
+            flowPanelEl?.classList.toggle('hidden', val !== 'google-flow');
+            if (val === 'google-flow') {
+                renderFlowBridgeList();
+            }
         };
         visualStyleEl?.addEventListener('change', syncStyleControls);
         syncStyleControls();
+
+        document.getElementById('btn-flow-gen-prompts')?.addEventListener('click', handleGenerateFlowPrompts);
+        document.getElementById('btn-flow-copy-all')?.addEventListener('click', handleCopyAllFlowPrompts);
+        document.getElementById('vs-flow-batch-upload')?.addEventListener('change', handleFlowBatchUpload);
+        document.getElementById('btn-flow-clear-all')?.addEventListener('click', () => {
+            clearAllFlowClips({ resetPrompts: false });
+            App.toast.show('Đã xóa tất cả clip Google Flow đã gắn.', 'info');
+        });
+
+        const flowListEl = document.getElementById('vs-flow-scenes-list');
+        flowListEl?.addEventListener('input', (e) => {
+            const ta = e.target.closest('textarea[data-flow-prompt-idx]');
+            if (!ta) return;
+            const idx = parseInt(ta.dataset.flowPromptIdx, 10);
+            if (!Number.isNaN(idx) && flowSceneSlots[idx]) {
+                flowSceneSlots[idx].prompt = ta.value;
+                updateFlowSummaryOnly();
+            }
+        });
+        flowListEl?.addEventListener('change', (e) => {
+            const fileInp = e.target.closest('input[data-flow-file-input]');
+            if (!fileInp) return;
+            const idx = parseInt(fileInp.dataset.flowFileInput, 10);
+            const file = fileInp.files?.[0];
+            if (!Number.isNaN(idx) && file) {
+                attachFileToFlowSlot(idx, file);
+            }
+        });
+        flowListEl?.addEventListener('click', async (e) => {
+            const copyBtn = e.target.closest('button[data-flow-copy-idx]');
+            if (copyBtn) {
+                const idx = parseInt(copyBtn.dataset.flowCopyIdx, 10);
+                const p = String(flowSceneSlots[idx]?.prompt || '').trim();
+                if (!p) {
+                    App.toast.show(`Cảnh ${idx + 1} chưa có Prompt. Bấm "Sinh Prompt Veo" hoặc nhập prompt trước!`, 'info');
+                    return;
+                }
+                const ok = await copyToClipboard(p);
+                if (ok) {
+                    const prev = copyBtn.innerHTML;
+                    copyBtn.innerHTML = '<i class="fa-solid fa-check"></i><span>Đã copy</span>';
+                    setTimeout(() => {
+                        copyBtn.innerHTML = prev;
+                    }, 1400);
+                } else {
+                    App.toast.show('Không thể tự động copy, hãy copy trực tiếp trong ô.', 'warning');
+                }
+                return;
+            }
+            const rmBtn = e.target.closest('button[data-flow-remove-media]');
+            if (rmBtn) {
+                const idx = parseInt(rmBtn.dataset.flowRemoveMedia, 10);
+                if (!Number.isNaN(idx) && flowSceneSlots[idx]) {
+                    revokeFlowSlotMedia(flowSceneSlots[idx]);
+                    renderFlowBridgeList();
+                }
+            }
+        });
+        flowListEl?.addEventListener('dragover', (e) => {
+            const card = e.target.closest('[data-flow-card]');
+            if (!card) return;
+            e.preventDefault();
+            card.classList.add('border-[#105aff]', 'ring-2', 'ring-[#105aff]/20');
+        });
+        flowListEl?.addEventListener('dragleave', (e) => {
+            const card = e.target.closest('[data-flow-card]');
+            if (!card) return;
+            card.classList.remove('border-[#105aff]', 'ring-2', 'ring-[#105aff]/20');
+        });
+        flowListEl?.addEventListener('drop', (e) => {
+            const card = e.target.closest('[data-flow-card]');
+            if (!card) return;
+            e.preventDefault();
+            card.classList.remove('border-[#105aff]', 'ring-2', 'ring-[#105aff]/20');
+            const idx = parseInt(card.dataset.flowCard, 10);
+            const file = e.dataTransfer?.files?.[0];
+            if (!Number.isNaN(idx) && file) {
+                attachFileToFlowSlot(idx, file);
+            }
+        });
 
         const vrmInput = document.getElementById('vs-upload-vrm');
         const vrmStatus = document.getElementById('vs-vrm-status');
