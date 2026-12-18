@@ -365,16 +365,33 @@ const server = http.createServer(async (req, res) => {
             const text = String(payload?.text || '').trim().slice(0, 2500);
             if (!text) return sendJson(res, 400, { error: 'Thiếu nội dung lời thoại.' });
             const voice = ALLOWED_VI_VOICES.has(payload?.voice) ? payload.voice : 'vi-VN-HoaiMyNeural';
+            const ffmpegInfo = await checkFfmpeg();
+            const ffmpegBin = ffmpegInfo.installed ? ffmpegInfo.path : 'ffmpeg';
             const tmpOut = path.join(os.tmpdir(), `reels-vitts-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.mp3`);
             const pyCode = [
-                'import asyncio, sys, edge_tts',
+                'import asyncio, os, subprocess, sys, edge_tts',
+                'async def try_edge(txt, v, out_p):',
+                '    c = edge_tts.Communicate(txt, v)',
+                '    await asyncio.wait_for(c.save(out_p), timeout=8.0)',
                 'async def main():',
-                '    c = edge_tts.Communicate(sys.argv[1], sys.argv[2])',
-                '    await c.save(sys.argv[3])',
+                '    txt, v, out_p, ff = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]',
+                '    for _ in range(2):',
+                '        try:',
+                '            await try_edge(txt, v, out_p)',
+                '            if os.path.exists(out_p) and os.path.getsize(out_p) > 128:',
+                '                return',
+                '        except Exception:',
+                '            await asyncio.sleep(0.35)',
+                '    aiff_p = out_p + ".aiff"',
+                '    try:',
+                '        subprocess.run(["say", "-v", "Linh", "-o", aiff_p, txt], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)',
+                '        subprocess.run([ff, "-y", "-i", aiff_p, out_p], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)',
+                '    finally:',
+                '        if os.path.exists(aiff_p): os.unlink(aiff_p)',
                 'asyncio.run(main())'
             ].join('\n');
             await new Promise((resolve, reject) => {
-                execFile(VOICEBOX_PYTHON, ['-c', pyCode, text, voice, tmpOut], { timeout: 30000 }, (err, _stdout, stderr) => {
+                execFile(VOICEBOX_PYTHON, ['-c', pyCode, text, voice, tmpOut, ffmpegBin], { timeout: 25000 }, (err, _stdout, stderr) => {
                     if (err) return reject(new Error(stderr || err.message));
                     resolve();
                 });

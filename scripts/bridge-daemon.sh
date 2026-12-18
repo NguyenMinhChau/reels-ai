@@ -46,8 +46,7 @@ ensure_server_bg() {
     sleep 0.6
   fi
   echo "⏳ Đang khởi động Local Studio Server chạy ngầm..."
-  nohup node "$ROOT_DIR/scripts/local-studio-server.mjs" </dev/null >"$SERVER_LOG" 2>&1 &
-  echo $! > "$SERVER_PID_FILE"
+  python3 -c "import subprocess, sys; p = subprocess.Popen(sys.argv[1:], stdin=subprocess.DEVNULL, stdout=open('$SERVER_LOG', 'ab'), stderr=subprocess.STDOUT, start_new_session=True); print(p.pid)" node "$ROOT_DIR/scripts/local-studio-server.mjs" > "$SERVER_PID_FILE"
   for _ in $(seq 1 20); do
     if curl -fsS "http://127.0.0.1:4173/api/local/status" >/dev/null 2>&1; then
       echo "✅ Local Studio Server đã sẵn sàng (PID $(cat "$SERVER_PID_FILE"))"

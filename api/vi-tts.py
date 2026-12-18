@@ -11,12 +11,24 @@ ALLOWED_VI_VOICES = {
 
 
 async def synth_vi_mp3(text: str, voice: str) -> bytes:
-    comm = edge_tts.Communicate(text, voice)
-    buf = io.BytesIO()
-    async for chunk in comm.stream():
-        if chunk.get('type') == 'audio' and chunk.get('data'):
-            buf.write(chunk['data'])
-    return buf.getvalue()
+    last_err = None
+    for attempt in range(2):
+        try:
+            comm = edge_tts.Communicate(text, voice)
+            buf = io.BytesIO()
+            async def _collect():
+                async for chunk in comm.stream():
+                    if chunk.get('type') == 'audio' and chunk.get('data'):
+                        buf.write(chunk['data'])
+            await asyncio.wait_for(_collect(), timeout=12.0)
+            data = buf.getvalue()
+            if len(data) >= 64:
+                return data
+        except Exception as exc:
+            last_err = exc
+            if attempt == 0:
+                await asyncio.sleep(0.35)
+    raise last_err or RuntimeError('Edge TTS returned empty audio')
 
 
 class handler(BaseHTTPRequestHandler):

@@ -101,7 +101,6 @@
         const clean = String(text || '').trim();
         if (!clean) return null;
         const bridgeBase = getStudioBridgeBase();
-        const endpoint = `${bridgeBase}/api/local/vi-tts`;
         const voice = role === 'male' || role === 'cat' ? 'vi-VN-NamMinhNeural' : 'vi-VN-HoaiMyNeural';
         const cacheKey = `vi-local:${voice}:${hashString(clean)}`;
         if (audioCache.has(cacheKey)) {
@@ -112,16 +111,45 @@
             audioCache.set(cacheKey, idbRaw);
             return decodeEncodedAudio(idbRaw, audioCtx);
         }
-        const res = await fetchVoiceboxWithTimeout(
-            endpoint,
-            {
-                method: 'POST',
-                headers: bridgeBase ? mergeBridgeHeaders({ 'Content-Type': 'application/json' }) : { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ text: clean, voice })
-            },
-            30000,
-            signal
-        );
+
+        // On deployed hosts (e.g. Vercel), use same-origin serverless /api/local/vi-tts first;
+        // fall back to Remote Bridge only if same-origin returns 404/405/5xx.
+        const candidates = isLoopbackHttpOrigin()
+            ? [{ url: '/api/local/vi-tts', headers: { 'Content-Type': 'application/json' } }]
+            : [
+                  { url: '/api/local/vi-tts', headers: { 'Content-Type': 'application/json' } },
+                  ...(bridgeBase
+                      ? [{ url: `${bridgeBase}/api/local/vi-tts`, headers: mergeBridgeHeaders({ 'Content-Type': 'application/json' }) }]
+                      : [])
+              ];
+
+        let res = null;
+        let lastNetErr = null;
+        for (const cand of candidates) {
+            try {
+                const attempt = await fetchVoiceboxWithTimeout(
+                    cand.url,
+                    {
+                        method: 'POST',
+                        headers: cand.headers,
+                        body: JSON.stringify({ text: clean, voice })
+                    },
+                    30000,
+                    signal
+                );
+                if (attempt.ok) {
+                    res = attempt;
+                    break;
+                }
+                res = attempt;
+            } catch (e) {
+                if (e?.name === 'AbortError') throw e;
+                lastNetErr = e;
+            }
+        }
+        if (!res) {
+            throw lastNetErr || new Error('Không gọi được Tiếng Việt Local TTS.');
+        }
         if (!res.ok) {
             const errJson = await res.json().catch(() => ({}));
             throw new Error(errJson?.error || `Tiếng Việt Local HTTP ${res.status}`);
