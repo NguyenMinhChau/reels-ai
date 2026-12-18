@@ -5,6 +5,7 @@
   "description": "Local Studio Server & Voicebox/Explainer-Video bridge for Chuyện Gì Cũng Kể",
   "scripts": {
     "start": "node scripts/local-studio-server.mjs",
+    "tunnel": "bash scripts/start-tunnel.sh",
     "voicebox": "bash scripts/start-voicebox.sh",
     "setup:local": "bash scripts/setup-local-engines.sh",
     "check": "for f in js/*.js js/services/*.js js/ui/*.js api/*.mjs scripts/*.mjs; do node --check \"$f\" || exit 1; done"

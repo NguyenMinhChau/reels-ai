@@ -21,6 +21,10 @@
         if (openaiInput) openaiInput.value = state.openaiKey || '';
         const vbInput = document.getElementById('br-voicebox-url');
         if (vbInput) vbInput.value = state.voiceboxUrl || 'http://127.0.0.1:17493';
+        const bridgeUrlInput = document.getElementById('br-studio-bridge-url');
+        if (bridgeUrlInput) bridgeUrlInput.value = state.studioBridgeUrl || '';
+        const bridgeTokenInput = document.getElementById('br-studio-bridge-token');
+        if (bridgeTokenInput) bridgeTokenInput.value = state.studioBridgeToken || '';
         const modelSel = document.getElementById('br-text-model');
         if (modelSel) modelSel.value = state.textModel || 'auto';
 
@@ -84,14 +88,18 @@
             const proxyUrl = document.getElementById('br-proxy-url')?.value || '';
             const openaiKey = document.getElementById('br-openai-key')?.value || '';
             const vbUrl = document.getElementById('br-voicebox-url')?.value || 'http://127.0.0.1:17493';
+            const bridgeUrl = document.getElementById('br-studio-bridge-url')?.value || '';
+            const bridgeToken = document.getElementById('br-studio-bridge-token')?.value || '';
             const model = document.getElementById('br-text-model')?.value || 'auto';
             App.store.setTextModel(model);
             App.store.setApiKey(key);
             App.store.setProxyUrl(proxyUrl);
             App.store.setOpenaiKey(openaiKey);
             App.store.setVoiceboxUrl(vbUrl);
+            App.store.setStudioBridgeUrl?.(bridgeUrl);
+            App.store.setStudioBridgeToken?.(bridgeToken);
             App.geminiApi.clearMediaCaches();
-            App.toast.show('Đã lưu Gemini Key, Proxy URL, OpenAI Key, Voicebox URL & xóa cache cũ!');
+            App.toast.show('Đã lưu API Key, Remote Bridge & cấu hình thành công!');
         });
 
         document.getElementById('br-profile-select')?.addEventListener('change', (e) => {

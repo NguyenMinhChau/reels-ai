@@ -78,10 +78,21 @@
         return (proto === 'http:' || proto === 'https:') && (host === '127.0.0.1' || host === 'localhost');
     }
 
+    function getStudioBridgeBase() {
+        return String(App.store?.getState?.().studioBridgeUrl || '').trim().replace(/\/+$/, '');
+    }
+
+    function mergeBridgeHeaders(extra = {}) {
+        const token = String(App.store?.getState?.().studioBridgeToken || '').trim();
+        return token ? { ...extra, 'x-studio-token': token } : { ...extra };
+    }
+
     async function fetchVoiceboxWithFallback(base, endpoint, options = {}, timeoutMs = 15000, externalSignal = null) {
         const isLocalLoopback = /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(base);
-        if (isLoopbackHttpOrigin() && isLocalLoopback) {
-            return await fetchVoiceboxWithTimeout(`/api/voicebox${endpoint}`, options, timeoutMs, externalSignal);
+        const bridgeBase = getStudioBridgeBase();
+        if ((isLoopbackHttpOrigin() || Boolean(bridgeBase)) && isLocalLoopback) {
+            const headers = mergeBridgeHeaders(options.headers || {});
+            return await fetchVoiceboxWithTimeout(`${bridgeBase}/api/voicebox${endpoint}`, { ...options, headers }, timeoutMs, externalSignal);
         }
         return await fetchVoiceboxWithTimeout(`${base}${endpoint}`, options, timeoutMs, externalSignal);
     }
@@ -89,9 +100,8 @@
     async function fetchViLocalAudio({ text, role = 'narrator', audioCtx, signal }) {
         const clean = String(text || '').trim();
         if (!clean) return null;
-        if (!isLoopbackHttpOrigin()) {
-            throw new Error('Tiếng Việt Local cần chạy qua "npm start" (http://127.0.0.1:4173).');
-        }
+        const bridgeBase = getStudioBridgeBase();
+        const endpoint = `${bridgeBase}/api/local/vi-tts`;
         const voice = role === 'male' || role === 'cat' ? 'vi-VN-NamMinhNeural' : 'vi-VN-HoaiMyNeural';
         const cacheKey = `vi-local:${voice}:${hashString(clean)}`;
         if (audioCache.has(cacheKey)) {
@@ -103,10 +113,10 @@
             return decodeEncodedAudio(idbRaw, audioCtx);
         }
         const res = await fetchVoiceboxWithTimeout(
-            '/api/local/vi-tts',
+            endpoint,
             {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: bridgeBase ? mergeBridgeHeaders({ 'Content-Type': 'application/json' }) : { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ text: clean, voice })
             },
             30000,

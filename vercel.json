@@ -3,10 +3,19 @@
   "version": 2,
   "installCommand": "true",
   "buildCommand": "",
+  "functions": {
+    "api/**/*.py": {
+      "excludeFiles": "{assets/**,js/**,css/**,renders/**,scripts/**,.agents/**}"
+    }
+  },
   "rewrites": [
     {
       "source": "/v1beta/:path*",
       "destination": "/api/gemini?sub=:path*"
+    },
+    {
+      "source": "/api/local/vi-tts",
+      "destination": "/api/vi-tts"
     }
   ],
   "headers": [

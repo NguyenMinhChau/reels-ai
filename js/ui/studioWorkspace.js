@@ -2448,12 +2448,23 @@
             App.toast.show(`Đã gắn ${loaded} file giọng Voicebox vào Cảnh 1–${loaded}!`);
         });
 
+        const getBridgeTarget = () => {
+            const bridgeUrl = String(App.store?.getState?.().studioBridgeUrl || '').trim().replace(/\/+$/, '');
+            const isLocalHttp = /^https?:$/i.test(window.location.protocol) && ['127.0.0.1', 'localhost'].includes(window.location.hostname);
+            const headers = App.store?.getStudioBridgeHeaders ? App.store.getStudioBridgeHeaders() : {};
+            return {
+                active: isLocalHttp || Boolean(bridgeUrl),
+                base: bridgeUrl,
+                headers
+            };
+        };
+
         document.getElementById('btn-st-sync-local-renders')?.addEventListener('click', async () => {
             const btn = document.getElementById('btn-st-sync-local-renders');
             if (!btn || btn.disabled) return;
-            const isLocalHttp = /^https?:$/i.test(window.location.protocol) && ['127.0.0.1', 'localhost'].includes(window.location.hostname);
-            if (!isLocalHttp) {
-                App.toast.show('Hãy chạy "npm start" trong thư mục dự án và mở http://127.0.0.1:4173 để dùng Cầu Nối Local (Voicebox + Explainer Renders).', 'info', { duration: 6000 });
+            const bridge = getBridgeTarget();
+            if (!bridge.active) {
+                App.toast.show('Trên Mobile: nhập Remote Bridge URL + PIN (Cloudflare Tunnel từ Mac) trong tab "Brand Kit & Key", hoặc dùng giọng "Tiếng Việt Local $0" trực tiếp trên Vercel!', 'info', { duration: 7000 });
                 return;
             }
             btn.disabled = true;
@@ -2461,9 +2472,9 @@
             btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> <span>Đang đồng bộ...</span>';
             try {
                 if (sceneRows.length > 0) {
-                    await fetch('/api/local/explainer-brief', {
+                    await fetch(`${bridge.base}/api/local/explainer-brief`, {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
+                        headers: { ...bridge.headers, 'Content-Type': 'application/json' },
                         body: JSON.stringify({
                             title: currentTitle || 'Explainer Video',
                             aspectRatio: currentAspectRatio,
@@ -2473,8 +2484,14 @@
                     }).catch((briefErr) => console.debug('Could not write local explainer brief:', briefErr));
                 }
                 const [statusRes, rendersRes] = await Promise.all([
-                    fetch('/api/local/status').then((r) => r.json()),
-                    fetch('/api/local/renders').then((r) => r.json())
+                    fetch(`${bridge.base}/api/local/status`, { headers: bridge.headers }).then((r) => {
+                        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                        return r.json();
+                    }),
+                    fetch(`${bridge.base}/api/local/renders`, { headers: bridge.headers }).then((r) => {
+                        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                        return r.json();
+                    })
                 ]);
                 const videos = (rendersRes?.renders || []).filter((f) => f.kind === 'video');
                 let imported = 0;
@@ -2482,7 +2499,7 @@
                     const count = Math.min(videos.length, sceneRows.length);
                     for (let i = 0; i < count; i++) {
                         try {
-                            const blob = await fetch(videos[i].url).then((r) => r.blob());
+                            const blob = await fetch(`${bridge.base}${videos[i].url}`, { headers: bridge.headers }).then((r) => r.blob());
                             const file = new File([blob], videos[i].name, { type: blob.type || 'video/mp4' });
                             await loadFileIntoSlot(file, i);
                             imported++;
@@ -2500,7 +2517,7 @@
                 const ffTxt = statusRes?.ffmpeg?.installed ? 'FFmpeg OK' : 'Thiếu FFmpeg';
                 App.toast.show(`${vbTxt} • ${exTxt} • ${ffTxt}${imported > 0 ? ` • Đã nạp ${imported} clip từ renders/` : ' • Đã xuất renders/explainer-brief.json'}`, 'info', { duration: 6000 });
             } catch (err) {
-                App.toast.show('Không kết nối được Local Studio Server (chạy "npm start" tại thư mục dự án).', 'warning', { duration: 5000 });
+                App.toast.show(err?.message?.includes('401') ? 'Sai Mã PIN Studio Bridge — kiểm tra lại tab Brand Kit & Key!' : 'Không kết nối được Local Studio Server (kiểm tra "npm run tunnel" / "npm start" trên Mac).', 'warning', { duration: 6000 });
             } finally {
                 btn.disabled = false;
                 btn.innerHTML = prev;
@@ -2510,9 +2527,9 @@
         document.getElementById('btn-st-render-github-explainer')?.addEventListener('click', async () => {
             const btn = document.getElementById('btn-st-render-github-explainer');
             if (!btn || btn.disabled) return;
-            const isLocalHttp = /^https?:$/i.test(window.location.protocol) && ['127.0.0.1', 'localhost'].includes(window.location.hostname);
-            if (!isLocalHttp) {
-                App.toast.show('Hãy chạy "npm start" trong thư mục dự án và mở http://127.0.0.1:4173 để Render 3D GitHub.', 'info', { duration: 5500 });
+            const bridge = getBridgeTarget();
+            if (!bridge.active) {
+                App.toast.show('Trên Mobile: nhập Remote Bridge URL + PIN trong tab "Brand Kit & Key" để điều khiển Mac render Three.js + FFmpeg!', 'info', { duration: 6500 });
                 return;
             }
             if (!sceneRows.length) {
@@ -2522,12 +2539,12 @@
             btn.disabled = true;
             const prev = btn.innerHTML;
             btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> <span>Đang render Three.js...</span>';
-            setStudioProgress(30, 'Đang dựng Three.js Physical World + Giọng Việt + -14 LUFS trên máy...');
+            setStudioProgress(30, 'Đang dựng Three.js Physical World + Giọng Việt + -14 LUFS trên Mac...');
             try {
                 const defaultVoice = /Charon|Fenrir/i.test(document.getElementById('st-voice')?.value || '') ? 'vi-VN-NamMinhNeural' : 'vi-VN-HoaiMyNeural';
-                const res = await fetch('/api/local/render-explainer', {
+                const res = await fetch(`${bridge.base}/api/local/render-explainer`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: { ...bridge.headers, 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         title: currentTitle || 'Explainer 3D Video',
                         aspectRatio: currentAspectRatio,
@@ -2540,7 +2557,7 @@
                 if (!res.ok || !data?.ok || !data?.url) {
                     throw new Error(data?.error || `HTTP ${res.status}`);
                 }
-                const blob = await fetch(data.url).then((r) => r.blob());
+                const blob = await fetch(`${bridge.base}${data.url}`, { headers: bridge.headers }).then((r) => r.blob());
                 currentExportBlob = blob;
                 currentExportFilename = data.filename || 'explainer-github-3d.mp4';
                 const dlUrl = URL.createObjectURL(blob);

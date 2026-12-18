@@ -10,6 +10,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import crypto from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -22,8 +23,55 @@ const VOICEBOX_BASE = validateLoopbackUrl(process.env.VOICEBOX_URL || 'http://12
 const VOICEBOX_DIR = path.join(os.homedir(), '.cache', 'voicebox');
 const VOICEBOX_PYTHON = path.join(VOICEBOX_DIR, 'backend', 'venv', 'bin', 'python');
 const VOICEBOX_DATA_DIR = path.join(os.homedir(), '.local', 'share', 'sh.voicebox.app');
+const BRIDGE_TOKEN_FILE = path.join(os.homedir(), '.cache', 'doorlessai', 'bridge-token.txt');
 const ALLOWED_VI_VOICES = new Set(['vi-VN-HoaiMyNeural', 'vi-VN-NamMinhNeural']);
 let managedVoiceboxProc = null;
+
+function loadOrCreateBridgeToken() {
+    const fromEnv = String(process.env.STUDIO_BRIDGE_TOKEN || '').trim();
+    if (fromEnv) return fromEnv;
+    try {
+        if (fs.existsSync(BRIDGE_TOKEN_FILE)) {
+            const existing = fs.readFileSync(BRIDGE_TOKEN_FILE, 'utf8').trim();
+            if (existing.length >= 8) return existing;
+        }
+        fs.mkdirSync(path.dirname(BRIDGE_TOKEN_FILE), { recursive: true });
+        const generated = crypto.randomBytes(8).toString('hex');
+        fs.writeFileSync(BRIDGE_TOKEN_FILE, generated + '\n', { mode: 0o600 });
+        return generated;
+    } catch (_) {
+        return crypto.randomBytes(8).toString('hex');
+    }
+}
+const BRIDGE_TOKEN = loadOrCreateBridgeToken();
+
+function resolveAllowedOrigin(origin) {
+    const raw = String(origin || '').trim();
+    if (!raw) return '';
+    if (/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(raw)) return raw;
+    if (/^https:\/\/(?:reels-[a-z0-9-]+|[a-z0-9-]+-nguyenminhchaus-projects)\.vercel\.app$/i.test(raw)) return raw;
+    if (/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/i.test(raw)) return raw;
+    return '';
+}
+
+function applyCorsHeaders(req, res) {
+    const allowed = resolveAllowedOrigin(req.headers.origin);
+    if (allowed) {
+        res.setHeader('Access-Control-Allow-Origin', allowed);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-studio-token');
+    }
+}
+
+function isTrustedDirectLocal(req) {
+    if (req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for']) return false;
+    const addr = String(req.socket?.remoteAddress || '');
+    if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(addr)) return false;
+    const origin = String(req.headers.origin || '').trim();
+    if (origin && !/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(origin)) return false;
+    return true;
+}
 
 const MIME_TYPES = {
     '.html': 'text/html; charset=utf-8',
@@ -194,6 +242,22 @@ async function proxyVoicebox(req, res, pathname) {
 const server = http.createServer(async (req, res) => {
     const reqUrl = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
     const pathname = reqUrl.pathname;
+    applyCorsHeaders(req, res);
+
+    if (req.method === 'OPTIONS') {
+        res.writeHead(204);
+        return res.end();
+    }
+
+    if ((pathname.startsWith('/api/') || pathname.startsWith('/renders/')) && !isTrustedDirectLocal(req)) {
+        const provided = String(req.headers['x-studio-token'] || reqUrl.searchParams.get('token') || '').trim();
+        if (!provided || provided !== BRIDGE_TOKEN) {
+            return sendJson(res, 401, {
+                ok: false,
+                error: 'Thiếu hoặc sai Mã PIN Studio Server (x-studio-token).'
+            });
+        }
+    }
 
     if (pathname === '/api/local/status' && req.method === 'GET') {
         const [ffmpeg, voicebox] = await Promise.all([checkFfmpeg(), pingVoicebox()]);
@@ -401,5 +465,6 @@ server.listen(PORT, '127.0.0.1', () => {
     console.log(`Reels Local Studio Server listening at http://127.0.0.1:${PORT}`);
     console.log(`Voicebox Proxy target: ${VOICEBOX_BASE} -> /api/voicebox/*`);
     console.log(`Local Explainer Renders folder: ${RENDERS_DIR}`);
+    console.log(`Remote Bridge PIN (for Mobile/Vercel Tunnel): ${BRIDGE_TOKEN}`);
     ensureVoiceboxStarted();
 });

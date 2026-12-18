@@ -17,6 +17,8 @@
             OPENAI_KEY: 'reels_studio_openai_api_key_v1',
             AI_PROVIDER: 'reels_studio_ai_provider_v1',
             VOICEBOX_URL: 'reels_studio_voicebox_url_v1',
+            STUDIO_BRIDGE_URL: 'reels_studio_bridge_url_v1',
+            STUDIO_BRIDGE_TOKEN: 'reels_studio_bridge_token_v1',
             TEXT_MODEL: 'reels_studio_text_model',
             PROXY_URL: 'reels_studio_proxy_url_v1',
             THEME: 'reels_studio_theme',

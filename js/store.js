@@ -53,6 +53,8 @@
             App.CONFIG.VOICEBOX_DEFAULT_URL || 'http://127.0.0.1:17493'
         ),
         proxyUrl: App.utils.sanitizeHttpUrl(safeStorage.getRaw(STORAGE_KEYS.PROXY_URL, ''), ''),
+        studioBridgeUrl: App.utils.sanitizeHttpUrl(safeStorage.getRaw(STORAGE_KEYS.STUDIO_BRIDGE_URL, ''), ''),
+        studioBridgeToken: safeStorage.getRaw(STORAGE_KEYS.STUDIO_BRIDGE_TOKEN, '').trim(),
         textModel: safeStorage.getRaw(STORAGE_KEYS.TEXT_MODEL, 'auto').trim() || 'auto',
         theme: safeStorage.getRaw(STORAGE_KEYS.THEME, 'light'),
         autoDumpOnBoot: safeStorage.get(STORAGE_KEYS.AUTO_DUMP_ON_BOOT, false) === true
@@ -309,6 +311,28 @@
             state.proxyUrl = clean;
             safeStorage.setRaw(STORAGE_KEYS.PROXY_URL, clean);
             notify('apiKey');
+        },
+
+        setStudioBridgeUrl(url) {
+            const clean = App.utils.sanitizeHttpUrl(url, '');
+            state.studioBridgeUrl = clean;
+            if (STORAGE_KEYS.STUDIO_BRIDGE_URL) safeStorage.setRaw(STORAGE_KEYS.STUDIO_BRIDGE_URL, clean);
+            notify('apiKey');
+        },
+
+        setStudioBridgeToken(token) {
+            const clean = String(token || '').trim();
+            state.studioBridgeToken = clean;
+            if (STORAGE_KEYS.STUDIO_BRIDGE_TOKEN) safeStorage.setRaw(STORAGE_KEYS.STUDIO_BRIDGE_TOKEN, clean);
+            notify('apiKey');
+        },
+
+        getStudioBridgeHeaders(extra = {}) {
+            const headers = { ...extra };
+            if (state.studioBridgeToken) {
+                headers['x-studio-token'] = state.studioBridgeToken;
+            }
+            return headers;
         },
 
         setTextModel(model) {

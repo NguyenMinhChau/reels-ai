@@ -789,6 +789,16 @@
 								<label for="br-voicebox-url" class="text-xs font-bold block mb-1 text-[#1c1917] dark:text-[#fffdf8]">Voicebox Local Server URL (Open-Source jamiepine/voicebox)</label>
 								<input type="url" id="br-voicebox-url" placeholder="http://127.0.0.1:17493" class="w-full h-10 px-3 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-[#fdf6e9] dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs font-mono" />
 							</div>
+							<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+								<div>
+									<label for="br-studio-bridge-url" class="text-xs font-bold block mb-1 text-[#1c1917] dark:text-[#fffdf8]">Remote Bridge URL (Cloudflare Tunnel từ Mac → Mobile)</label>
+									<input type="url" id="br-studio-bridge-url" placeholder="https://....trycloudflare.com (để trống nếu dùng localhost)" class="w-full h-10 px-3 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-[#fdf6e9] dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs font-mono" />
+								</div>
+								<div>
+									<label for="br-studio-bridge-token" class="text-xs font-bold block mb-1 text-[#1c1917] dark:text-[#fffdf8]">Mã PIN Bridge (nhận từ `npm run tunnel`)</label>
+									<input type="password" id="br-studio-bridge-token" placeholder="Mã PIN bảo mật 16 ký tự" class="w-full h-10 px-3 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-[#fdf6e9] dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs font-mono" />
+								</div>
+							</div>
 							<div>
 								<label for="br-text-model" class="text-xs font-bold block mb-1 text-[#1c1917] dark:text-[#fffdf8]">Model Xử Lý Kịch Bản</label>
 								<select id="br-text-model" class="w-full h-10 px-3 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-white dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs font-bold">
