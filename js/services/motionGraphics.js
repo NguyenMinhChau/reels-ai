@@ -17,6 +17,28 @@
     let currentAudioViseme = -1;
     let currentArtTheme = 'comic-pop';
     let activeCastProfileOverride = null;
+    const customLayouts = new Map();
+
+    /**
+     * Open/Closed extension point: allows external motion/explainer templates
+     * (e.g. 16:9 data diagrams, isometric scenes) to register without modifying core switch blocks.
+     */
+    function registerLayout(layoutId, renderFn, { responsive = true, label = '' } = {}) {
+        const key = String(layoutId || '').trim();
+        if (!key || typeof renderFn !== 'function') return false;
+        customLayouts.set(key, {
+            id: key,
+            render: renderFn,
+            responsive: Boolean(responsive),
+            label: label || key
+        });
+        return true;
+    }
+
+    function hasResponsiveLayout(layoutId) {
+        const entry = customLayouts.get(String(layoutId || '').trim());
+        return Boolean(entry && entry.responsive);
+    }
 
     // Renderer geometry capabilities exported to Gemini AI Director dynamically (not static content presets)
     function getCapabilities() {
@@ -32,7 +54,8 @@
                 'journey-route', 'checklist-trio', 'wide-team', 'desk-closeup', 'two-shot-dialogue',
                 'back-monitors', 'hand-viewfinder', 'hand-pov', 'screen-pointer', 'laptop-popup',
                 'character-action', 'character-left', 'split-compare', 'action-flow', 'thought-bubble',
-                'multi-trio', 'document-card', 'center-hero', 'ui-window', 'ui-checklist', 'ui-flow', 'ui-grid-hero'
+                'multi-trio', 'document-card', 'center-hero', 'ui-window', 'ui-checklist', 'ui-flow', 'ui-grid-hero',
+                ...Array.from(customLayouts.keys())
             ],
             backdrops: [
                 'studio-focus', 'warm-cream-stage', 'tech-dark-indigo', 'office-shelf', 'office-desk',
@@ -169,59 +192,170 @@
         };
     }
 
-    // Neutral structural cue synthesizer used only before Gemini AI Storyboard finishes (zero hardcoded domain rules)
+    const SEMANTIC_CUE_RULES = [
+        {
+            rx: /(tạm biệt|hẹn gặp lại|follow|theo dõi|đăng ký|bình luận|comment|chia sẻ|thả tim|kết thúc)/i,
+            props: ['megaphone', 'heart'],
+            backdrop: 'warm-cream-stage',
+            screenType: 'notification_bell',
+            mood: 'happy',
+            action: 'celebrating',
+            effect: 'confetti',
+            focusTag: 'FOLLOW & SHARE',
+            isOutro: true
+        },
+        {
+            rx: /(đầu số lạ|số lạ|cuộc gọi|điện thoại|gọi điện|nhắn tin|zalo|tin nhắn)/i,
+            props: ['phone', 'warning_triangle'],
+            backdrop: 'warning-stage',
+            screenType: 'chat_msg',
+            mood: 'shocked',
+            action: 'shocked-phone',
+            effect: 'sparks',
+            focusTag: 'CUỘC GỌI LẠ'
+        },
+        {
+            rx: /(lừa đảo|giả mạo|kẻ gian|chiếm đoạt|link lạ|scam|bẫy|cảnh báo|rủi ro|nguy hiểm)/i,
+            props: ['warning_triangle', 'scam_link'],
+            backdrop: 'warning-stage',
+            screenType: 'notification_bell',
+            mood: 'shocked',
+            action: 'shocked-phone',
+            effect: 'sparks',
+            focusTag: 'CẢNH BÁO RỦI RO'
+        },
+        {
+            rx: /(thông tin cá nhân|bảo mật|xác thực|mật khẩu|cơ quan chức năng|công an|cccd|otp|cá nhân)/i,
+            props: ['padlock', 'card_doc'],
+            backdrop: 'blueprint-dark',
+            screenType: 'contract_sign',
+            mood: 'thinking',
+            action: 'pointing',
+            effect: 'sparkles',
+            focusTag: 'BẢO MẬT THÔNG TIN'
+        },
+        {
+            rx: /(chuyển tiền|giao dịch|tiền|ngân hàng|tài khoản|lương|ví|tiết kiệm|tài chính|lãi|giá)/i,
+            props: ['cash_stack', 'bank_counter'],
+            backdrop: 'bank-vault',
+            screenType: 'wallet_cash',
+            mood: 'shocked',
+            action: 'counting-money',
+            effect: 'money',
+            focusTag: 'AN TOÀN TÀI CHÍNH'
+        },
+        {
+            rx: /(công nghệ|máy tính|laptop|code|ai\b|ứng dụng|app|server|mạng|internet)/i,
+            props: ['laptop', 'formula_chip'],
+            backdrop: 'tech-dark-indigo',
+            screenType: 'code_bug',
+            mood: 'thinking',
+            action: 'typing',
+            effect: 'sparkles',
+            focusTag: 'CÔNG NGHỆ & MẠNG'
+        },
+        {
+            rx: /(công sở|sếp|việc làm|kpi|deadline|họp|báo cáo|văn phòng|công việc)/i,
+            props: ['laptop', 'target_kpi'],
+            backdrop: 'office-desk',
+            screenType: 'excel_err',
+            mood: 'thinking',
+            action: 'typing',
+            effect: 'sweat',
+            focusTag: 'CÔNG SỞ'
+        },
+        {
+            rx: /(sức khỏe|ngủ|đêm|cà phê|ăn|mệt|đau lưng|stress|tâm lý|gia đình|cộng đồng)/i,
+            props: ['heart', 'coffee_cup'],
+            backdrop: 'cafe-chill',
+            screenType: 'tea_break',
+            mood: 'happy',
+            action: 'drinking',
+            effect: 'hearts',
+            focusTag: 'ĐỜI SỐNG'
+        }
+    ];
+
+    // Context-aware structural cue synthesizer (matches Vietnamese/English narration semantics before hash fallback)
     function analyzeSceneVisualCue(sceneText, beatIdx, videoTitle = '', state = {}, visualStyle = 'motion') {
         const caps = getCapabilities();
         const isUiMode = visualStyle === 'ui-motion';
-        const textHash = hashBeatText(`${videoTitle}|${sceneText}|${beatIdx}`);
+        const cleanText = String(sceneText || '').trim();
+        const combinedCtx = beatIdx === 0 ? `${cleanText} ${videoTitle}` : cleanText;
+        const textHash = hashBeatText(`${videoTitle}|${cleanText}|${beatIdx}`);
         const recentLayouts = Array.isArray(state.recentLayouts) ? state.recentLayouts : (state.prevLayout ? [state.prevLayout] : []);
         const recentBackdrops = Array.isArray(state.recentBackdrops) ? state.recentBackdrops : (state.prevBackdrop ? [state.prevBackdrop] : []);
         const recentProps = Array.isArray(state.recentProps) ? state.recentProps : (state.prevProp ? [state.prevProp] : []);
         const prevCast = state.prevCast || '';
 
+        const matchedRules = SEMANTIC_CUE_RULES.filter((r) => r.rx.test(combinedCtx));
+        const primaryRule = matchedRules[0] || null;
+        const secondaryRule = matchedRules[1] || null;
+        const isProhibition = /(tuyệt đối không|không cung cấp|đừng bao giờ|không nên|cấm|tránh|sai lầm)/i.test(cleanText);
+        const isIntroGreeting = beatIdx === 0 || /^(xin chào|chào cả nhà|chào các bạn|chào bạn|hello)/i.test(cleanText);
+
         const layoutPool = isUiMode ? caps.uiLayouts : caps.layouts;
         const freshLayouts = layoutPool.filter((l) => !recentLayouts.includes(l));
         const layPickPool = freshLayouts.length > 0 ? freshLayouts : layoutPool;
-        const layout = layPickPool[(beatIdx * 5 + (textHash % 13)) % layPickPool.length];
+        let layout = layPickPool[(beatIdx * 5 + (textHash % 13)) % layPickPool.length];
+        if (!isUiMode && primaryRule?.isOutro) {
+            layout = 'character-action';
+        } else if (!isUiMode && isProhibition && !recentLayouts.includes('split-compare')) {
+            layout = 'split-compare';
+        }
 
         const bgPool = isUiMode ? ['grid-light', 'tech-dark-indigo', 'blueprint-dark', 'studio-focus', 'mint-fresh'] : caps.backdrops;
         const freshBgs = bgPool.filter((b) => !recentBackdrops.includes(b));
         const activeBgPool = freshBgs.length > 0 ? freshBgs : bgPool;
-        const backdrop = activeBgPool[(beatIdx * 3 + (textHash % 11)) % activeBgPool.length];
+        const backdrop = primaryRule?.backdrop && caps.backdrops.includes(primaryRule.backdrop)
+            ? primaryRule.backdrop
+            : activeBgPool[(beatIdx * 3 + (textHash % 11)) % activeBgPool.length];
 
         const freshProps = caps.props.filter((p) => !recentProps.includes(p));
         const activePropPool = freshProps.length > 0 ? freshProps : caps.props;
-        const p1 = activePropPool[textHash % activePropPool.length];
-        const p2 = caps.props[(textHash + beatIdx + 7) % caps.props.length];
+        let p1 = primaryRule?.props?.[0] || activePropPool[textHash % activePropPool.length];
+        let p2 = secondaryRule?.props?.[0] || primaryRule?.props?.[1] || caps.props[(textHash + beatIdx + 7) % caps.props.length];
+        if (recentProps.includes(p1) && primaryRule?.props?.[1] && !recentProps.includes(primaryRule.props[1])) {
+            p1 = primaryRule.props[1];
+            p2 = primaryRule.props[0];
+        }
 
         const castChoices = caps.casts.filter((c) => c !== prevCast);
         const cast = (castChoices.length > 0 ? castChoices : caps.casts)[(beatIdx + (textHash % 5)) % Math.max(1, castChoices.length)];
-        const action = caps.actions[(beatIdx + (textHash % caps.actions.length)) % caps.actions.length];
-        const effect = caps.effects[textHash % caps.effects.length];
+        const action = primaryRule?.action || (isIntroGreeting ? 'pointing' : caps.actions[(beatIdx + (textHash % caps.actions.length)) % caps.actions.length]);
+        const effect = primaryRule?.effect || (isIntroGreeting ? 'sparkles' : caps.effects[textHash % caps.effects.length]);
         const sfx = caps.sfxList[beatIdx % caps.sfxList.length];
-        const screenType = caps.screenTypes[textHash % caps.screenTypes.length];
+        const screenType = primaryRule?.screenType || caps.screenTypes[textHash % caps.screenTypes.length];
         const transition = isUiMode && beatIdx % 2 === 1 ? 'diagonal-wipe' : (caps.diagramLayouts.includes(layout) && beatIdx > 0 ? 'zoom-blur' : 'cut');
         const palette = resolveBackdropPalette(null, backdrop, beatIdx);
         const castProfile = resolveCastProfile(null, cast, beatIdx);
+        const characterMood = primaryRule?.mood || (isIntroGreeting ? 'happy' : 'happy');
+        const focusTag = primaryRule?.focusTag || (isIntroGreeting ? 'CHÚ Ý NGAY' : '');
 
         return {
             layout,
             backdrop,
+            transition,
             palette,
             castProfile,
             artTheme: caps.artThemes[beatIdx % caps.artThemes.length],
-            transition,
+            props: p1 === p2 ? [p1] : [p1, p2],
+            diagramData: extractLiteralDiagramTokens(cleanText),
             cast,
             action,
+            stage2Action: primaryRule?.isOutro ? 'celebrating' : (isProhibition ? 'pointing' : action),
+            stage2Mood: isProhibition ? 'shocked' : characterMood,
+            screenType,
+            phase2Effect: isProhibition ? 'cross_mistake' : (primaryRule?.isOutro ? 'check_win' : 'none'),
+            characterMood: String(cleanText).includes('?') && !primaryRule ? 'thinking' : characterMood,
             effect,
             sfx,
-            screenType,
-            phase2Effect: 'none',
-            props: p1 === p2 ? [p1] : [p1, p2],
-            diagramData: extractLiteralDiagramTokens(sceneText),
-            characterMood: String(sceneText || '').includes('?') ? 'thinking' : 'happy',
-            crossOut: false,
-            sceneText: String(sceneText || ''),
+            crossOut: isProhibition,
+            roleTag: '',
+            focusTag,
+            isIntro: isIntroGreeting,
+            isOutro: Boolean(primaryRule?.isOutro || state.isLastScene),
+            sceneText: cleanText,
             videoTitle: String(videoTitle || '')
         };
     }
@@ -3355,12 +3489,12 @@
         const focusTag = String(cue.focusTag || '').trim();
 
         drawBackdrop(ctx, backdropId, progress, t, audioLevel, cue.palette || null, sceneIdx);
-        if (visualStyle === 'rough-sketch' && typeof global.rough?.canvas === 'function') {
-            // Authentic hand-drawn sketchbook paper & 4fps Rough.js (MIT) boil linework!
+        if (visualStyle === 'rough-sketch') {
+            // Authentic hand-drawn sketchbook paper & 4fps boil linework (uses Rough.js if loaded, else native Canvas boil-stroke)
             ctx.save();
             ctx.fillStyle = '#fdfaf0';
             ctx.fillRect(0, 0, W, H);
-            ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.24)';
             ctx.lineWidth = 1;
             for (let gy = 64; gy < H; gy += 36) {
                 ctx.beginPath();
@@ -3368,25 +3502,63 @@
                 ctx.lineTo(W, gy);
                 ctx.stroke();
             }
+            // Notebook left margin red rule
+            ctx.strokeStyle = 'rgba(239, 68, 68, 0.22)';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(46, 0);
+            ctx.lineTo(46, H);
+            ctx.stroke();
+
             const boilSeed = 101 + Math.floor(t * 4);
-            const rc = global.rough.canvas(ctx.canvas);
-            rc.rectangle(26, 128, W - 52, 650, {
-                seed: boilSeed,
-                roughness: 1.9,
-                stroke: '#1e293b',
-                strokeWidth: 2.2,
-                fill: 'rgba(254, 249, 195, 0.36)',
-                fillStyle: 'hachure',
-                hachureGap: 14
-            });
-            rc.circle(270, 415, 290 + audioLevel * 28, {
-                seed: boilSeed + 7,
-                roughness: 2.2,
-                stroke: '#3b82f6',
-                strokeWidth: 2.0,
-                fill: 'rgba(191, 219, 254, 0.30)',
-                fillStyle: 'zigzag'
-            });
+            if (typeof global.rough?.canvas === 'function') {
+                const rc = global.rough.canvas(ctx.canvas);
+                rc.rectangle(26, 128, W - 52, 650, {
+                    seed: boilSeed,
+                    roughness: 1.9,
+                    stroke: '#1e293b',
+                    strokeWidth: 2.2,
+                    fill: 'rgba(254, 249, 195, 0.36)',
+                    fillStyle: 'hachure',
+                    hachureGap: 14
+                });
+                rc.circle(270, 415, 290 + audioLevel * 28, {
+                    seed: boilSeed + 7,
+                    roughness: 2.2,
+                    stroke: '#3b82f6',
+                    strokeWidth: 2.0,
+                    fill: 'rgba(191, 219, 254, 0.30)',
+                    fillStyle: 'zigzag'
+                });
+            } else {
+                const j = (n) => Math.sin(boilSeed * 12.9898 + n * 78.233) * 3.2;
+                ctx.fillStyle = 'rgba(254, 249, 195, 0.38)';
+                ctx.fillRect(28, 130, W - 56, 646);
+                ctx.strokeStyle = '#1e293b';
+                ctx.lineWidth = 2.4;
+                for (let pass = 0; pass < 2; pass++) {
+                    const o = pass * 1.8;
+                    ctx.beginPath();
+                    ctx.moveTo(28 + j(1 + o), 130 + j(2 + o));
+                    ctx.lineTo(W - 28 + j(3 + o), 130 + j(4 + o));
+                    ctx.lineTo(W - 28 + j(5 + o), 776 + j(6 + o));
+                    ctx.lineTo(28 + j(7 + o), 776 + j(8 + o));
+                    ctx.closePath();
+                    ctx.stroke();
+                }
+                const rad = (290 + audioLevel * 28) / 2;
+                ctx.fillStyle = 'rgba(191, 219, 254, 0.30)';
+                ctx.beginPath();
+                ctx.arc(270, 415, rad, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = '#2563eb';
+                ctx.lineWidth = 2.1;
+                for (let pass = 0; pass < 2; pass++) {
+                    ctx.beginPath();
+                    ctx.ellipse(270 + j(10 + pass), 415 + j(11 + pass), rad + pass * 2, rad - pass * 1.5, j(12) * 0.02, 0, Math.PI * 2);
+                    ctx.stroke();
+                }
+            }
             ctx.restore();
         } else {
             drawKineticArtStage(ctx, currentArtTheme, backdropId, progress, t, audioLevel, sceneIdx, pivot, cue.palette || null);
@@ -3918,7 +4090,65 @@
         }
     }
 
-    function drawMotionScene(ctx, scene, sceneProgress, sceneIdx, globalTime, prevScene = null, audioLevel = 0, audioViseme = -1) {
+    function drawViewportBackdrop(ctx, scene, sceneIdx = 0, globalTime = 0, viewW = W, viewH = H) {
+        const visualStyle = scene?.visualStyle || 'motion';
+        const cue = scene?.motionCue || analyzeSceneVisualCue(scene?.text, sceneIdx, '', {}, visualStyle);
+        const caps = getCapabilities();
+        const backdropId = caps.backdrops.includes(cue.backdrop)
+            ? cue.backdrop
+            : (visualStyle === 'ui-motion' ? 'grid-light' : 'studio-focus');
+        const pal = resolveBackdropPalette(cue.palette || null, backdropId, sceneIdx);
+
+        const grad = ctx.createLinearGradient(0, 0, viewW, viewH);
+        grad.addColorStop(0, pal.top);
+        grad.addColorStop(1, pal.bot);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        const aura = ctx.createRadialGradient(viewW * 0.5, viewH * 0.45, 24, viewW * 0.5, viewH * 0.45, Math.max(viewW, viewH) * 0.65);
+        aura.addColorStop(0, pal.dark ? 'rgba(56, 189, 248, 0.14)' : 'rgba(255, 255, 255, 0.42)');
+        aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = aura;
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        // Subtle ambient dot grid across widescreen/square margins so non-9:16 ratios feel full-bleed
+        ctx.save();
+        ctx.fillStyle = pal.dark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.05)';
+        const step = 36;
+        const drift = (globalTime * 8) % step;
+        for (let gx = drift; gx < viewW; gx += step) {
+            for (let gy = 28; gy < viewH - 28; gy += step) {
+                ctx.fillRect(gx, gy, 2.2, 2.2);
+            }
+        }
+        ctx.restore();
+    }
+
+    function drawMotionScene(ctx, scene, sceneProgress, sceneIdx, globalTime, prevScene = null, audioLevel = 0, audioViseme = -1, viewport = null) {
+        const customEntry = customLayouts.get(scene?.motionCue?.layout || '');
+        if (customEntry && customEntry.responsive) {
+            const viewW = Math.max(1, Number(viewport?.width) || W);
+            const viewH = Math.max(1, Number(viewport?.height) || H);
+            drawViewportBackdrop(ctx, scene, sceneIdx, globalTime, viewW, viewH);
+            customEntry.render(ctx, scene, sceneProgress, sceneIdx, globalTime, {
+                width: viewW,
+                height: viewH,
+                audioLevel,
+                audioViseme,
+                helpers: {
+                    clamp01,
+                    lerp,
+                    easeOutCubic,
+                    easeInOutCubic,
+                    easeOutBack,
+                    stagePop,
+                    drawOutlinedRect,
+                    drawShortPillBadge,
+                    resolveBackdropPalette
+                }
+            });
+            return;
+        }
         if (sceneIdx > 0 && prevScene && sceneProgress < 0.14) {
             const cue = scene?.motionCue || {};
             const useWipe = cue.transition === 'diagonal-wipe' || (scene?.visualStyle === 'ui-motion' && sceneIdx % 2 === 1);
@@ -3990,10 +4220,16 @@
 
     App.motionGraphics = {
         getCapabilities,
+        registerLayout,
+        hasResponsiveLayout,
+        drawViewportBackdrop,
         resolveBackdropPalette,
         resolveCastProfile,
         analyzeSceneVisualCue,
         drawMotionScene,
+        drawProp,
+        drawAnimatedActor,
+        drawRedCross,
         drawAudioPulseAccents,
         drawShortPillBadge,
         drawNarratorCameo

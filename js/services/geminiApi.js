@@ -9,7 +9,7 @@
     'use strict';
 
     const App = (global.ReelsStudio = global.ReelsStudio || {});
-    const { GEMINI_BASE_URL, GEMINI_LIVE_WS_URL, MODELS, API_POLICY } = App.CONFIG;
+    const { GEMINI_BASE_URL, GEMINI_INTERACTIONS_URL, GEMINI_LIVE_WS_URL, OPENAI_CHAT_URL, MODELS, API_POLICY } = App.CONFIG;
     const { hashString, base64ToArrayBuffer, sleep } = App.utils;
 
     class ApiError extends Error {
@@ -57,28 +57,65 @@
         modelsByKey: new Map()
     };
 
-    const RECENT_HISTORY_KEY = 'reels_ai_creative_history_v1';
+    const RECENT_HISTORY_KEY = 'reels_ai_seen_topics_v2';
+    const MAX_SEEN_TOPICS = 150;
     let creativeCounter = 0;
+    let rssRotationCursor = 0;
+
+    function normalizeTopicSignature(text) {
+        return String(text || '')
+            .toLowerCase()
+            .replace(/^https?:\/\/(?:www\.)?/i, '')
+            .replace(/[\[\]"'.,!?:;()\-–—]+/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 110);
+    }
 
     function loadRecentCreativeItems() {
         try {
-            const raw = global.sessionStorage?.getItem(RECENT_HISTORY_KEY);
+            const raw = global.localStorage?.getItem(RECENT_HISTORY_KEY) || global.sessionStorage?.getItem(RECENT_HISTORY_KEY);
             const arr = raw ? JSON.parse(raw) : [];
-            return Array.isArray(arr) ? arr.filter(Boolean).slice(0, 24) : [];
+            return Array.isArray(arr) ? arr.filter(Boolean).slice(0, MAX_SEEN_TOPICS) : [];
         } catch (_) {
             return [];
         }
+    }
+
+    function isTopicSeen(title, url = '') {
+        const recent = loadRecentCreativeItems();
+        if (recent.length === 0) return false;
+        const tSig = normalizeTopicSignature(title);
+        const uSig = normalizeTopicSignature(url);
+        return recent.some((entry) => {
+            const eSig = normalizeTopicSignature(entry);
+            if (!eSig) return false;
+            return (tSig && (eSig === tSig || (tSig.length >= 16 && (eSig.includes(tSig) || tSig.includes(eSig))))) || (uSig && eSig === uSig);
+        });
     }
 
     function recordCreativeItems(items = []) {
         try {
             const current = loadRecentCreativeItems();
             const incoming = (Array.isArray(items) ? items : [items])
-                .map((x) => String(x || '').replace(/\s+/g, ' ').trim().slice(0, 90))
+                .map((x) => String(x || '').replace(/\s+/g, ' ').trim().slice(0, 140))
                 .filter(Boolean);
-            const merged = [...new Set([...incoming, ...current])].slice(0, 24);
-            global.sessionStorage?.setItem(RECENT_HISTORY_KEY, JSON.stringify(merged));
-        } catch (_) {}
+            const seenNorm = new Set();
+            const merged = [];
+            [...incoming, ...current].forEach((item) => {
+                const sig = normalizeTopicSignature(item);
+                if (sig && !seenNorm.has(sig)) {
+                    seenNorm.add(sig);
+                    merged.push(item);
+                }
+            });
+            const capped = merged.slice(0, MAX_SEEN_TOPICS);
+            const payloadStr = JSON.stringify(capped);
+            global.localStorage?.setItem(RECENT_HISTORY_KEY, payloadStr);
+            global.sessionStorage?.setItem(RECENT_HISTORY_KEY, payloadStr);
+        } catch (storageErr) {
+            console.debug('Could not persist recent creative topics:', storageErr?.message || storageErr);
+        }
     }
 
     function createCreativeToken() {
@@ -90,15 +127,31 @@
     function buildAntiRepeatClause(extraAvoid = []) {
         const recent = [...new Set([...(Array.isArray(extraAvoid) ? extraAvoid : []), ...loadRecentCreativeItems()])]
             .map((x) => String(x || '').trim())
-            .filter(Boolean)
-            .slice(0, 20);
+            .filter((x) => x && !/^https?:\/\//i.test(x))
+            .slice(0, 32);
         if (recent.length === 0) return '';
-        return `\nQUY TẮC CHỐNG TRÙNG LẶP TUYỆT ĐỐI: Không lặp lại tiêu đề, mô-típ, góc khai thác, nhân vật hoặc câu mở đầu giống các ý đã tạo trước đó: [${recent.join(' | ')}]. Phải nghĩ ra góc tiếp cận, tình huống và cách dẫn dắt HOÀN TOÀN MỚI.`;
+        return `\nQUY TẮC CHỐNG TRÙNG LẶP TUYỆT ĐỐI: Tuyệt đối KHÔNG lặp lại hoặc na ná các chủ đề, tin tức, tiêu đề đã xuất hiện trước đó: [${recent.join(' | ')}]. Phải tìm câu chuyện, sự kiện hoặc góc nhìn HOÀN TOÀN MỚI.`;
     }
 
     const inFlight = new Map();
     const cooldowns = new Map();
+    const exhaustedModels = new Set();
+    const rateLimitedUntil = new Map();
     let lastActiveTextModel = '';
+
+    function markModelRateLimited(modelName, durationMs = 62000) {
+        if (modelName) rateLimitedUntil.set(modelName, Date.now() + durationMs);
+    }
+
+    function isModelCoolingDown(modelName) {
+        const until = rateLimitedUntil.get(modelName) || 0;
+        if (!until) return false;
+        if (Date.now() >= until) {
+            rateLimitedUntil.delete(modelName);
+            return false;
+        }
+        return true;
+    }
 
     // Concurrency Queue to avoid blasting 10+ simultaneous API calls
     let activeCount = 0;
@@ -148,6 +201,123 @@
         return (App.store.getState().apiKey || '').trim();
     }
 
+    function getProxyUrl() {
+        return (App.store.getState().proxyUrl || '').trim().replace(/\/+$/, '');
+    }
+
+    function hasGeminiAuth(apiKeyOverride) {
+        const key = apiKeyOverride !== undefined ? String(apiKeyOverride).trim() : getApiKey();
+        return Boolean(key || getProxyUrl());
+    }
+
+    function buildGeminiUrl(subPath) {
+        const cleanSub = String(subPath || '').replace(/^\/+/, '');
+        const proxy = getProxyUrl();
+        if (proxy) {
+            return `${proxy}/v1beta/${cleanSub}`;
+        }
+        return `https://generativelanguage.googleapis.com/v1beta/${cleanSub}`;
+    }
+
+    function buildGeminiHeaders(apiKey, extra = {}) {
+        const headers = { 'Content-Type': 'application/json', ...extra };
+        if (apiKey) headers['x-goog-api-key'] = apiKey;
+        return headers;
+    }
+
+    function getOpenAiKey() {
+        return (App.store.getState().openaiKey || '').trim();
+    }
+
+    async function callOpenAiChatWithGeminiPayload(payload, { model = 'gpt-4o-mini', openaiKeyOverride, signal, timeoutMs } = {}) {
+        const cleanKey = openaiKeyOverride !== undefined ? String(openaiKeyOverride).trim() : getOpenAiKey();
+        if (!cleanKey) {
+            throw new ApiError('INVALID_API_KEY', 'Bạn chưa nhập OpenAI API Key (sk-...). Hãy nhập trong tab Brand Kit & Cài Đặt hoặc dùng nút Mở ChatGPT Free.');
+        }
+        const chatUrl = OPENAI_CHAT_URL || 'https://api.openai.com/v1/chat/completions';
+        const effectiveTimeout = Number(timeoutMs) || API_POLICY.REQUEST_TIMEOUT_MS || 28000;
+        const userParts = Array.isArray(payload?.contents?.[0]?.parts)
+            ? payload.contents[0].parts.map((p) => p?.text || '').filter(Boolean).join('\n')
+            : '';
+        const genCfg = payload?.generationConfig || {};
+        const wantsJson = Boolean(genCfg.responseSchema || genCfg.responseMimeType === 'application/json');
+        const systemPrompt = wantsJson
+            ? 'Bạn là trợ lý sáng tạo nội dung chuyên nghiệp. LUÔN trả về DUY NHẤT 1 đối tượng hoặc mảng JSON hợp lệ khớp đúng tất cả tên trường được yêu cầu trong prompt, không viết markdown hay giải thích thêm.'
+            : 'Bạn là trợ lý sáng tạo nội dung chuyên nghiệp.';
+
+        const body = {
+            model: /^gpt-/i.test(model) ? model : 'gpt-4o-mini',
+            messages: [
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: userParts + (wantsJson ? '\n\nCHỈ TRẢ VỀ JSON HỢP LỆ (đúng cấu trúc trường đã nêu).' : '') }
+            ],
+            ...(Number.isFinite(genCfg.maxOutputTokens) && !/^gpt-5/i.test(model) ? { max_tokens: Math.max(64, genCfg.maxOutputTokens) } : {}),
+            ...(Number.isFinite(genCfg.temperature) && !/^gpt-5/i.test(model) ? { temperature: Math.min(1.2, Math.max(0, genCfg.temperature)) } : {}),
+            ...(wantsJson && genCfg.responseSchema?.type !== 'ARRAY' ? { response_format: { type: 'json_object' } } : {})
+        };
+
+        const res = await scheduleTask(
+            () =>
+                fetchWithTimeout(
+                    chatUrl,
+                    {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            Authorization: `Bearer ${cleanKey}`
+                        },
+                        body: JSON.stringify(body)
+                    },
+                    effectiveTimeout,
+                    signal
+                ),
+            signal
+        );
+
+        if (!res.ok) {
+            let msg = `OpenAI HTTP ${res.status}`;
+            try {
+                const errJson = await readJsonWithTimeout(res, 6000);
+                msg = errJson?.error?.message || msg;
+            } catch (errJsonErr) {
+                console.debug('OpenAI error body was not JSON:', errJsonErr?.message || errJsonErr);
+            }
+            const isKey = res.status === 401 || res.status === 403 || /api.?key|incorrect/i.test(msg);
+            const code = isKey ? 'INVALID_API_KEY' : res.status === 429 ? 'QUOTA_EXHAUSTED' : 'SERVER_ERROR';
+            throw new ApiError(code, `OpenAI: ${msg}`, res.status);
+        }
+
+        const data = await readJsonWithTimeout(res, Math.min(25000, effectiveTimeout));
+        const text = String(data?.choices?.[0]?.message?.content || '').trim();
+        if (!text) {
+            throw new ApiError('SERVER_ERROR', 'OpenAI GPT phản hồi rỗng.');
+        }
+        return {
+            candidates: [{ content: { parts: [{ text }] } }],
+            _provider: 'openai',
+            _model: body.model
+        };
+    }
+
+    async function testOpenAiKey(candidateKey, modelOverride = '') {
+        const clean = String(candidateKey || '').trim();
+        if (!clean) throw new ApiError('MISSING_API_KEY', 'Vui lòng nhập OpenAI API Key (sk-...)');
+        const stateModel = App.store?.getState?.().textModel || '';
+        const targetModel = /^gpt-/i.test(modelOverride || stateModel) ? (modelOverride || stateModel) : 'gpt-4o-mini';
+        const res = await callOpenAiChatWithGeminiPayload(
+            {
+                contents: [{ parts: [{ text: 'Reply with OK' }] }],
+                generationConfig: { maxOutputTokens: 64, temperature: 0.1 }
+            },
+            { model: targetModel, openaiKeyOverride: clean, timeoutMs: 18000 }
+        );
+        return {
+            ok: true,
+            provider: 'openai',
+            activeModel: res._model || targetModel
+        };
+    }
+
     async function fetchWithTimeout(url, options = {}, timeoutMs = API_POLICY.REQUEST_TIMEOUT_MS || 22000, parentSignal = null) {
         const ctrl = new AbortController();
         let timedOut = false;
@@ -190,12 +360,13 @@
         }
     }
 
-    async function fetchGeminiWithRetry(model, payload, { signal, apiKeyOverride, timeoutMs } = {}) {
+    async function fetchGeminiWithRetry(model, payload, { signal, apiKeyOverride, timeoutMs, retryOnTimeout = true } = {}) {
         const apiKey = apiKeyOverride !== undefined ? String(apiKeyOverride).trim() : getApiKey();
-        if (!apiKey) {
-            throw new ApiError('INVALID_API_KEY', 'Bạn chưa nhập Gemini API Key Free. Hãy bấm "Cài API Key" để dán key miễn phí.');
+        const proxyUrl = getProxyUrl();
+        if (!apiKey && !proxyUrl) {
+            throw new ApiError('INVALID_API_KEY', 'Bạn chưa nhập Gemini API Key hoặc Proxy URL. Hãy bấm "Cài API Key" để thiết lập.');
         }
-        const url = `${GEMINI_BASE_URL}/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const url = buildGeminiUrl(`models/${model}:generateContent`);
         const effectiveTimeout = Number(timeoutMs) || API_POLICY.REQUEST_TIMEOUT_MS || 22000;
 
         return scheduleTask(async () => {
@@ -210,7 +381,7 @@
                         url,
                         {
                             method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
+                            headers: buildGeminiHeaders(apiKey),
                             body: JSON.stringify(payload)
                         },
                         effectiveTimeout,
@@ -219,7 +390,7 @@
                 } catch (networkErr) {
                     if (networkErr.name === 'AbortError') throw networkErr;
                     if (networkErr.code === 'TIMEOUT') {
-                        if (attempt === API_POLICY.MAX_RETRIES) throw networkErr;
+                        if (!retryOnTimeout || attempt === API_POLICY.MAX_RETRIES) throw networkErr;
                         await sleep(400, signal);
                         continue;
                     }
@@ -231,7 +402,7 @@
                 }
 
                 if (response.ok) {
-                    return await readJsonWithTimeout(response, Math.min(20000, effectiveTimeout));
+                    return await readJsonWithTimeout(response, Math.max(25000, effectiveTimeout));
                 }
 
                 const status = response.status;
@@ -300,38 +471,72 @@
         cooldowns.set(actionName, now + cooldownMs);
     }
 
-    function scoreDiscoveredTextModel(id) {
+    function extractCandidateText(res) {
+        const parts = res?.candidates?.[0]?.content?.parts;
+        if (!Array.isArray(parts) || parts.length === 0) return '';
+        const answerParts = parts.filter((p) => p && !p.thought && typeof p.text === 'string' && p.text.trim());
+        if (answerParts.length > 0) {
+            return answerParts.map((p) => p.text).join('\n').trim();
+        }
+        const anyText = parts.find((p) => p && typeof p.text === 'string' && p.text.trim());
+        return anyText ? anyText.text.trim() : '';
+    }
+
+    function scoreDiscoveredTextModel(id, tier = 'fast') {
         const lower = id.toLowerCase();
-        if (lower === 'gemini-4-hydrogen') return 100;
-        if (lower === 'gemini-2.5-flash-lite') return 98;
-        if (lower === 'gemini-3.5-flash-lite') return 96;
-        if (lower === 'gemini-2.5-flash') return 94;
-        if (lower === 'gemini-3.1-flash-lite') return 92;
-        if (lower === 'gemini-4-neon') return 90;
-        if (lower === 'gemini-2.0-flash-lite') return 89;
-        if (lower === 'gemini-4-argon') return 88;
-        if (lower === 'gemini-2.0-flash') return 86;
-        if (lower.includes('flash-lite')) return 84;
-        if (lower.includes('flash')) return 80;
-        if (lower.includes('hydrogen')) return 78;
-        if (lower.startsWith('gemma-4-31b')) return 74;
-        if (lower.startsWith('gemma-4')) return 70;
-        if (lower.startsWith('gemma-3-27b')) return 68;
-        if (lower.includes('gemma')) return 62;
-        if (lower.includes('pro')) return 55;
+        const isQuality = tier === 'quality';
+        if (lower === 'gemini-4-carbon') return isQuality ? 108 : 72;
+        if (lower === 'gemini-4-neon') return isQuality ? 106 : 85;
+        if (lower === 'gemini-4-hydrogen') return isQuality ? 105 : 98;
+        if (lower === 'gemini-3.5-flash-lite') return isQuality ? 91 : 100;
+        if (lower === 'gemini-3.1-flash-lite') return isQuality ? 88 : 95;
+        if (lower.includes('hydrogen')) return isQuality ? 95 : 88;
+        if (lower.includes('neon') || lower.includes('carbon')) {
+            return isQuality ? 92 : 50;
+        }
+        if (lower.includes('flash-lite')) return 80;
+        if (lower.includes('flash')) return 75;
+        if (lower.startsWith('gemma-4-31b')) return 64;
+        if (lower.startsWith('gemma-4')) return 60;
+        if (lower.includes('gemma')) return 48;
         return 40;
     }
 
-    async function discoverAvailableTextModels(apiKey, { signal, forceRefresh = false } = {}) {
+    async function discoverAvailableTextModels(apiKey, { signal, forceRefresh = false, tier = 'fast' } = {}) {
         const cleanKey = String(apiKey || '').trim();
-        if (!cleanKey) return [];
-        const keyHash = hashString(cleanKey);
+        const proxyUrl = getProxyUrl();
+        if (!cleanKey && !proxyUrl) return [];
+        const keyHash = hashString(`${cleanKey}|${proxyUrl}|${tier}`);
         if (!forceRefresh && caches.modelsByKey.has(keyHash)) {
             return caches.modelsByKey.get(keyHash);
         }
+        const ssKey = `reels_discovered_models_v2_${keyHash}`;
+        if (!forceRefresh) {
+            try {
+                const rawCached = global.sessionStorage?.getItem(ssKey);
+                if (rawCached) {
+                    const parsed = JSON.parse(rawCached);
+                    if (Array.isArray(parsed) && parsed.length > 0) {
+                        caches.modelsByKey.set(keyHash, parsed);
+                        return parsed;
+                    }
+                }
+            } catch (ssReadErr) {
+                console.debug('SessionStorage model cache read skipped:', ssReadErr?.message || ssReadErr);
+            }
+        }
         try {
-            const url = `${GEMINI_BASE_URL}?key=${encodeURIComponent(cleanKey)}&pageSize=100`;
-            const res = await fetchWithTimeout(url, { method: 'GET' }, 8500, signal);
+            const url = buildGeminiUrl('models?pageSize=100');
+            const headers = cleanKey ? { 'x-goog-api-key': cleanKey } : {};
+            const res = await fetchWithTimeout(
+                url,
+                {
+                    method: 'GET',
+                    headers
+                },
+                8500,
+                signal
+            );
             if (!res.ok) return [];
             const data = await readJsonWithTimeout(res, 8500);
             const list = Array.isArray(data?.models) ? data.models : [];
@@ -340,8 +545,13 @@
                 .filter((m) => Array.isArray(m?.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
                 .map((m) => String(m.name || '').replace(/^models\//, '').trim())
                 .filter((id) => id && !excludedRx.test(id))
-                .sort((a, b) => scoreDiscoveredTextModel(b) - scoreDiscoveredTextModel(a));
+                .sort((a, b) => scoreDiscoveredTextModel(b, tier) - scoreDiscoveredTextModel(a, tier));
             caches.modelsByKey.set(keyHash, filtered);
+            try {
+                global.sessionStorage?.setItem(ssKey, JSON.stringify(filtered));
+            } catch (ssWriteErr) {
+                console.debug('SessionStorage model cache write skipped:', ssWriteErr?.message || ssWriteErr);
+            }
             return filtered;
         } catch (err) {
             if (err.name === 'AbortError') throw err;
@@ -351,13 +561,16 @@
 
     function adaptPayloadForModel(modelName, payload) {
         const isGemma = /^gemma-/i.test(String(modelName || ''));
-        if (!isGemma || !payload?.generationConfig) return payload;
+        if (!isGemma) return payload;
+        const nextPayload = { ...payload };
+        delete nextPayload.tools;
+        if (!payload?.generationConfig) return nextPayload;
         const nextConfig = { ...payload.generationConfig };
         const wantsJson = Boolean(nextConfig.responseSchema || nextConfig.responseMimeType === 'application/json');
         delete nextConfig.responseSchema;
         delete nextConfig.responseMimeType;
         if (!wantsJson || !Array.isArray(payload.contents) || payload.contents.length === 0) {
-            return { ...payload, generationConfig: nextConfig };
+            return { ...nextPayload, generationConfig: nextConfig };
         }
         const nextContents = payload.contents.map((c, idx) => {
             if (idx !== 0 || !Array.isArray(c.parts) || c.parts.length === 0) return c;
@@ -367,24 +580,51 @@
             const nextParts = c.parts.map((p, pIdx) => (pIdx === 0 && typeof p.text === 'string' ? { ...p, text: p.text + jsonGuard } : p));
             return { ...c, parts: nextParts };
         });
-        return { ...payload, contents: nextContents, generationConfig: nextConfig };
+        return { ...nextPayload, contents: nextContents, generationConfig: nextConfig };
     }
 
-    async function fetchTextWithFallback(payload, { signal, apiKeyOverride, timeoutMs, maxAttempts = 3 } = {}) {
+    async function fetchTextWithFallback(payload, { signal, apiKeyOverride, timeoutMs, maxAttempts = 7, tier = 'fast' } = {}) {
+        const st = App.store?.getState?.() || {};
+        const aiProvider = st.aiProvider || 'auto';
+        const preferred = st.textModel || 'auto';
         const activeKey = apiKeyOverride !== undefined ? String(apiKeyOverride).trim() : getApiKey();
-        if (!activeKey) {
-            throw new ApiError('INVALID_API_KEY', 'Bạn chưa nhập Gemini API Key Free. Hãy bấm "Cài API Key" để dán key miễn phí.');
-        }
-        const preferred = App.store?.getState?.().textModel || 'auto';
-        const cachedDiscovered = caches.modelsByKey.get(hashString(activeKey)) || [];
-        const staticCandidates = [MODELS.TEXT, ...(MODELS.TEXT_FALLBACKS || [])];
+        const proxyUrl = getProxyUrl();
+        const openAiKey = getOpenAiKey();
 
-        // When available models are already discovered for this key, prioritize them directly instead of wasting time on missing names
+        const forceOpenAi =
+            apiKeyOverride === undefined &&
+            (aiProvider === 'openai' || /^gpt-/i.test(preferred) || (aiProvider === 'auto' && !activeKey && !proxyUrl && Boolean(openAiKey)));
+
+        if (forceOpenAi) {
+            const gptModel = /^gpt-/i.test(preferred) ? preferred : 'gpt-4o-mini';
+            const gptRes = await callOpenAiChatWithGeminiPayload(payload, {
+                model: gptModel,
+                signal,
+                timeoutMs
+            });
+            lastActiveTextModel = gptRes._model || gptModel;
+            return gptRes;
+        }
+
+        if (!activeKey && !proxyUrl) {
+            throw new ApiError('INVALID_API_KEY', 'Bạn chưa nhập Gemini API Key, Proxy URL hoặc OpenAI API Key. Hãy cài Key trong tab "Brand Kit & Key" hoặc dùng nút "Prompt ChatGPT Free".');
+        }
+        const cacheKey = hashString(`${activeKey}|${proxyUrl}|${tier}`);
+        let cachedDiscovered = caches.modelsByKey.get(cacheKey) || [];
+        if (cachedDiscovered.length === 0) {
+            cachedDiscovered = await discoverAvailableTextModels(activeKey, { signal, tier }).catch(() => []);
+        }
+        const staticCandidates = tier === 'quality'
+            ? [MODELS.TEXT_PRO || 'gemini-4-hydrogen', MODELS.TEXT, ...(MODELS.TEXT_FALLBACKS || [])]
+            : [MODELS.TEXT, ...(MODELS.TEXT_FALLBACKS || [])];
+
+        // Prioritize models actually discovered on this API key to avoid 404/paid-only loops
         const initialList = cachedDiscovered.length > 0
             ? [
                   preferred && preferred !== 'auto' ? preferred : null,
                   lastActiveTextModel && cachedDiscovered.includes(lastActiveTextModel) ? lastActiveTextModel : null,
-                  ...cachedDiscovered.slice(0, 8)
+                  ...cachedDiscovered.slice(0, 8),
+                  ...staticCandidates
               ]
             : [
                   preferred && preferred !== 'auto' ? preferred : null,
@@ -394,14 +634,29 @@
 
         const tried = new Set();
         const queue = [];
-        initialList.filter(Boolean).forEach((m) => {
-            if (!queue.includes(m)) queue.push(m);
+        const cooledQueue = [];
+        initialList.filter((m) => Boolean(m) && !exhaustedModels.has(m)).forEach((m) => {
+            if (isModelCoolingDown(m)) {
+                if (!cooledQueue.includes(m)) cooledQueue.push(m);
+            } else if (!queue.includes(m)) {
+                queue.push(m);
+            }
         });
+        cooledQueue
+            .sort((a, b) => (rateLimitedUntil.get(a) || 0) - (rateLimitedUntil.get(b) || 0))
+            .forEach((m) => {
+                if (!queue.includes(m)) queue.push(m);
+            });
+        if (queue.length === 0) {
+            initialList.filter(Boolean).forEach((m) => {
+                if (!queue.includes(m)) queue.push(m);
+            });
+        }
 
         let lastErr = null;
         let didDiscoverLive = cachedDiscovered.length > 0;
         const perCallTimeout = Number(timeoutMs) || API_POLICY.REQUEST_TIMEOUT_MS || 22000;
-        const maxWallMs = Math.max(perCallTimeout * 2.2, 48000);
+        const maxWallMs = Math.max(perCallTimeout * 2.6, 105000);
         const loopStartAt = Date.now();
         let attemptCount = 0;
 
@@ -419,36 +674,39 @@
                 const res = await fetchGeminiWithRetry(modelName, adaptedPayload, {
                     signal,
                     apiKeyOverride,
-                    timeoutMs: perCallTimeout
+                    timeoutMs: perCallTimeout,
+                    retryOnTimeout: queue.length <= 1
                 });
                 lastActiveTextModel = modelName;
                 return res;
             } catch (err) {
                 if (err.name === 'AbortError' || err.code === 'INVALID_API_KEY') throw err;
+                if (err.code === 'QUOTA_EXHAUSTED') {
+                    exhaustedModels.add(modelName);
+                } else if (err.code === 'RATE_LIMITED') {
+                    markModelRateLimited(modelName, 62000);
+                }
                 lastErr = err;
                 const shouldFallback =
-                    err.status === 404 ||
                     err.status === 400 ||
+                    err.status === 404 ||
                     err.status === 429 ||
                     err.status === 500 ||
                     err.status === 502 ||
                     err.status === 503 ||
                     err.status === 504 ||
-                    err.code === 'BAD_REQUEST' ||
                     err.code === 'TIMEOUT' ||
                     err.code === 'QUOTA_EXHAUSTED' ||
                     err.code === 'RATE_LIMITED' ||
-                    err.code === 'NETWORK_ERROR' ||
                     err.code === 'SERVER_ERROR';
 
-                if (!didDiscoverLive && shouldFallback) {
+                if (!didDiscoverLive && (err.status === 404 || err.status === 429 || err.code === 'QUOTA_EXHAUSTED')) {
                     didDiscoverLive = true;
-                    const discovered = await discoverAvailableTextModels(activeKey, { signal });
+                    const discovered = await discoverAvailableTextModels(activeKey, { signal, tier });
                     if (discovered.length > 0) {
-                        // Prune remaining untested static names that do not exist on this key
                         queue.length = idx + 1;
                         discovered.slice(0, 8).forEach((dm) => {
-                            if (!tried.has(dm) && !queue.includes(dm)) queue.push(dm);
+                            if (!tried.has(dm) && !exhaustedModels.has(dm) && !queue.includes(dm)) queue.push(dm);
                         });
                     }
                 }
@@ -464,14 +722,19 @@
 
     async function testApiKey(candidateKey) {
         const clean = String(candidateKey || '').trim();
-        if (!clean) throw new ApiError('MISSING_API_KEY', 'Vui lòng nhập API Key');
+        const proxyUrl = getProxyUrl();
+        if (!clean && !proxyUrl) throw new ApiError('MISSING_API_KEY', 'Vui lòng nhập API Key hoặc cấu hình Backend Proxy URL');
 
         const discoveredModels = await discoverAvailableTextModels(clean, { forceRefresh: true });
         const payload = {
             contents: [{ parts: [{ text: 'Reply with OK' }] }],
-            generationConfig: { maxOutputTokens: 8 }
+            generationConfig: { maxOutputTokens: 256, temperature: 0.1 }
         };
-        await fetchTextWithFallback(payload, { apiKeyOverride: clean });
+        const res = await fetchTextWithFallback(payload, { apiKeyOverride: clean });
+        const replyText = extractCandidateText(res);
+        if (!replyText) {
+            throw new ApiError('SERVER_ERROR', 'API phản hồi rỗng. Vui lòng thử lại hoặc đổi model khác trong Cài đặt.');
+        }
         return {
             ok: true,
             activeModel: lastActiveTextModel || MODELS.TEXT,
@@ -481,6 +744,7 @@
 
     const TONE_GUIDES = {
         viral: 'Phong cách TRIỆU VIEW BẮT TREND: Hook cực gắt dưới 15 từ đánh thẳng vào sai lầm/bí mật/tình huống thực tế; văn nói đời thường gãy gọn ("Khoan đã...", "Nghe vô lý nhưng..."); có bước ngoặt bất ngờ ở cảnh cuối; CTA đặt câu hỏi kích thích bình luận.',
+        'comedy-45s': 'Phong cách KỂ CHUYỆN HÀI ĐỜI THƯỜNG (CHUYỆN GÌ CŨNG KỂ): Kể chuyện đời thường theo cách không bình thường — hài hước, gần gũi, châm biếm nhẹ nhàng mà thâm thúy theo cấu trúc: Mở đầu hook -> Tình huống -> Cao trào -> Punchline -> Câu hỏi kết (giãn đủ số cảnh và số từ theo thời lượng mục tiêu).',
         funny: 'Phong cách HÀI XÉO XẮT / GEN Z: Tự trào, lầy lội, duyên dáng nhưng văn minh; câu ngắn tung hứng với bạn thân; CTA rủ bạn bè vào điểm danh.',
         drama: 'Phong cách CẢNH BÁO / KỊCH TÍNH: Mở đầu khẩn cấp gây chú ý ("Dừng lại 3 giây nếu bạn đang..."); chỉ rõ rủi ro mất tiền/sức khỏe có căn cứ thực tế; giải pháp an toàn; CTA nhắc người thân lưu ý.',
         healing: 'Phong cách TÂM SỰ / CHỮA LÀNH: Thủ thỉ gần gũi, chạm đúng nỗi lòng người đi làm/người trẻ; hình ảnh đời thường ấm áp; CTA tạo cảm giác được lắng nghe.'
@@ -489,185 +753,6 @@
     const CREATOR_ETHICS_AND_POLICY_RULE = `NGUYÊN TẮC CREATOR CHUYÊN NGHIỆP (BẮT BUỘC TUÂN THỦ):
 - CHỐNG TIN GIẢ & SAI SỰ THẬT: Tuyệt đối KHÔNG tự bịa số liệu thống kê, tỷ lệ phần trăm giả ("98,7% chuyên gia...", "Đại học X vừa công bố...") hay trích dẫn nghiên cứu không có thật; nếu chia sẻ mẹo/kinh nghiệm, diễn đạt trung thực ("nhiều người thường gặp", "một thói quen hữu ích", "theo kinh nghiệm thực tế").
 - TUÂN THỦ CHÍNH SÁCH FACEBOOK REELS / TIKTOK / YOUTUBE SHORTS: Tuyệt đối KHÔNG cam kết chữa bệnh 100%, KHÔNG hứa làm giàu phi thực tế ("lãi 100%, không rủi ro"), KHÔNG kích động thù ghét/bạo lực, KHÔNG dụ tương tác spam ("tag 5 người nhận quà", "không follow sẽ xui").`;
-
-    async function dumpFreshScripts({ existingTitles, category, categoryLabel, customTopic = '', tone = 'viral', durationTarget = '30s', count = 5, signal }) {
-        if (!getApiKey()) {
-            throw new ApiError('INVALID_API_KEY', 'Bạn chưa nhập Gemini API Key Free. Hãy bấm "Cài API Key" để dán key miễn phí.');
-        }
-        const durKey = String(durationTarget || '30s');
-        const creativeSeed = createCreativeToken();
-        return dedupedCall(`dumpScripts:${category}:${tone}:${durKey}:${creativeSeed}`, async () => {
-            checkCooldown('dumpScripts', API_POLICY.DUMP_COOLDOWN_MS);
-
-            const isLong = durKey === '1m' || durKey === '2m' || durKey === '3m';
-            const targetCount = isLong ? (durKey === '1m' ? 4 : 3) : Math.max(3, Math.min(6, parseInt(count, 10) || 5));
-            const bodyIdeaGuide = durKey === '3m'
-                ? 'Đúng 22–28 ý chi tiết (mỗi ý 14–22 từ, dùng ký tự "• " đầu dòng), triển khai sâu bối cảnh, ví dụ thực tế, phân tích đa chiều & cao trào (~3 phút đọc)'
-                : durKey === '2m'
-                    ? 'Đúng 15–20 ý chi tiết (mỗi ý 14–20 từ, dùng ký tự "• " đầu dòng), triển khai có dẫn chứng, ví dụ & bước ngoặt (~2 phút đọc)'
-                    : durKey === '1m'
-                        ? 'Đúng 10–13 ý mạch lạc (mỗi ý 12–18 từ, dùng ký tự "• " đầu dòng), có cao trào và bước ngoặt rõ ràng (~1 phút đọc)'
-                        : 'Đúng 5–6 ý ngắn (mỗi ý 12–20 từ, dùng ký tự "• " đầu dòng), nhịp cuốn, có cao trào hoặc bước ngoặt bất ngờ ở cuối';
-            const durExample = durKey === '3m' ? '"2m50s", "3m10s"' : durKey === '2m' ? '"1m55s", "2m15s"' : durKey === '1m' ? '"58s", "1m10s"' : '"28s", "32s"';
-
-            const toneRule = TONE_GUIDES[tone] || TONE_GUIDES.viral;
-            const cleanCustom = String(customTopic || '').trim();
-            const antiRepeat = buildAntiRepeatClause(existingTitles);
-
-            const categoryContext = cleanCustom
-                ? `CHỦ ĐỀ TRỌNG TÂM DO NGƯỜI DÙNG YÊU CẦU: "${cleanCustom}". Hãy tự sáng tạo ${targetCount} góc nhìn hoàn toàn mới mẻ, chưa từng lặp lại xoay quanh chủ đề này (mã sáng tạo ${creativeSeed}).`
-                : category !== 'all'
-                    ? `Tự do sáng tạo ${targetCount} câu chuyện/góc tiếp cận hoàn toàn mới lạ thuộc ngách "${categoryLabel || category}" (mã sáng tạo ${creativeSeed}).`
-                    : `Hãy tự do sáng tạo ${targetCount} chủ đề HOÀN TOÀN NGẪU NHIÊN, ĐỘC ĐÁO, ĐA DẠNG LĨNH VỰC (mỗi kịch bản một ngành nghề/tình huống đời sống/tâm lý/khoa học/mẹo thực tế bất ngờ khác nhau — mã sáng tạo ${creativeSeed}).`;
-
-            const prompt = `Bạn là Creative Director chuyên viết kịch bản Facebook Reels / TikTok / YouTube Shorts triệu view tại Việt Nam với nguồn ý tưởng vô tận.
-Hãy sáng tạo ĐÚNG ${targetCount} kịch bản HOÀN TOÀN MỚI LẠ, ĐỘT PHÁ, ĐỜI THỰC, ĐỌC LÊN NGHE NHƯ NGƯỜI THẬT KỂ CHUYỆN (tuyệt đối CẤM văn phong sách giáo khoa, sáo rỗng hay lặp lại ý cũ).
-${toneRule}
-${CREATOR_ETHICS_AND_POLICY_RULE}
-${categoryContext}
-${antiRepeat}
-QUY TẮC BẮT BUỘC:
-- Hook (3 giây đầu): Tối đa 16 từ, đánh thẳng vào tình huống đời thật, drama nghề nghiệp, sai lầm mất tiền hoặc POV ai cũng từng dính.
-- Body: ${bodyIdeaGuide}.
-- CTA: Đặt câu hỏi mở kích thích đồng nghiệp/người cùng ngành/người xem vào bình luận hoặc tag nhau.
-- category: Chọn đúng 1 trong 10 giá trị: "office", "career", "finance", "humor", "lifehack", "warning", "reminder", "music", "vlog", "bts".
-- duration: Ví dụ ${durExample}.
-- viralScore: Từ "94%" đến "99%".
-- hashtags: 4-5 hashtag tiếng Việt không dấu.
-- Trả về đúng JSON Array gồm ${targetCount} object với các trường: title, category, duration, viralScore, hook, body, cta, hashtags.`;
-
-            const payload = {
-                contents: [{ parts: [{ text: prompt }] }],
-                generationConfig: {
-                    temperature: 1.08,
-                    topP: 0.95,
-                    responseMimeType: 'application/json',
-                    responseSchema: {
-                        type: 'ARRAY',
-                        items: {
-                            type: 'OBJECT',
-                            properties: {
-                                title: { type: 'STRING' },
-                                category: { type: 'STRING' },
-                                duration: { type: 'STRING' },
-                                viralScore: { type: 'STRING' },
-                                hook: { type: 'STRING' },
-                                body: { type: 'STRING' },
-                                cta: { type: 'STRING' },
-                                hashtags: { type: 'STRING' }
-                            },
-                            required: ['title', 'category', 'duration', 'viralScore', 'hook', 'body', 'cta', 'hashtags']
-                        }
-                    }
-                }
-            };
-
-            const result = await fetchTextWithFallback(payload, { signal, timeoutMs: isLong ? 55000 : 28000 });
-            const rawText = result?.candidates?.[0]?.content?.parts?.[0]?.text;
-            if (!rawText) throw new ApiError('EMPTY_RESPONSE', 'Không nhận được phản hồi kịch bản từ AI');
-            const parsed = safeExtractJsonFromText(rawText);
-            if (!Array.isArray(parsed)) throw new ApiError('INVALID_JSON', 'Dữ liệu AI trả về không đúng định dạng mảng kịch bản');
-            recordCreativeItems(parsed.flatMap((x) => [x?.title, x?.hook]));
-            return parsed;
-        });
-    }
-
-    async function enhanceStorytelling({ title, draftLines, tone = 'viral', targetCount = 5, onProgress = null, signal }) {
-        checkCooldown('rewriteStory', API_POLICY.REWRITE_COOLDOWN_MS);
-
-        const count = Math.max(5, Math.min(65, parseInt(targetCount, 10) || 5));
-        const toneRule = TONE_GUIDES[tone] || TONE_GUIDES.viral;
-        const CHUNK_SIZE = 15;
-        const wordPace = count >= 14 ? '14–22 từ (~4 giây/cảnh để người xem nghe sâu và cuốn hút)' : '12–20 từ (~2.5–3 giây/cảnh)';
-        const creativeSeed = createCreativeToken();
-        const antiRepeat = buildAntiRepeatClause([title, ...(draftLines || []).slice(0, 2)]);
-
-        return dedupedCall(`rewrite:${tone}:${count}:${creativeSeed}`, async () => {
-            if (count <= 16) {
-                const prompt = `Bạn là biên kịch triệu view chuyên viết lời bình (voice-over) nhiều phân cảnh cho Facebook Reels / TikTok tại Việt Nam (mã sáng tạo ${creativeSeed}).
-Hãy viết lại & nâng tầm kịch bản sau thành ĐÚNG ${count} đoạn lời thoại HOÀN TOÀN MỚI MẺ, bất ngờ, VĂN NÓI ĐỜI THƯỜNG thật cuốn, có cao trào và góc kể chuyện độc đáo khác hẳn bản nháp cũ (TUYỆT ĐỐI CẤM văn sách giáo khoa hay viết na ná bản gốc).
-${toneRule}
-${CREATOR_ETHICS_AND_POLICY_RULE}
-${antiRepeat}
-
-Tiêu đề: "${title}"
-Ý tưởng gốc:
-${draftLines.join('\n')}
-
-Yêu cầu nghiêm ngặt cho ĐÚNG ${count} cảnh (mỗi cảnh ${wordPace}):
-- Cảnh 1 (Hook 3 giây đầu): Mở đầu gây tò mò cực mạnh theo một góc tiếp cận mới hoàn toàn khiến người lướt phải khựng lại.
-- Các cảnh giữa (Cảnh 2 đến Cảnh ${count - 1}): Chia nhỏ diễn biến thành từng bước / từng tình huống chi tiết tăng dần cảm xúc, có cú ngoặt bất ngờ ở đoạn 2/3 cuối.
-- Cảnh ${count} (Chốt & CTA): Kết luận đắt giá hoặc đặt câu hỏi mở kích thích comment / theo dõi tiếp.`;
-
-                const payload = {
-                    contents: [{ parts: [{ text: prompt }] }],
-                    generationConfig: {
-                        temperature: 1.05,
-                        topP: 0.95,
-                        responseMimeType: 'application/json',
-                        responseSchema: { type: 'ARRAY', items: { type: 'STRING' } }
-                    }
-                };
-                const result = await fetchTextWithFallback(payload, { signal, timeoutMs: count >= 12 ? 45000 : 26000 });
-                const raw = result?.candidates?.[0]?.content?.parts?.[0]?.text;
-                const parsed = safeExtractJsonFromText(raw);
-                if (!Array.isArray(parsed) || parsed.length < Math.min(count, 4)) {
-                    throw new ApiError('INVALID_JSON', `AI chưa trả về đủ ${count} phân cảnh lời thoại`);
-                }
-                const out = parsed.slice(0, count).map((s) => String(s || '').trim()).filter(Boolean);
-                recordCreativeItems(out.slice(0, 2));
-                return out;
-            }
-
-            // Long-form multi-part storytelling (>16 scenes / 1-5 phút)
-            const totalParts = Math.ceil(count / CHUNK_SIZE);
-            const allScenes = [];
-            for (let partIdx = 0; partIdx < totalParts; partIdx++) {
-                const remain = count - allScenes.length;
-                const partNeed = Math.min(CHUNK_SIZE, remain);
-                const isFirst = partIdx === 0;
-                const isLast = partIdx === totalParts - 1;
-                const tailCtx = allScenes.slice(-3).map((s, idx) => `${allScenes.length - Math.min(3, allScenes.length) + idx + 1}. "${s}"`).join('\n');
-                if (onProgress) onProgress(partIdx + 1, totalParts, allScenes.length, count);
-
-                const partPrompt = `Bạn là biên kịch video dài (1–5 phút) chuyên viết lời bình kể chuyện cuốn hút cho Facebook Reels / YouTube Shorts / TikTok (mã sáng tạo ${creativeSeed}).
-Tiêu đề: "${title}"
-Ý tưởng gốc:
-${draftLines.join('\n')}
-${toneRule}
-${CREATOR_ETHICS_AND_POLICY_RULE}
-
-ĐÂY LÀ PHẦN ${partIdx + 1}/${totalParts} của kịch bản tổng ${count} cảnh (mỗi cảnh ${wordPace}).
-${isFirst
-    ? `- Cảnh 1 phải là Hook 3 giây cực cuốn theo góc kể hoàn toàn mới; các cảnh còn lại mở đầu câu chuyện, đặt vấn đề và triển khai lớp lang đầu tiên. KHÔNG viết câu chào kết CTA ở phần này.`
-    : `- Các cảnh ngay trước đó vừa nói:\n${tailCtx}\n- HÃY VIẾT TIẾP LIỀN MẠCH từ ý cuối trên, đào sâu ví dụ thực tế / phân tích chi tiết / cú twist mới, TUYỆT ĐỐI KHÔNG lặp lại nội dung đã nói.${isLast ? ' Cảnh cuối cùng chốt thông điệp đắt giá & CTA bình luận/theo dõi.' : ' KHÔNG viết CTA kết video vì còn phần tiếp theo.'}`}
-Trả về đúng JSON Array gồm ${partNeed} chuỗi lời thoại tiếng Việt tự nhiên.`;
-
-                const payload = {
-                    contents: [{ parts: [{ text: partPrompt }] }],
-                    generationConfig: {
-                        temperature: 1.02,
-                        topP: 0.95,
-                        responseMimeType: 'application/json',
-                        responseSchema: { type: 'ARRAY', items: { type: 'STRING' } }
-                    }
-                };
-                const res = await fetchTextWithFallback(payload, { signal, timeoutMs: 50000 });
-                const raw = res?.candidates?.[0]?.content?.parts?.[0]?.text;
-                const parsed = safeExtractJsonFromText(raw);
-                if (!Array.isArray(parsed) || parsed.length < 2) {
-                    if (allScenes.length >= 6) break;
-                    throw new ApiError('INVALID_JSON', `AI chưa trả về đủ Phần ${partIdx + 1}/${totalParts}`);
-                }
-                parsed.slice(0, partNeed).forEach((s) => {
-                    const clean = String(s || '').trim();
-                    if (clean) allScenes.push(clean);
-                });
-            }
-            recordCreativeItems(allScenes.slice(0, 2));
-            return allScenes.slice(0, count);
-        });
-    }
 
     async function generateConnectedSeries({ topic, episodeCount = 5, scenesPerEp = 8, tone = 'viral', signal }) {
         checkCooldown('generateSeries', API_POLICY.DUMP_COOLDOWN_MS);
@@ -722,9 +807,9 @@ QUY TẮC TIẾP NỐI CỐT TRUYỆN BẮT BUỘC:
             }
         };
 
-        return dedupedCall(`series:${tone}:${epCount}:${scCount}:${creativeSeed}`, async () => {
+        return dedupedCall(`series:${tone}:${epCount}:${scCount}:${hashString(topic || '')}`, async () => {
             const result = await fetchTextWithFallback(payload, { signal, timeoutMs: scCount >= 14 ? 60000 : 35000 });
-            const raw = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+            const raw = extractCandidateText(result);
             const parsed = safeExtractJsonFromText(raw);
             if (!parsed || !Array.isArray(parsed.episodes) || parsed.episodes.length === 0) {
                 throw new ApiError('INVALID_JSON', 'AI chưa trả về đúng cấu trúc chuỗi Seri');
@@ -794,9 +879,9 @@ Trả về đúng 1 JSON object có:
             }
         };
 
-        return dedupedCall(`next-ep:${nextEpNum}:${creativeSeed}`, async () => {
+        return dedupedCall(`next-ep:${nextEpNum}:${hashString(seriesTitle || '')}`, async () => {
             const result = await fetchTextWithFallback(payload, { signal });
-            const raw = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+            const raw = extractCandidateText(result);
             const ep = safeExtractJsonFromText(raw);
             if (!ep || !ep.title) throw new ApiError('INVALID_JSON', 'Không nhận được tập tiếp theo từ AI');
             return {
@@ -811,178 +896,33 @@ Trả về đúng 1 JSON object có:
         });
     }
 
-    async function dumpTopicToStudioContent({ keyword, tone = 'viral', targetCount = 8, onProgress = null, signal } = {}) {
-        const cleanKw = String(keyword || '').trim();
-        if (!cleanKw) {
-            throw new ApiError('EMPTY_KEYWORD', 'Vui lòng nhập từ khóa chủ đề trước khi AI dump nội dung.');
+    function describeAspectFraming(aspectRatio = '9:16') {
+        const key = String(aspectRatio || '9:16').trim();
+        if (key === '16:9') {
+            return { key: '16:9', orientation: 'widescreen horizontal 16:9', target: 'YouTube 16:9 / Facebook Watch' };
         }
-        const count = Math.max(5, Math.min(65, parseInt(targetCount, 10) || 8));
-        const toneRule = TONE_GUIDES[tone] || TONE_GUIDES.viral;
-        const creativeSeed = createCreativeToken();
-        const antiRepeat = buildAntiRepeatClause();
-
-        const CHUNK_SIZE = 15;
-        const wordPace = count >= 14 ? '14–22 từ (~4 giây/cảnh để đủ chiều sâu thời lượng dài)' : '10–20 từ (~2–3 giây/cảnh)';
-
-        return dedupedCall(`kw-studio:${tone}:${count}:${creativeSeed}`, async () => {
-            if (!getApiKey()) {
-                throw new ApiError('INVALID_API_KEY', 'Bạn chưa nhập Gemini API Key Free. Hãy bấm "Cài API Key" để dán key miễn phí.');
-            }
-            checkCooldown('dumpKeywordStudio', API_POLICY.REWRITE_COOLDOWN_MS);
-
-            if (count <= 16) {
-                const prompt = `Bạn là Đạo Diễn & Biên Kịch Video (Facebook Reels / TikTok / YouTube Shorts) hàng đầu Việt Nam (mã sáng tạo ${creativeSeed}).
-Từ khóa / Chủ đề người dùng nhập: "${cleanKw}"
-${toneRule}
-${CREATOR_ETHICS_AND_POLICY_RULE}
-${antiRepeat}
-
-NHIỆM VỤ:
-Dựa hoàn toàn vào từ khóa "${cleanKw}", tự sáng tạo ngay 1 kịch bản video HOÀN TOÀN MỚI LẠ theo một góc tiếp cận độc đáo chưa từng trùng lặp, văn nói tự nhiên đời thường, cuốn hút từ giây đầu tiên và khớp nhịp hoạt hình 2D:
-1. "title": Tiêu đề cực hút (tối đa 12 từ).
-2. "scenes": Mảng ĐÚNG ${count} câu lời thoại nối tiếp nhau theo diễn biến (mỗi câu ${wordPace}, có Hook cảnh 1 -> Thân bài/ví dụ thực tế/so sánh chi tiết -> Chốt & CTA đặt câu hỏi ở cảnh cuối).
-3. "caption": Caption 2–3 đoạn ngắn sẵn sàng copy đăng video.
-4. "hashtags": 5–7 hashtag tiếng Việt không dấu sát từ khóa "${cleanKw}".`;
-
-                const payload = {
-                    contents: [{ parts: [{ text: prompt }] }],
-                    generationConfig: {
-                        temperature: 1.05,
-                        topP: 0.95,
-                        responseMimeType: 'application/json',
-                        responseSchema: {
-                            type: 'OBJECT',
-                            properties: {
-                                title: { type: 'STRING' },
-                                scenes: { type: 'ARRAY', items: { type: 'STRING' } },
-                                caption: { type: 'STRING' },
-                                hashtags: { type: 'STRING' }
-                            },
-                            required: ['title', 'scenes', 'caption', 'hashtags']
-                        }
-                    }
-                };
-
-                const res = await fetchTextWithFallback(payload, { signal, timeoutMs: count >= 12 ? 45000 : 26000 });
-                const raw = res?.candidates?.[0]?.content?.parts?.[0]?.text;
-                const parsed = safeExtractJsonFromText(raw);
-                if (!parsed || !Array.isArray(parsed.scenes) || parsed.scenes.length < 3) {
-                    throw new ApiError('INVALID_JSON', 'AI chưa trả về đủ các phân cảnh nội dung cho từ khóa này.');
-                }
-                const scenes = parsed.scenes.slice(0, count).map((s) => String(s || '').trim()).filter(Boolean);
-                const caption = String(parsed.caption || '').trim();
-                const hashtags = String(parsed.hashtags || '').trim();
-                const out = {
-                    title: String(parsed.title || cleanKw).trim(),
-                    scenes,
-                    caption,
-                    hashtags,
-                    fullPost: [caption, hashtags].filter(Boolean).join('\n\n').trim()
-                };
-                recordCreativeItems([out.title, scenes[0]]);
-                return out;
-            }
-
-            // Long-form script (>16 scenes, 1-5 phút): split into cohesive story chapters
-            const totalParts = Math.ceil(count / CHUNK_SIZE);
-            let resolvedTitle = cleanKw;
-            let resolvedCaption = '';
-            let resolvedHashtags = '';
-            const allScenes = [];
-
-            for (let partIdx = 0; partIdx < totalParts; partIdx++) {
-                const remain = count - allScenes.length;
-                const partNeed = Math.min(CHUNK_SIZE, remain);
-                const isFirst = partIdx === 0;
-                const isLast = partIdx === totalParts - 1;
-                if (onProgress) onProgress(partIdx + 1, totalParts, allScenes.length, count);
-
-                const tailCtx = allScenes.slice(-3).map((s, idx) => `${allScenes.length - Math.min(3, allScenes.length) + idx + 1}. "${s}"`).join('\n');
-                const partPrompt = isFirst
-                    ? `Bạn là Đạo Diễn & Biên Kịch Video Kể Chuyện Thời Lượng Dài (1–5 phút) hàng đầu Việt Nam (mã sáng tạo ${creativeSeed}).
-Từ khóa / Chủ đề: "${cleanKw}"
-${toneRule}
-${CREATOR_ETHICS_AND_POLICY_RULE}
-${antiRepeat}
-
-ĐÂY LÀ PHẦN 1/${totalParts} của video tổng ${count} phân cảnh (~${Math.round((count * 4.2) / 60 * 10) / 10} phút):
-- Hãy viết "title", "caption", "hashtags", và "scenes" gồm ĐÚNG ${partNeed} câu lời thoại mở đầu theo một góc khai thác thật mới lạ (mỗi câu ${wordPace}).
-- Cảnh 1 là Hook 3s cực cuốn; các cảnh tiếp theo đặt vấn đề, dẫn chứng và mở đầu mạch truyện lôi cuốn. CHƯA viết câu chốt CTA ở phần này.`
-                    : `Bạn đang viết tiếp PHẦN ${partIdx + 1}/${totalParts} cho video dài "${resolvedTitle}" (Chủ đề: "${cleanKw}", tổng ${count} cảnh, mã ${creativeSeed}).
-${toneRule}
-${CREATOR_ETHICS_AND_POLICY_RULE}
-
-Các câu thoại ngay trước đó vừa nói:
-${tailCtx}
-
-NHIỆM VỤ:
-- Viết tiếp nối liền mạch từ câu cuối trên đúng ${partNeed} câu lời thoại MỚI HOÀN TOÀN (mỗi câu ${wordPace}), đào sâu ví dụ đời thực / phân tích góc khuất / bước ngoặt mới, TUYỆT ĐỐI KHÔNG lặp lại ý đã nói ở trên.${isLast ? '\n- Cảnh cuối cùng chốt lại thông điệp đắt giá và CTA mời khán giả bình luận/theo dõi.' : '\n- Chưa viết CTA kết video vì vẫn còn phần tiếp theo.'}
-Trả về JSON object với trường "scenes" là mảng ${partNeed} chuỗi lời thoại tiếng Việt.`;
-
-                const schema = isFirst
-                    ? {
-                          type: 'OBJECT',
-                          properties: {
-                              title: { type: 'STRING' },
-                              scenes: { type: 'ARRAY', items: { type: 'STRING' } },
-                              caption: { type: 'STRING' },
-                              hashtags: { type: 'STRING' }
-                          },
-                          required: ['title', 'scenes', 'caption', 'hashtags']
-                      }
-                    : {
-                          type: 'OBJECT',
-                          properties: {
-                              scenes: { type: 'ARRAY', items: { type: 'STRING' } }
-                          },
-                          required: ['scenes']
-                      };
-
-                const payload = {
-                    contents: [{ parts: [{ text: partPrompt }] }],
-                    generationConfig: { temperature: 1.03, topP: 0.95, responseMimeType: 'application/json', responseSchema: schema }
-                };
-
-                const res = await fetchTextWithFallback(payload, { signal, timeoutMs: 50000 });
-                const raw = res?.candidates?.[0]?.content?.parts?.[0]?.text;
-                const parsed = safeExtractJsonFromText(raw);
-                if (!parsed || !Array.isArray(parsed.scenes) || parsed.scenes.length < 2) {
-                    if (allScenes.length >= 6) break;
-                    throw new ApiError('INVALID_JSON', `AI chưa trả về đủ phân cảnh ở phần ${partIdx + 1}/${totalParts}.`);
-                }
-                if (isFirst) {
-                    resolvedTitle = String(parsed.title || cleanKw).trim();
-                    resolvedCaption = String(parsed.caption || '').trim();
-                    resolvedHashtags = String(parsed.hashtags || '').trim();
-                }
-                parsed.scenes.slice(0, partNeed).forEach((s) => {
-                    const clean = String(s || '').trim();
-                    if (clean) allScenes.push(clean);
-                });
-            }
-
-            const out = {
-                title: resolvedTitle,
-                scenes: allScenes.slice(0, count),
-                caption: resolvedCaption,
-                hashtags: resolvedHashtags,
-                fullPost: [resolvedCaption, resolvedHashtags].filter(Boolean).join('\n\n').trim()
-            };
-            recordCreativeItems([out.title, out.scenes[0]]);
-            return out;
-        });
+        if (key === '1:1') {
+            return { key: '1:1', orientation: 'square 1:1', target: 'Facebook / Instagram / Threads Square' };
+        }
+        if (key === '4:5') {
+            return { key: '4:5', orientation: 'portrait 4:5', target: 'Facebook / Instagram Feed Portrait' };
+        }
+        return { key: '9:16', orientation: 'vertical 9:16', target: 'TikTok / Facebook Reels / YouTube Shorts' };
     }
 
-    async function generateRealisticVisualPrompts({ title, sceneTexts, signal }) {
+    async function generateRealisticVisualPrompts({ title, sceneTexts, consistencyBible = '', aspectRatio = '', signal }) {
         const cleanTexts = (sceneTexts || []).map((t) => String(t || '').trim()).filter(Boolean);
         const creativeSeed = createCreativeToken();
+        const resolvedBible = App.brandKit?.getCharacterBible?.(consistencyBible) || String(consistencyBible || '').trim();
+        const ratioInfo = describeAspectFraming(aspectRatio || App.mediaEngine?.getAspectRatioSpec?.()?.key || '9:16');
 
-        return dedupedCall(`prompts-v2:${creativeSeed}`, async () => {
-            const prompt = `You are a Viral Reels Visual Director in Vietnam (session ${creativeSeed}). Given a vertical 9:16 video titled "${title}" and ${cleanTexts.length} Vietnamese narration segments, write ${cleanTexts.length} distinct English image prompts (1 per segment).
+        return dedupedCall(`prompts-v2:${ratioInfo.key}:${hashString((title || '') + '|' + cleanTexts.join('|'))}`, async () => {
+            const prompt = `You are a Viral Video Visual Director in Vietnam (session ${creativeSeed}). Given a ${ratioInfo.orientation} video for ${ratioInfo.target} titled "${title}" and ${cleanTexts.length} Vietnamese narration segments, write ${cleanTexts.length} distinct English image prompts (1 per segment).
 CRITICAL RULES:
+${resolvedBible ? `- CHARACTER & BRAND BIBLE (MUST keep this exact character/look consistent across scenes): "${resolvedBible}"` : '- Include authentic Vietnamese daily life / office / street details.'}
 - Every prompt MUST visually depict the EXACT specific situation, objects, setting, emotion, and action described in its corresponding narration segment!
 - Vary camera angles (extreme close-up POV hands, over-the-shoulder desk view, wide atmospheric room, moody night lighting, sunlit cafe, bustling office) so NO two consecutive scenes look repetitive!
-- Include authentic Vietnamese daily life / office / street details. Vertical 9:16 framing, crisp clarity, NO random text/watermarks.
+- Composition framed cleanly for ${ratioInfo.orientation} (${ratioInfo.key}), high detail, crisp clarity, NO text/subtitles/watermarks inside the image.
 Narration segments:
 ${cleanTexts.map((s, idx) => `${idx + 1}. ${s}`).join('\n')}`;
 
@@ -1000,7 +940,7 @@ ${cleanTexts.map((s, idx) => `${idx + 1}. ${s}`).join('\n')}`;
             };
 
             const result = await fetchTextWithFallback(payload, { signal });
-            const raw = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+            const raw = extractCandidateText(result);
             const parsed = safeExtractJsonFromText(raw);
             if (!Array.isArray(parsed) || parsed.length < cleanTexts.length) {
                 throw new ApiError('INVALID_JSON', 'AI chưa trả về đủ gợi ý khung hình cho từng cảnh.');
@@ -1009,76 +949,14 @@ ${cleanTexts.map((s, idx) => `${idx + 1}. ${s}`).join('\n')}`;
         });
     }
 
-    // Generate distinct English real-world search queries (specific + broad fallback) per spoken beat for real photos/videos
-    async function generateRealSceneSearchQueries({ title, beatTexts, signal }) {
-        const cleanBeats = (beatTexts || []).map((b) => String(b || '').trim()).filter(Boolean);
-        if (cleanBeats.length === 0) return [];
-        const creativeSeed = createCreativeToken();
-
-        return dedupedCall(`real-queries-v1:${creativeSeed}`, async () => {
-            const prompt = `You are a Documentary & Reels Film Researcher finding REAL-LIFE PHOTOGRAPHS and LIVE-ACTION CLIPS (real people, real streets, real kitchens, real nature — NEVER cartoons or diagrams, session ${creativeSeed}).
-Video topic: "${title}"
-Spoken Vietnamese beats:
-${cleanBeats.map((s, idx) => `${idx + 1}. "${s}"`).join('\n')}
-
-Return a JSON ARRAY of EXACTLY ${cleanBeats.length} objects in order:
-- specificQuery: 3 to 5 crisp English photography keywords depicting REAL people/action/location for THAT exact beat (e.g. "person running sunrise city park", "chef cooking wok flame kitchen", "doctor smiling clinic stethoscope", "person counting cash money table"). MUST depict real humans or real environments; NEVER repeat the same subject across consecutive beats!
-- broadQuery: 2 simple English fallback keywords (e.g. "morning runner", "asian kitchen", "medical clinic", "saving money").
-- focusTag: Optional short 1-3 word Vietnamese keyword highlight from the beat (<= 16 chars), or "".`;
-
-            const payload = {
-                contents: [{ parts: [{ text: prompt }] }],
-                generationConfig: {
-                    temperature: 0.94,
-                    topP: 0.95,
-                    responseMimeType: 'application/json',
-                    responseSchema: {
-                        type: 'ARRAY',
-                        items: {
-                            type: 'OBJECT',
-                            properties: {
-                                specificQuery: { type: 'STRING' },
-                                broadQuery: { type: 'STRING' },
-                                focusTag: { type: 'STRING' }
-                            },
-                            required: ['specificQuery', 'broadQuery', 'focusTag']
-                        }
-                    }
-                }
-            };
-
-            try {
-                const result = await fetchTextWithFallback(payload, { signal });
-                const raw = result?.candidates?.[0]?.content?.parts?.[0]?.text;
-                const parsed = safeExtractJsonFromText(raw);
-                if (Array.isArray(parsed) && parsed.length > 0) {
-                    return cleanBeats.map((b, idx) => {
-                        const item = parsed[idx] || {};
-                        return {
-                            specificQuery: String(item.specificQuery || `${title} ${b}`).trim().slice(0, 72),
-                            broadQuery: String(item.broadQuery || title || b).trim().slice(0, 48),
-                            focusTag: String(item.focusTag || '').trim().slice(0, 18)
-                        };
-                    });
-                }
-            } catch (err) {
-                if (err.name === 'AbortError' || err.code === 'INVALID_API_KEY') throw err;
-                console.warn('Real scene query generator fallback:', err.message);
-            }
-            return cleanBeats.map((b) => ({
-                specificQuery: `${title} ${b}`.trim().slice(0, 64),
-                broadQuery: String(title || b || '').trim().slice(0, 48),
-                focusTag: ''
-            }));
-        });
-    }
-
-    async function generateCartoonVisualPrompts({ title, beatTexts, storyboard, signal }) {
+    async function generateCartoonVisualPrompts({ title, beatTexts, storyboard, consistencyBible = '', aspectRatio = '', signal }) {
         const cleanTexts = (beatTexts || []).map((t) => String(t || '').trim()).filter(Boolean);
         if (cleanTexts.length === 0) return [];
         const creativeSeed = createCreativeToken();
+        const resolvedBible = App.brandKit?.getCharacterBible?.(consistencyBible) || String(consistencyBible || '').trim();
+        const ratioInfo = describeAspectFraming(aspectRatio || App.mediaEngine?.getAspectRatioSpec?.()?.key || '9:16');
 
-        return dedupedCall(`cartoon-prompts-v1:${creativeSeed}`, async () => {
+        return dedupedCall(`cartoon-prompts-v1:${ratioInfo.key}:${hashString((title || '') + '|' + cleanTexts.join('|'))}`, async () => {
             const specs = cleanTexts
                 .map((s, idx) => {
                     const sb = Array.isArray(storyboard) ? storyboard[idx] : null;
@@ -1087,9 +965,9 @@ Return a JSON ARRAY of EXACTLY ${cleanBeats.length} objects in order:
                 })
                 .join('\n');
 
-            const prompt = `You are a 2D Cel-Shaded Animation Art Director creating prompts for Imagen / Nano Banana 2D cartoon frames (9:16 vertical Reels, creative session ${creativeSeed}).
+            const prompt = `You are a 2D/3D Animation Art Director creating prompts for Imagen / Nano Banana frames (${ratioInfo.orientation} for ${ratioInfo.target}, creative session ${creativeSeed}).
 Video title: "${title}"
-Maintain consistent lead character styling across all frames (friendly modern young Vietnamese creator/office character, crisp clean #1e293b ink linework, flat cel-shading with soft highlights, cozy/modern palette matching clean 2D animated explainer videos).
+${resolvedBible ? `BRAND CHARACTER BIBLE (MUST keep this exact lead character appearance, outfit, glasses/accessories, and warm color palette consistent in every frame): "${resolvedBible}"` : 'Maintain consistent lead character styling across all frames (friendly modern young Vietnamese creator/office character, crisp clean #1e293b ink linework, flat cel-shading with soft highlights, cozy/modern palette matching clean 2D animated explainer videos).'}
 Write ${cleanTexts.length} English image prompts (1 per spoken line) following these strict rules:
 - EVERY frame MUST visually illustrate the EXACT object, action, posture, and emotion mentioned in that specific Vietnamese spoken line (vary camera framing: wide team room, over-the-shoulder dual monitors, medium close-up, POV hands holding object, split comparison).
 - Pure 2D flat cel-shaded cartoon illustration style — clean lines, vibrant readable silhouettes.
@@ -1110,7 +988,7 @@ ${specs}`;
                 }
             };
             const result = await fetchTextWithFallback(payload, { signal });
-            const raw = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+            const raw = extractCandidateText(result);
             const parsed = safeExtractJsonFromText(raw);
             if (!Array.isArray(parsed) || parsed.length < cleanTexts.length) {
                 throw new ApiError('INVALID_JSON', 'AI chưa trả về đủ mô tả hoạt hình 2D cho từng cảnh.');
@@ -1119,15 +997,17 @@ ${specs}`;
         });
     }
 
-    async function generateGoogleFlowPrompts({ title = '', scenes = [], consistencyBible = '', tone = 'viral', signal } = {}) {
+    async function generateGoogleFlowPrompts({ title = '', scenes = [], consistencyBible = '', tone = 'viral', aspectRatio = '', signal } = {}) {
         const cleanScenes = (scenes || []).map((t) => String(t || '').trim());
         const nonEmptyCount = cleanScenes.filter(Boolean).length;
         if (nonEmptyCount === 0) return [];
 
         const creativeSeed = createCreativeToken();
-        const bibleNote = String(consistencyBible || '').trim();
+        const bibleNote = App.brandKit?.getCharacterBible?.(consistencyBible) || String(consistencyBible || '').trim();
+        const ratioInfo = describeAspectFraming(aspectRatio || App.mediaEngine?.getAspectRatioSpec?.()?.key || '9:16');
         const CHUNK_SIZE = 15;
         const results = new Array(cleanScenes.length);
+        let prevBatchTailPrompt = '';
 
         for (let start = 0; start < cleanScenes.length; start += CHUNK_SIZE) {
             if (signal && signal.aborted) {
@@ -1138,25 +1018,27 @@ ${specs}`;
                 .map((txt, localIdx) => `${start + localIdx + 1}. "${txt || title || 'Atmospheric establishing shot'}"`)
                 .join('\n');
 
-            const prompt = `You are a Cinematic AI Video Director crafting English prompts for Google Flow (Veo 3.1 Text-to-Video, vertical 9:16 Reels/Shorts, session ${creativeSeed}).
-Video Title: "${title}"
-Tone: "${tone}"
-${bibleNote ? `Visual & Character Consistency Bible (MUST weave into relevant scenes so characters/environment stay cohesive): "${bibleNote}"` : 'Keep visual setting, Vietnamese everyday realism, and color grading cohesive across scenes.'}
+            const ratioLabelVi = ratioInfo.key === '16:9' ? 'khung hình ngang 16:9' : ratioInfo.key === '4:5' ? 'khung hình dọc 4:5' : ratioInfo.key === '1:1' ? 'khung hình vuông 1:1' : 'khung hình dọc 9:16';
+            const prompt = `Bạn là Đạo Diễn Video AI chuyên viết Prompt TIẾNG VIỆT chuẩn cho Google Flow (Veo 3.1 Text-to-Video, ${ratioLabelVi}, 1080p, phiên ${creativeSeed}) để tạo video có lời thoại/âm thanh tiếng Việt tự nhiên.
+Tiêu đề video: "${title}"
+Gu nội dung: "${tone}"
+${bibleNote ? `Hồ sơ nhất quán nhân vật & bối cảnh (BẮT BUỘC lồng ghép vào các cảnh liên quan để đồng nhất tạo hình & ánh sáng): "${bibleNote}"` : 'Giữ bối cảnh Việt Nam chân thực, gần gũi và tông màu đồng nhất xuyên suốt các cảnh.'}
+${prevBatchTailPrompt ? `Điểm nối thị giác từ cảnh trước (giữ nguyên tạo hình nhân vật & màu sắc): "${prevBatchTailPrompt.slice(0, 180)}"` : ''}
 
-Write EXACTLY ${slice.length} Google Flow Veo 3.1 video generation prompts (1 per narration line below).
-STRICT RULES FOR EVERY PROMPT:
-1. Write in vivid, natural cinematic English (45-85 words per prompt) describing: subject + concrete physical action/motion + setting + lighting + lens/camera movement + vertical 9:16 framing.
-2. Depict the EXACT situation, emotion, and objects from the corresponding Vietnamese narration line. Vary camera angles (slow dolly-in, handheld medium close-up, over-the-shoulder, tracking shot, POV hands, shallow depth of field) so consecutive clips feel dynamically edited.
-3. Explicitly avoid on-screen text, captions, watermarks, or split-screens ("no text, no subtitles, no watermark, vertical 9:16").
-4. Keep motion physically realistic and suitable for a 5-8 second Veo 3.1 clip (single continuous shot, no jarring jump cuts inside one clip).
+Hãy viết ĐÚNG ${slice.length} Prompt Google Flow Veo 3.1 BẰNG TIẾNG VIỆT (mỗi câu lời thoại 1 prompt tương ứng).
+QUY TẮC BẮT BUỘC CHO MỖI PROMPT:
+1. Viết hoàn toàn BẰNG TIẾNG VIỆT CÓ DẤU, giàu hình ảnh điện ảnh (45–85 từ/prompt), nêu rõ: chủ thể + hành động cụ thể + bối cảnh đời thực Việt Nam + ánh sáng + chuyển động máy quay (ví dụ: đẩy máy chậm vào cận cảnh, quay cầm tay góc trung, góc nhìn qua vai, bám theo chuyển động, xóa phông nông) + "phong cách điện ảnh chân thực, độ phân giải 1080p, ${ratioLabelVi}".
+2. Gắn đúng tình huống và cảm xúc từ câu thoại tương ứng, đồng thời chèn chỉ dẫn âm thanh tiếng Việt cuối câu nếu cảnh có thoại: \`Lời thoại tiếng Việt rõ ràng, tự nhiên: "..."\` để Google Flow phát âm/khớp khẩu hình tiếng Việt chuẩn xác.
+3. Nêu rõ ở cuối prompt: "Không chữ phụ đề, không watermark, không chia khung hình".
+4. Chuyển động vật lý mượt mà, gói gọn trong 1 cú máy liên tục 5–8 giây (không nhảy cảnh giật cục).
 
-Narration lines:
+Danh sách các cảnh lời thoại:
 ${numberedLines}
 
-Return a JSON ARRAY of EXACTLY ${slice.length} objects in order:
-- veoPrompt: Full English Veo 3.1 prompt ready to paste into Google Flow.
-- cameraMove: Short 2-4 word camera cue (e.g. "Slow Dolly In", "Handheld Close-Up", "Tracking Shot").
-- durationHint: Recommended clip length ("5s" or "8s").`;
+Trả về MẢNG JSON gồm ĐÚNG ${slice.length} object theo thứ tự:
+- veoPrompt: Prompt TIẾNG VIỆT hoàn chỉnh để copy dán thẳng vào Google Flow tạo video tiếng Việt.
+- cameraMove: Gợi ý góc máy ngắn 2–5 từ tiếng Việt (VD: "Đẩy máy cận cảnh", "Cầm tay góc trung", "Bám theo nhân vật").
+- durationHint: Thời lượng clip khuyến nghị ("5s" hoặc "8s").`;
 
             const payload = {
                 contents: [{ parts: [{ text: prompt }] }],
@@ -1180,23 +1062,25 @@ Return a JSON ARRAY of EXACTLY ${slice.length} objects in order:
             };
 
             const res = await fetchTextWithFallback(payload, { signal, timeoutMs: 36000 });
-            const raw = res?.candidates?.[0]?.content?.parts?.[0]?.text;
+            const raw = extractCandidateText(res);
             const parsed = safeExtractJsonFromText(raw);
             if (!Array.isArray(parsed) || parsed.length === 0) {
                 throw new ApiError('INVALID_JSON', 'AI chưa trả về danh sách prompt Google Flow hợp lệ. Vui lòng thử lại.');
             }
 
             for (let i = 0; i < slice.length; i++) {
-                const item = parsed[i] || {};
-                const fallbackLine = slice[i] || title || 'Cinematic lifestyle scene';
+                const item = parsed[i];
+                const veoPrompt = String(item?.veoPrompt || '').trim();
+                if (!veoPrompt) {
+                    throw new ApiError('INVALID_JSON', `AI chưa trả về đủ prompt Google Flow ở cảnh ${start + i + 1}. Vui lòng thử lại.`);
+                }
                 results[start + i] = {
-                    veoPrompt:
-                        String(item.veoPrompt || '').trim() ||
-                        `Vertical 9:16 cinematic shot illustrating: ${fallbackLine}. Natural lighting, smooth slow dolly-in, realistic motion, 4k film grain, no text, no watermark.`,
-                    cameraMove: String(item.cameraMove || 'Slow Dolly In').trim().slice(0, 28),
-                    durationHint: String(item.durationHint || '5s').trim().slice(0, 8)
+                    veoPrompt,
+                    cameraMove: String(item.cameraMove || '').trim().slice(0, 28),
+                    durationHint: String(item.durationHint || '').trim().slice(0, 8)
                 };
             }
+            prevBatchTailPrompt = results[start + slice.length - 1]?.veoPrompt || prevBatchTailPrompt;
         }
 
         return results;
@@ -1291,159 +1175,42 @@ Return a JSON ARRAY of EXACTLY ${slice.length} objects in order:
         };
     }
 
-    async function dumpContentTo2DScenes({ rawContent, titleHint = '', mode = 'preserve', visualStyle = 'motion', layouts, backdrops, props, actions, effects, casts, sfxList, screenTypes, signal } = {}) {
-        const cleanRaw = String(rawContent || '').trim();
-        if (!cleanRaw) {
-            throw new ApiError('EMPTY_CONTENT', 'Vui lòng dán nội dung có sẵn trước khi tách cảnh.');
+    const ALLOWED_SVG_TAGS = new Set([
+        'svg', 'g', 'defs', 'lineargradient', 'radialgradient', 'stop',
+        'clippath', 'mask', 'pattern', 'path', 'rect', 'circle', 'ellipse',
+        'line', 'polyline', 'polygon', 'text', 'tspan', 'title', 'desc'
+    ]);
+
+    function sanitizeSvgElementTree(node) {
+        if (!node || node.nodeType !== 1) return;
+        const tag = String(node.tagName || '').toLowerCase();
+        if (!ALLOWED_SVG_TAGS.has(tag)) {
+            node.parentNode?.removeChild(node);
+            return;
         }
-
-        const caps = App.motionGraphics?.getCapabilities?.() || {};
-        const layoutList = Array.isArray(layouts) && layouts.length > 0 ? layouts : (caps.layouts || []);
-        const backdropList = Array.isArray(backdrops) && backdrops.length > 0 ? backdrops : (caps.backdrops || []);
-        const propList = Array.isArray(props) && props.length > 0 ? props : (caps.props || []);
-        const actionList = Array.isArray(actions) && actions.length > 0 ? actions : (caps.actions || []);
-        const effectList = Array.isArray(effects) && effects.length > 0 ? effects : (caps.effects || []);
-        const castList = Array.isArray(casts) && casts.length > 0 ? casts : (caps.casts || []);
-        const sfxOptions = Array.isArray(sfxList) && sfxList.length > 0 ? sfxList : (caps.sfxList || ['pop', 'click', 'whoosh', 'ding', 'none']);
-        const screenList = Array.isArray(screenTypes) && screenTypes.length > 0 ? screenTypes : (caps.screenTypes || []);
-        const artList = caps.artThemes || ['comic-pop', 'bauhaus-geo', 'paper-cutout', 'neon-grid', 'editorial-zine'];
-        const phase2List = ['none', 'wallet_empty', 'back_pain', 'stretch_up', 'cross_mistake', 'check_win', 'shock_alert', 'money_fly'];
-        const transitionList = ['cut', 'zoom-blur', 'diagonal-wipe'];
-        const envStyles = ['orbit', 'arches', 'columns', 'meadow', 'lamp-lounge', 'ocean-orbs', 'shards', 'sunset-bokeh'];
-        const prop3dShapes = ['coin', 'heart', 'prism', 'rocket', 'crystal'];
-        const creativeSeed = createCreativeToken();
-
-        const modeRule = mode === 'preserve'
-            ? 'CHẾ ĐỘ GIỮ NGUYÊN CÂU CHỮ: Tuyệt đối giữ nguyên văn từng từ/ý trong bài gốc của người dùng (chỉ ngắt thành từng đoạn ngắn 6-16 từ ở các dấu phẩy/chấm/mạch ý để mỗi cảnh khớp nhịp giọng nói, KHÔNG bịa thêm ý ngoài).'
-            : 'CHẾ ĐỘ CHUỐT MƯỢT REELS: Giữ nguyên 100% thông tin cốt lõi nhưng biên tập lại thành chuỗi câu văn nói ngắn 8-16 từ thật tự nhiên tương xứng độ dài bài gốc để đọc truyền cảm và khớp chuyển cảnh 2D/3D mượt mà.';
-
-        const prompt = `Bạn là Tổng Đạo Diễn Hình Ảnh 2D & 3D Reels (mã sáng tạo ${creativeSeed}) chuyên chuyển đổi nội dung thành phân cảnh trực quan khớp từng câu nói.
-Tiêu đề gợi ý: "${titleHint}"
-Nội dung gốc của người dùng:
-"""
-${cleanRaw}
-"""
-
-NHIỆM VỤ:
-${modeRule}
-Trả về 1 đối tượng JSON gồm:
-- "title": Tiêu đề ngắn gọn cực hút (tối đa 10 từ).
-- "scenes": Mảng 6 đến 40 phân cảnh tương xứng độ dài nội dung gốc, mỗi cảnh gồm đầy đủ câu nói + TẤT CẢ chỉ đạo mỹ thuật do chính bạn sáng tạo từ ngữ cảnh câu nói:
-  + text: Câu lời thoại cho cảnh này.
-  + visualSubject: Mô tả ngắn vật thể/hành động chính (6-14 từ).
-  + roleTag, focusTag, diagramData ({ leftLabel, rightLabel, badgeA, badgeB, highlightNum }).
-  + palette: Bảng màu hex #RRGGBB bạn tự phối khớp tâm trạng câu nói ({ top, bot, floor, line, accent, wallTrim, dark }).
-  + castProfile: Ngoại hình/trang phục nhân vật khớp ngữ cảnh câu nói ({ shirt, shirtShade, inner, hair, hairHi, style: parted|top-bun|spiky|high-bun|short, glasses, tie }).
-  + world3d: Không gian & ánh sáng 3D cho câu nói này ({ envStyle, bgHex, fogHex, floorHex, rimHex, fillHex, accentHex, propShape, propColorHex, hostSuitHex, hostAccentHex }).
-  + artTheme, layout, backdrop, transition, cast, action, stage2Action, characterMood, stage2Mood, screenType, phase2Effect, effect, sfx, props, crossOut.`;
-
-        const payload = {
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: {
-                temperature: 0.9,
-                topP: 0.95,
-                responseMimeType: 'application/json',
-                responseSchema: {
-                    type: 'OBJECT',
-                    properties: {
-                        title: { type: 'STRING' },
-                        scenes: {
-                            type: 'ARRAY',
-                            items: {
-                                type: 'OBJECT',
-                                properties: {
-                                    text: { type: 'STRING' },
-                                    visualSubject: { type: 'STRING' },
-                                    roleTag: { type: 'STRING' },
-                                    focusTag: { type: 'STRING' },
-                                    artTheme: { type: 'STRING', enum: artList },
-                                    palette: {
-                                        type: 'OBJECT',
-                                        properties: {
-                                            top: { type: 'STRING' },
-                                            bot: { type: 'STRING' },
-                                            floor: { type: 'STRING' },
-                                            line: { type: 'STRING' },
-                                            accent: { type: 'STRING' },
-                                            wallTrim: { type: 'STRING' },
-                                            dark: { type: 'BOOLEAN' }
-                                        }
-                                    },
-                                    castProfile: {
-                                        type: 'OBJECT',
-                                        properties: {
-                                            shirt: { type: 'STRING' },
-                                            shirtShade: { type: 'STRING' },
-                                            inner: { type: 'STRING' },
-                                            hair: { type: 'STRING' },
-                                            hairHi: { type: 'STRING' },
-                                            style: { type: 'STRING', enum: ['parted', 'top-bun', 'spiky', 'high-bun', 'short'] },
-                                            glasses: { type: 'BOOLEAN' },
-                                            tie: { type: 'STRING' }
-                                        }
-                                    },
-                                    world3d: {
-                                        type: 'OBJECT',
-                                        properties: {
-                                            envStyle: { type: 'STRING', enum: envStyles },
-                                            bgHex: { type: 'STRING' },
-                                            fogHex: { type: 'STRING' },
-                                            floorHex: { type: 'STRING' },
-                                            rimHex: { type: 'STRING' },
-                                            fillHex: { type: 'STRING' },
-                                            accentHex: { type: 'STRING' },
-                                            propShape: { type: 'STRING', enum: prop3dShapes },
-                                            propColorHex: { type: 'STRING' },
-                                            hostSuitHex: { type: 'STRING' },
-                                            hostAccentHex: { type: 'STRING' }
-                                        }
-                                    },
-                                    diagramData: {
-                                        type: 'OBJECT',
-                                        properties: {
-                                            leftLabel: { type: 'STRING' },
-                                            rightLabel: { type: 'STRING' },
-                                            badgeA: { type: 'STRING' },
-                                            badgeB: { type: 'STRING' },
-                                            highlightNum: { type: 'STRING' }
-                                        }
-                                    },
-                                    layout: { type: 'STRING', enum: layoutList },
-                                    backdrop: { type: 'STRING', enum: backdropList },
-                                    transition: { type: 'STRING', enum: transitionList },
-                                    cast: { type: 'STRING', enum: castList },
-                                    action: { type: 'STRING', enum: actionList },
-                                    stage2Action: { type: 'STRING', enum: actionList },
-                                    characterMood: { type: 'STRING', enum: ['happy', 'shocked', 'thinking', 'sleepy'] },
-                                    stage2Mood: { type: 'STRING', enum: ['happy', 'shocked', 'thinking', 'sleepy'] },
-                                    screenType: { type: 'STRING', enum: screenList },
-                                    phase2Effect: { type: 'STRING', enum: phase2List },
-                                    effect: { type: 'STRING', enum: effectList },
-                                    sfx: { type: 'STRING', enum: sfxOptions },
-                                    props: { type: 'ARRAY', items: { type: 'STRING', enum: propList } },
-                                    crossOut: { type: 'BOOLEAN' }
-                                },
-                                required: ['text', 'visualSubject', 'roleTag', 'focusTag', 'layout', 'backdrop', 'transition', 'cast', 'action', 'stage2Action', 'characterMood', 'stage2Mood', 'screenType', 'phase2Effect', 'effect', 'sfx', 'props', 'crossOut']
-                            }
-                        }
-                    },
-                    required: ['title', 'scenes']
-                }
+        const attrs = Array.from(node.attributes || []);
+        for (const attr of attrs) {
+            const name = String(attr.name || '').toLowerCase();
+            const val = String(attr.value || '');
+            if (name.startsWith('on') || name === 'srcdoc') {
+                node.removeAttribute(attr.name);
+                continue;
             }
-        };
-
-        const res = await fetchTextWithFallback(payload, { signal, timeoutMs: 60000 });
-        const raw = res?.candidates?.[0]?.content?.parts?.[0]?.text;
-        const parsed = safeExtractJsonFromText(raw);
-        if (parsed && Array.isArray(parsed.scenes) && parsed.scenes.length >= 2) {
-            const sliced = parsed.scenes.slice(0, 45);
-            const beatTexts = sliced.map((s) => String(s.text || '').trim()).filter(Boolean);
-            const resolvedTitle = String(parsed.title || titleHint || beatTexts[0] || '').trim();
-            const normalizedBoard = sliced.map((item, idx) => normalizeAiSceneDirection(item, beatTexts[idx], caps));
-            recordCreativeItems([resolvedTitle, beatTexts[0]]);
-            return { title: resolvedTitle, scenes: beatTexts, storyboard: normalizedBoard };
+            if (name === 'href' || name === 'xlink:href') {
+                if (!val.trim().startsWith('#')) {
+                    node.removeAttribute(attr.name);
+                }
+                continue;
+            }
+            if (name === 'style' && /(?:url\s*\(|@import|expression\s*\(|javascript:)/i.test(val)) {
+                node.removeAttribute(attr.name);
+                continue;
+            }
+            if (/(?:javascript:|data\s*:\s*text\/html)/i.test(val) || /url\(\s*["']?\s*(?:https?:|javascript:)/i.test(val)) {
+                node.removeAttribute(attr.name);
+            }
         }
-        throw new ApiError('INVALID_JSON', 'AI chưa tách được cấu trúc phân cảnh 2D từ nội dung này.');
+        Array.from(node.children || []).forEach((child) => sanitizeSvgElementTree(child));
     }
 
     function sanitizeAndWrapSvg(rawSvg, defaultViewBox = '0 0 540 960', defaultW = 540, defaultH = 960) {
@@ -1455,180 +1222,31 @@ Trả về 1 đối tượng JSON gồm:
         if (!match) return '';
         s = match[0];
 
-        // Strip anything that can execute JS or taint HTML5 <canvas>
-        s = s
-            .replace(/<script[\s\S]*?<\/script>/gi, '')
-            .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '')
-            .replace(/<iframe[\s\S]*?<\/iframe>/gi, '')
-            .replace(/<image\b[^>]*\/?>/gi, '')
-            .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-            .replace(/(?:href|xlink:href)\s*=\s*["']\s*(?:https?:|javascript:)[^"']*["']/gi, '')
-            .replace(/url\(\s*["']?\s*(?:https?:|javascript:)[^)]*\)/gi, 'none');
-
-        // Escape bare ampersands so SVG XML never fails to parse
+        // Escape bare ampersands so SVG XML parses cleanly before DOM sanitization
         s = s.replace(/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/g, '&amp;');
 
-        // Enforce explicit pixel dimensions on root <svg> (Safari/WebKit skips relative % SVGs in canvas.drawImage)
-        s = s.replace(/^(<svg\b[^>]*>)/i, (openTag) => {
-            let tag = openTag
-                .replace(/\s+(?:width|height)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
-            if (!/\bxmlns=/.test(tag)) {
-                tag = tag.replace(/^<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
-            }
-            if (!/\bviewBox=/.test(tag)) {
-                tag = tag.replace(/^<svg\b/i, `<svg viewBox="${defaultViewBox}"`);
-            }
-            return tag.replace(/^<svg\b/i, `<svg width="${defaultW}" height="${defaultH}"`);
-        });
-
-        // Reject malformed XML before turning into data:image/svg+xml
-        if (typeof global.DOMParser !== 'undefined') {
-            try {
-                const doc = new global.DOMParser().parseFromString(s, 'image/svg+xml');
-                if (doc.querySelector('parsererror')) return '';
-            } catch (_) {
-                return '';
-            }
+        if (typeof global.DOMParser === 'undefined' || typeof global.XMLSerializer === 'undefined') {
+            return '';
         }
-        return s;
-    }
+        try {
+            const doc = new global.DOMParser().parseFromString(s, 'image/svg+xml');
+            if (doc.querySelector('parsererror')) return '';
+            const root = doc.documentElement;
+            if (!root || String(root.tagName || '').toLowerCase() !== 'svg') return '';
 
-    async function generateCustomPropSvgs({ title, beats, storyboard, signal } = {}) {
-        const cleanBeats = (beats || []).map((b) => String(b?.text || b || '').trim()).filter(Boolean);
-        if (cleanBeats.length === 0) return [];
-
-        const subjects = cleanBeats.map((text, idx) => {
-            const sb = Array.isArray(storyboard) ? storyboard[idx] : null;
-            return sb && sb.visualSubject ? `${text} (Trọng tâm hình ảnh: ${sb.visualSubject})` : text;
-        });
-
-        const results = new Array(cleanBeats.length).fill(null);
-        const missingIndices = [];
-        cleanBeats.forEach((sc, idx) => {
-            const key = `prop-svg-v4:${hashString(title + '|' + idx + '|' + sc + '|' + subjects[idx])}`;
-            if (caches.images.has(key)) {
-                results[idx] = caches.images.get(key);
-            } else {
-                missingIndices.push(idx);
+            sanitizeSvgElementTree(root);
+            root.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+            if (!root.getAttribute('viewBox')) {
+                root.setAttribute('viewBox', defaultViewBox);
             }
-        });
-
-        if (missingIndices.length === 0) return results;
-
-        const visualMetaphorStyles = [
-            'Pop-Art Comic Ink (nét viền mực đậm cá tính, màu tương phản mạnh vàng-cam-chàm, hiệu ứng tia chớp/chấm comic)',
-            'Isometric 2.5D Diorama (góc nhìn khối 3D cắt lớp tinh xảo, đổ bóng mềm, chiều sâu không gian)',
-            'Surreal Editorial Metaphor (ẩn dụ thị giác thông minh, ví dụ não phát sáng như bóng đèn, thời gian hóa thành tên lửa)',
-            'Handcrafted Collage & Botanical Vector (nét hữu cơ mềm mại, mảng màu pastel rực rỡ, hình khối uốn lượn tự nhiên)',
-            'Cyber-Tech Sci-Fi Blueprint (nét phát sáng neon cyan/tím trên chi tiết cơ khí/số hóa sắc sảo)',
-            'Dynamic Manga Action Close-up (góc máy cận cảnh nghiêng góc 15 độ đầy kịch tính, bàn tay/biểu cảm phóng đại)'
-        ];
-
-        const buildScenePrompt = (indices) => {
-            const itemLines = indices
-                .map((idx) => {
-                    const styleHint = visualMetaphorStyles[(hashString(title) + idx * 2) % visualMetaphorStyles.length];
-                    return `- Cảnh ${idx + 1}/${cleanBeats.length} [Phong cách mỹ thuật RIÊNG: ${styleHint}]:
-  + GIỌNG ĐỌC: "${cleanBeats[idx]}"
-  + TRỌNG TÂM CẦN SÁNG TÁC: ${subjects[idx]}`;
-                })
-                .join('\n');
-            return `Bạn là Giám Đốc Nghệ Thuật & Họa Sĩ 2D Đột Phá chuyên tạo TRẠNG THÁI CHUYỂN ĐỘNG 2 PHA (Stage 1 -> Stage 2) bằng Vector SVG trong suốt!
-Tiêu đề video: "${title}".
-
-NHIỆM VỤ SÁNG TÁC ĐỘC BẢN:
-TUYỆT ĐỐI KHÔNG vẽ các biểu tượng rập khuôn nhàm chán (không lặp lại mấy hình tròn/thẻ chữ nhật đơn điệu). Với MỖI cảnh dưới đây, hãy tự sáng tác **2 hình SVG KHÁC NHAU RÕ RỆT** diễn tả sự biến đổi theo đúng vế đầu & vế sau của câu nói:
-- \`stage1Svg\`: Hình vẽ VẾ ĐẦU (tình huống mở đầu / vấn đề / hành động ban đầu).
-- \`stage2Svg\`: Hình vẽ VẾ SAU (bước ngoặt / phản ứng / giải pháp / ẩn dụ bất ngờ khi câu nói chuyển ý).
-${itemLines}
-
-YÊU CẦU KỸ THUẬT SVG NGHIÊM NGẶT:
-1. Trả về mảng JSON đúng ${indices.length} object theo thứ tự: \`[ { "stage1Svg": "<svg...>...</svg>", "stage2Svg": "<svg...>...</svg>" } ]\`.
-2. Mỗi chuỗi SVG dùng \`viewBox="0 0 340 340" width="340" height="340"\` hợp lệ XML.
-3. NỀN TRONG SUỐT 100%: TUYỆT ĐỐI KHÔNG vẽ khung nền vuông phủ toàn bộ 340x340! Mọi chi tiết nằm gọn trong vùng giữa (x: 20..320, y: 20..320).
-4. MỖI HÌNH PHẢI GIÀU SÁNG TẠO (18-36 path/circle/polygon có phối màu sáng-tối có gu, góc nghiêng & hình khối táo bạo, ẩn dụ hình ảnh thông minh đúng nghĩa đen & nghĩa bóng câu nói).
-5. TUYỆT ĐỐI KHÔNG dùng thẻ <text>, <image>, <foreignObject>, <script>; ký tự "&" phải viết là "&amp;".`;
-        };
-
-        const storeSceneItem = (sceneIdx, item) => {
-            const raw1 = typeof item === 'string' ? item : (item?.stage1Svg || item?.svg || '');
-            const raw2 = typeof item === 'object' && item ? (item.stage2Svg || '') : '';
-            const clean1 = sanitizeAndWrapSvg(raw1, '0 0 340 340', 340, 340);
-            const clean2 = sanitizeAndWrapSvg(raw2, '0 0 340 340', 340, 340);
-            if (!clean1) return false;
-            const entry = {
-                stage1Url: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(clean1)}`,
-                stage2Url: clean2 ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(clean2)}` : ''
-            };
-            results[sceneIdx] = entry;
-            const key = `prop-svg-v4:${hashString(title + '|' + sceneIdx + '|' + cleanBeats[sceneIdx] + '|' + subjects[sceneIdx])}`;
-            caches.images.set(key, entry);
-            return true;
-        };
-
-        const fetchSvgChunk = async (indices) => {
-            const payload = {
-                contents: [{ parts: [{ text: buildScenePrompt(indices) }] }],
-                generationConfig: {
-                    responseMimeType: 'application/json',
-                    responseSchema: {
-                        type: 'ARRAY',
-                        items: {
-                            type: 'OBJECT',
-                            properties: {
-                                stage1Svg: { type: 'STRING' },
-                                stage2Svg: { type: 'STRING' }
-                            },
-                            required: ['stage1Svg', 'stage2Svg']
-                        }
-                    }
-                }
-            };
-            const res = await fetchTextWithFallback(payload, { signal, timeoutMs: 24000, maxAttempts: 2 });
-            const raw = res?.candidates?.[0]?.content?.parts?.[0]?.text;
-            const parsed = safeExtractJsonFromText(raw);
-            const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.svgs) ? parsed.svgs : null;
-            if (Array.isArray(list)) {
-                indices.forEach((sceneIdx, pos) => {
-                    storeSceneItem(sceneIdx, list[pos]);
-                });
-            }
-        };
-
-        let abortBatch = false;
-        const BATCH_SIZE = 2;
-        for (let b = 0; b < missingIndices.length && !abortBatch; b += BATCH_SIZE) {
-            if (signal && signal.aborted) {
-                throw new DOMException('Aborted', 'AbortError');
-            }
-            const chunkIndices = missingIndices.slice(b, b + BATCH_SIZE);
-            try {
-                await fetchSvgChunk(chunkIndices);
-            } catch (err) {
-                if (err.name === 'AbortError' || err.code === 'INVALID_API_KEY') throw err;
-                console.warn('Custom scene SVG batch skipped:', err.message);
-                if (err.code === 'RATE_LIMITED' || err.code === 'QUOTA_EXHAUSTED' || err.code === 'TIMEOUT' || err.code === 'NETWORK_ERROR') {
-                    abortBatch = true;
-                }
-            }
+            // Enforce explicit pixel dimensions on root <svg> (Safari/WebKit skips relative % SVGs in canvas.drawImage)
+            root.setAttribute('width', String(defaultW));
+            root.setAttribute('height', String(defaultH));
+            return new global.XMLSerializer().serializeToString(root);
+        } catch (svgErr) {
+            console.debug('SVG DOM sanitization rejected malformed input:', svgErr?.message || svgErr);
+            return '';
         }
-
-        // Single-beat retry pass ONLY if batch loop didn't hit rate-limit/timeout
-        const stillMissing = abortBatch ? [] : missingIndices.filter((idx) => !results[idx]).slice(0, 4);
-        for (const idx of stillMissing) {
-            if (signal && signal.aborted) {
-                throw new DOMException('Aborted', 'AbortError');
-            }
-            try {
-                await fetchSvgChunk([idx]);
-            } catch (err) {
-                if (err.name === 'AbortError' || err.code === 'INVALID_API_KEY') throw err;
-                console.warn(`Scene SVG single retry skipped (${idx + 1}):`, err.message);
-                if (err.code === 'RATE_LIMITED' || err.code === 'QUOTA_EXHAUSTED') break;
-            }
-        }
-
-        return results;
     }
 
     // Generate completely bespoke, 3-layer animated 2D scenes per beat (100% unique environment, foreground & twist per topic)
@@ -1723,7 +1341,7 @@ Tách làm 3 lớp SVG tách biệt để động cơ hoạt hình cho chuyển 
             };
 
             const res = await fetchTextWithFallback(payload, { signal, timeoutMs: 24000, maxAttempts: 2 });
-            const raw = res?.candidates?.[0]?.content?.parts?.[0]?.text;
+            const raw = extractCandidateText(res);
             const parsed = safeExtractJsonFromText(raw);
             if (!parsed || typeof parsed !== 'object') return null;
 
@@ -1803,145 +1421,6 @@ Tách làm 3 lớp SVG tách biệt để động cơ hoạt hình cho chuyển 
             } catch (err) {
                 if (err.name === 'AbortError' || err.code === 'INVALID_API_KEY') throw err;
                 if (err.code === 'RATE_LIMITED' || err.code === 'QUOTA_EXHAUSTED') break;
-            }
-        }
-
-        return results;
-    }
-
-    async function generateCustomSceneSvgs({ title, scenes, tone = 'viral', onProgress = null, signal } = {}) {
-        const cleanScenes = (scenes || []).map((t) => String(t || '').trim()).filter(Boolean);
-        if (cleanScenes.length === 0) return [];
-
-        const results = new Array(cleanScenes.length).fill('');
-        const missingIndices = [];
-        cleanScenes.forEach((sc, idx) => {
-            const key = `svg:${tone}:${hashString(title + '|' + idx + '|' + sc)}`;
-            if (caches.images.has(key)) {
-                results[idx] = caches.images.get(key);
-            } else {
-                missingIndices.push(idx);
-            }
-        });
-
-        if (missingIndices.length === 0) {
-            if (onProgress) onProgress(cleanScenes.length, cleanScenes.length);
-            return results;
-        }
-
-        const BATCH_SIZE = 2;
-        let doneCount = cleanScenes.length - missingIndices.length;
-        if (onProgress) onProgress(doneCount, cleanScenes.length);
-
-        const palettes = [
-            'Warm Cream & Emerald (#fef3c7, #10b981, #1e293b)',
-            'Midnight Indigo & Neon Amber (#0f172a, #312e81, #fbbf24)',
-            'Soft Sage Mint & Terracotta (#dcfce7, #ea580c, #0f172a)',
-            'Sky Blue & Coral Red (#e0f2fe, #e11d48, #1e293b)',
-            'Warm Sunset Peach & Deep Purple (#ffedd5, #7c3aed, #1e293b)',
-            'Crisp Editorial Slate & Gold (#f1f5f9, #eab308, #0f172a)'
-        ];
-
-        let svgRateLimited = false;
-        for (let b = 0; b < missingIndices.length && !svgRateLimited; b += BATCH_SIZE) {
-            if (signal && signal.aborted) {
-                throw new DOMException('Aborted', 'AbortError');
-            }
-            const chunkIndices = missingIndices.slice(b, b + BATCH_SIZE);
-            const cameraAngles = [
-                'Góc nhìn toàn cảnh Isometric 2.5D từ trên chéo xuống',
-                'Góc cận cảnh POV đôi tay & vật thể chính đầy kịch tính',
-                'Bố cục chia đôi đường chéo Pop-Art (tương phản Trước vs Sau)',
-                'Góc thấp ngước lên hoành tráng với tia sáng ngược chiều',
-                'Khung truyện tranh đa lớp (Manga action panels + hiệu ứng tốc độ)',
-                'Cảnh ẩn dụ siêu thực tinh tế (vật thể biến hóa kích thước phóng đại)'
-            ];
-            const sceneSpecs = chunkIndices
-                .map((idx) => {
-                    const prevHint = idx > 0 ? `(Cảnh trước: "${cleanScenes[idx - 1].slice(0, 50)}")` : '';
-                    const angleHint = cameraAngles[(hashString(title) + idx) % cameraAngles.length];
-                    return `- Cảnh ${idx + 1}/${cleanScenes.length} [Bắt buộc góc máy: ${angleHint} | Bảng màu: ${palettes[idx % palettes.length]}]: "${cleanScenes[idx]}" ${prevHint}`;
-                })
-                .join('\n');
-
-            const prompt = `Bạn là họa sĩ minh họa Vector 2D chuyên nghiệp (phong cách Editorial Flat Illustration hiện đại, sinh động như video giải thích triệu view).
-Tiêu đề video: "${title}" (Phong cách: ${tone}).
-Hãy vẽ ${chunkIndices.length} bức tranh SVG ĐỘC BẢN, KHÁC BIỆT HOÀN TOÀN VỀ BỐ CỤC, GÓC MÁY VÀ MÀU SẮC, minh họa CHÍNH XÁC từng chi tiết câu nói dưới đây:
-${sceneSpecs}
-
-YÊU CẦU KỸ THUẬT SVG NGHIÊM NGẶT:
-1. Mỗi phần tử trả về là 1 chuỗi <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 960" width="540" height="960">...</svg> hợp lệ XML.
-2. Vẽ CHI TIẾT & SÁT NGỮ CẢNH: Vẽ đúng bối cảnh (phòng ngủ tối có điện thoại, màn hình code sập server, tô cơm nhà, chai nhựa đựng hành trong ngăn đá, tin nhắn sếp, ví tiền, quầy cafe, biểu đồ sụt giảm...), có chiều sâu (nền gradient, ánh sáng, đổ bóng mềm, nhân vật đang thực hiện đúng hành động & biểu cảm rõ nét).
-3. TUYỆT ĐỐI KHÔNG VIẾT CHỮ (<text>) HAY NHÃN TIẾNG VIỆT LÊN TRANH: Kể chuyện 100% bằng hình ảnh, hành động nhân vật và biểu tượng trực quan; KHÔNG vẽ chữ cái, bảng chữ hay phụ đề vào trong SVG.
-4. MỖI CẢNH PHẢI ĐỔI GÓC MÁY & Ý TƯỞNG: Ví dụ cảnh 1 cận cảnh nhân vật gõ laptop, cảnh 2 toàn cảnh căn phòng, cảnh 3 so sánh trước/sau, cảnh 4 nhân vật ăn mừng... TUYỆT ĐỐI KHÔNG lặp 1 kiểu bố cục!
-5. TUYỆT ĐỐI KHÔNG dùng <image>, <foreignObject>, <script>, URL ngoài hay CSS phức tạp; mọi ký tự "&" phải viết là "&amp;".`;
-
-            try {
-                const payload = {
-                    contents: [{ parts: [{ text: prompt }] }],
-                    generationConfig: {
-                        responseMimeType: 'application/json',
-                        responseSchema: {
-                            type: 'ARRAY',
-                            items: { type: 'STRING' }
-                        }
-                    }
-                };
-                const res = await fetchTextWithFallback(payload, { signal, timeoutMs: 24000, maxAttempts: 2 });
-                const raw = res?.candidates?.[0]?.content?.parts?.[0]?.text;
-                const parsed = safeExtractJsonFromText(raw);
-                const svgList = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.svgs) ? parsed.svgs : null;
-                if (Array.isArray(svgList)) {
-                    chunkIndices.forEach((sceneIdx, pos) => {
-                        const clean = sanitizeAndWrapSvg(svgList[pos]);
-                        if (clean) {
-                            const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(clean)}`;
-                            results[sceneIdx] = dataUrl;
-                            const key = `svg:${tone}:${hashString(title + '|' + sceneIdx + '|' + cleanScenes[sceneIdx])}`;
-                            caches.images.set(key, dataUrl);
-                        }
-                    });
-                }
-            } catch (err) {
-                if (err.name === 'AbortError' || err.code === 'INVALID_API_KEY') throw err;
-                console.warn('Batch SVG generation fallback:', err.message);
-                if (err.code === 'RATE_LIMITED' || err.code === 'QUOTA_EXHAUSTED' || err.code === 'TIMEOUT' || err.code === 'NETWORK_ERROR') {
-                    svgRateLimited = true;
-                }
-            }
-
-            doneCount += chunkIndices.length;
-            if (onProgress) onProgress(doneCount, cleanScenes.length);
-        }
-
-        // Single-scene retry ONLY when not rate-limited/stalled and <= 4 missed
-        const stillMissing = svgRateLimited ? [] : missingIndices.filter((idx) => !results[idx]).slice(0, 4);
-        for (const idx of stillMissing) {
-            if (signal && signal.aborted) {
-                throw new DOMException('Aborted', 'AbortError');
-            }
-            try {
-                const retryPrompt = `Vẽ ĐÚNG 1 tranh minh họa SVG 2D (viewBox="0 0 540 960", width="540", height="960") hợp lệ XML, phong cách Flat Editorial sinh động, KHÔNG dùng <text>, khớp 100% câu nói: "${cleanScenes[idx]}" (Video: "${title}"). Bảng màu: ${palettes[idx % palettes.length]}. Trả về mảng JSON đúng 1 phần tử [ "<svg...>...</svg>" ].`;
-                const payload = {
-                    contents: [{ parts: [{ text: retryPrompt }] }],
-                    generationConfig: {
-                        responseMimeType: 'application/json',
-                        responseSchema: { type: 'ARRAY', items: { type: 'STRING' } }
-                    }
-                };
-                const res = await fetchTextWithFallback(payload, { signal, timeoutMs: 24000, maxAttempts: 2 });
-                const raw = res?.candidates?.[0]?.content?.parts?.[0]?.text;
-                const parsed = safeExtractJsonFromText(raw);
-                const svgCandidate = Array.isArray(parsed) ? parsed[0] : (typeof parsed?.svg === 'string' ? parsed.svg : raw);
-                const clean = sanitizeAndWrapSvg(svgCandidate);
-                if (clean) {
-                    const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(clean)}`;
-                    results[idx] = dataUrl;
-                    const key = `svg:${tone}:${hashString(title + '|' + idx + '|' + cleanScenes[idx])}`;
-                    caches.images.set(key, dataUrl);
-                }
-            } catch (err) {
-                if (err.name === 'AbortError' || err.code === 'INVALID_API_KEY') throw err;
             }
         }
 
@@ -2088,7 +1567,7 @@ Hãy tự do sáng tạo phân cảnh ĐÚNG ${batchBeats.length} cảnh (mỗi 
                     };
 
                     const res = await fetchTextWithFallback(batchPayload, { signal, timeoutMs: 55000 });
-                    const raw = res?.candidates?.[0]?.content?.parts?.[0]?.text;
+                    const raw = extractCandidateText(res);
                     const parsed = safeExtractJsonFromText(raw);
                     if (!Array.isArray(parsed) || parsed.length < batchBeats.length) {
                         throw new ApiError('INVALID_JSON', 'AI chưa trả về đủ phân cảnh storyboard cho video.');
@@ -2111,6 +1590,240 @@ Hãy tự do sáng tạo phân cảnh ĐÚNG ${batchBeats.length} cảnh (mỗi 
         });
     }
 
+    function extractMediaFromInteraction(json, targetType = 'audio') {
+        const steps = Array.isArray(json?.steps) ? json.steps : Array.isArray(json?.outputs) ? json.outputs : [];
+        for (let i = steps.length - 1; i >= 0; i--) {
+            const items = Array.isArray(steps[i]?.content) ? steps[i].content : [steps[i]];
+            for (const c of items) {
+                if (c && c.type === targetType && c.data) {
+                    const defMime = targetType === 'image' ? 'image/png' : targetType === 'video' ? 'video/mp4' : 'audio/wav';
+                    return { data: c.data, mimeType: c.mime_type || c.mimeType || defMime };
+                }
+            }
+        }
+        const convenienceMap = {
+            audio: json?.output_audio,
+            image: json?.output_image,
+            video: json?.output_video
+        };
+        const conv = convenienceMap[targetType];
+        if (conv?.data) {
+            const defMime = targetType === 'image' ? 'image/png' : targetType === 'video' ? 'video/mp4' : 'audio/wav';
+            return { data: conv.data, mimeType: conv.mime_type || conv.mimeType || defMime };
+        }
+        return null;
+    }
+
+    function extractAudioFromInteraction(json) {
+        return extractMediaFromInteraction(json, 'audio');
+    }
+
+    async function callGeminiInteractions(interBody, { signal, apiKeyOverride, timeoutMs = 45000, maxNetworkRetries = 1, retryOnTimeout = false } = {}) {
+        const apiKey = apiKeyOverride !== undefined ? String(apiKeyOverride).trim() : getApiKey();
+        const proxyUrl = getProxyUrl();
+        if (!apiKey && !proxyUrl) {
+            throw new ApiError('INVALID_API_KEY', 'Bạn chưa nhập Gemini API Key hoặc Proxy URL.');
+        }
+        const interUrl = proxyUrl ? buildGeminiUrl('interactions') : (GEMINI_INTERACTIONS_URL || 'https://generativelanguage.googleapis.com/v1beta/interactions');
+        const effectiveTimeout = Number(timeoutMs) || 45000;
+        // Omit deprecated Api-Revision custom header so browser CORS preflight never rejects it
+        const headers = buildGeminiHeaders(apiKey);
+
+        const res = await scheduleTask(async () => {
+            for (let attempt = 0; attempt <= maxNetworkRetries; attempt++) {
+                if (signal && signal.aborted) {
+                    throw new DOMException('Aborted', 'AbortError');
+                }
+                try {
+                    return await fetchWithTimeout(
+                        interUrl,
+                        {
+                            method: 'POST',
+                            headers,
+                            body: JSON.stringify(interBody)
+                        },
+                        effectiveTimeout,
+                        signal
+                    );
+                } catch (networkErr) {
+                    if (networkErr.name === 'AbortError') throw networkErr;
+                    if (networkErr.code === 'TIMEOUT') {
+                        if (!retryOnTimeout || attempt >= maxNetworkRetries) throw networkErr;
+                        await sleep(500, signal);
+                        continue;
+                    }
+                    if (attempt >= maxNetworkRetries) {
+                        throw new ApiError(
+                            'NETWORK_ERROR',
+                            'Không thể kết nối tới Gemini Interactions API (lỗi mạng, CORS/VPN hoặc file phản hồi quá lớn). Hãy kiểm tra mạng hoặc cấu hình Proxy URL.'
+                        );
+                    }
+                    await sleep(800 * Math.pow(2, attempt), signal);
+                }
+            }
+        }, signal);
+
+        if (res.ok) {
+            return await readJsonWithTimeout(res, Math.max(30000, effectiveTimeout));
+        }
+
+        const errJson = await readJsonWithTimeout(res, 6000).catch(() => ({}));
+        const errMsg = errJson?.error?.message || `Interactions HTTP ${res.status}`;
+        if (res.status === 401 || res.status === 403 || /api.?key/i.test(errMsg)) {
+            throw new ApiError('INVALID_API_KEY', errMsg || 'API Key không hợp lệ.', res.status);
+        }
+        if (res.status === 429 && /limit:\s*0|PerDay|daily|billing/i.test(errMsg)) {
+            throw new ApiError('QUOTA_EXHAUSTED', `${errMsg} (Model này yêu cầu Claim $10/tháng AI Pro & bật Billing Tier 1 trong Google AI Studio).`, 429);
+        }
+        if (res.status === 429) {
+            throw new ApiError('RATE_LIMITED', errMsg, 429);
+        }
+        throw new ApiError(res.status >= 400 && res.status < 500 ? 'BAD_REQUEST' : 'SERVER_ERROR', errMsg, res.status);
+    }
+
+    async function fetchExtendedVoices({ signal } = {}) {
+        const apiKey = getApiKey();
+        const proxyUrl = getProxyUrl();
+        if (!apiKey && !proxyUrl) return [];
+        try {
+            const url = buildGeminiUrl('voices');
+            const res = await fetchWithTimeout(url, { method: 'GET', headers: apiKey ? { 'x-goog-api-key': apiKey } : {} }, 10000, signal);
+            if (!res.ok) return [];
+            const data = await readJsonWithTimeout(res, 8000);
+            return Array.isArray(data?.voices) ? data.voices : [];
+        } catch (_) {
+            return [];
+        }
+    }
+
+    async function callTtsAudioEndpoint(targetModel, transcriptText, voice, { style = '', signal, timeoutMs } = {}) {
+        if (!hasGeminiAuth()) {
+            throw new ApiError('INVALID_API_KEY', 'Bạn chưa nhập Gemini API Key. Hãy bấm "Cài API Key" để dán key.');
+        }
+        const effectiveTimeout = Number(timeoutMs) || 45000;
+        const isGemini38Tts = /gemini-3\.8-.*tts/i.test(targetModel);
+
+        // Gemini 3.8 TTS official Interactions API (/v1beta/interactions) with speech_metadata
+        if (isGemini38Tts) {
+            try {
+                const textBlock = { type: 'text', text: transcriptText };
+                if (style) {
+                    textBlock.annotations = [{ type: 'speech_metadata', style }];
+                }
+                const interBody = {
+                    model: targetModel,
+                    input: [
+                        {
+                            type: 'user_input',
+                            content: [textBlock]
+                        }
+                    ],
+                    response_format: { type: 'audio' },
+                    generation_config: {
+                        speech_config: [{ voice }]
+                    }
+                };
+                const data = await callGeminiInteractions(interBody, { signal, timeoutMs: effectiveTimeout });
+                const audioObj = extractMediaFromInteraction(data, 'audio');
+                if (audioObj?.data) {
+                    return { buffer: base64ToArrayBuffer(audioObj.data), mimeType: audioObj.mimeType };
+                }
+            } catch (interErr) {
+                if (interErr?.name === 'AbortError' || interErr?.code === 'INVALID_API_KEY' || interErr?.code === 'QUOTA_EXHAUSTED') {
+                    throw interErr;
+                }
+            }
+        }
+
+        // Standard v1beta generateContent fallback / 2.5 & 3.1 TTS
+        const payload = {
+            contents: [{ parts: [{ text: transcriptText }] }],
+            generationConfig: {
+                responseModalities: ['AUDIO'],
+                speechConfig: {
+                    voiceConfig: {
+                        prebuiltVoiceConfig: { voiceName: voice }
+                    }
+                }
+            }
+        };
+        const result = await fetchGeminiWithRetry(targetModel, payload, { signal, timeoutMs: effectiveTimeout });
+        const part = result?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
+        if (part?.inlineData?.data) {
+            return {
+                buffer: base64ToArrayBuffer(part.inlineData.data),
+                mimeType: part.inlineData.mimeType || 'audio/wav'
+            };
+        }
+        throw new ApiError('EMPTY_AUDIO', `Model ${targetModel} không trả về dữ liệu âm thanh.`);
+    }
+
+    // Native Gemini 3.8 Multi-Speaker TTS via Interactions API (1 call for multiple speakers + delivery style)
+    async function fetchMultiSpeakerTtsPcm({ turns = [], speakers = [], ttsModel, signal } = {}) {
+        const cleanTurns = (Array.isArray(turns) ? turns : [])
+            .map((t) => ({
+                text: String(t?.text || '').trim(),
+                speaker: String(t?.speaker || 'narrator').trim(),
+                style: String(t?.style || '').trim()
+            }))
+            .filter((t) => t.text);
+        if (cleanTurns.length === 0) return { buffer: null, mimeType: 'audio/wav', errorReason: '' };
+        const targetModel = ttsModel || MODELS.TTS;
+        const speakerSig = (speakers || []).map((s) => `${s.speaker}=${s.voice}`).join(',');
+        const turnSig = cleanTurns.map((t) => `${t.speaker}:${t.style}:${t.text}`).join('|');
+        const cacheKey = `tts-ms-v1:${targetModel}:${speakerSig}:${hashString(turnSig)}`;
+
+        if (caches.ttsPcm.has(cacheKey)) {
+            const hit = caches.ttsPcm.get(cacheKey);
+            return { buffer: hit?.buffer || hit, mimeType: hit?.mimeType || 'audio/wav', fromCache: true };
+        }
+
+        return dedupedCall(cacheKey, async () => {
+            const idbHit = await App.idbCache?.get?.(cacheKey).catch(() => null);
+            if (idbHit?.buffer) {
+                caches.ttsPcm.set(cacheKey, idbHit);
+                return { buffer: idbHit.buffer, mimeType: idbHit.mimeType || 'audio/wav', fromCache: true };
+            }
+            try {
+                const interBody = {
+                    model: targetModel,
+                    input: [
+                        {
+                            type: 'user_input',
+                            content: cleanTurns.map((t) => ({
+                                type: 'text',
+                                text: t.text,
+                                annotations: [
+                                    {
+                                        type: 'speech_metadata',
+                                        speaker: t.speaker,
+                                        ...(t.style ? { style: t.style } : {})
+                                    }
+                                ]
+                            }))
+                        }
+                    ],
+                    response_format: { type: 'audio' },
+                    generation_config: {
+                        speech_config: { speakers }
+                    }
+                };
+                const data = await callGeminiInteractions(interBody, { signal, timeoutMs: 65000 });
+                const audioObj = extractMediaFromInteraction(data, 'audio');
+                if (audioObj?.data) {
+                    const rec = { buffer: base64ToArrayBuffer(audioObj.data), mimeType: audioObj.mimeType };
+                    caches.ttsPcm.set(cacheKey, rec);
+                    App.idbCache?.set?.(cacheKey, rec).catch(() => {});
+                    return { buffer: rec.buffer, mimeType: rec.mimeType, fromCache: false };
+                }
+                return { buffer: null, errorReason: 'Không có audio trong phản hồi multi-speaker.' };
+            } catch (err) {
+                if (err.name === 'AbortError' || err.code === 'INVALID_API_KEY') throw err;
+                return { buffer: null, errorReason: err.message };
+            }
+        });
+    }
+
     async function fetchSceneTtsPcm({ text, voiceName, ttsModel, signal }) {
         const cleanText = String(text || '').trim();
         const voice = voiceName || 'Aoede';
@@ -2118,46 +1831,38 @@ Hãy tự do sáng tạo phân cảnh ĐÚNG ${batchBeats.length} cảnh (mỗi 
         const cacheKey = `tts:${targetModel}:${voice}:${hashString(cleanText)}`;
 
         if (caches.ttsPcm.has(cacheKey)) {
-            return { buffer: caches.ttsPcm.get(cacheKey), fromCache: true, rateLimited: false };
+            const hit = caches.ttsPcm.get(cacheKey);
+            return {
+                buffer: hit?.buffer || hit,
+                mimeType: hit?.mimeType || 'audio/wav',
+                fromCache: true,
+                rateLimited: false
+            };
         }
 
         return dedupedCall(cacheKey, async () => {
-            try {
-                // Gemini 3.8 TTS treats text strictly as verbatim transcript (no instruction prefix)
-                const payload = {
-                    contents: [
-                        {
-                            parts: [
-                                {
-                                    text: cleanText
-                                }
-                            ]
-                        }
-                    ],
-                    generationConfig: {
-                        responseModalities: ['AUDIO'],
-                        speechConfig: {
-                            voiceConfig: {
-                                prebuiltVoiceConfig: { voiceName: voice }
-                            }
-                        }
-                    }
+            const idbHit = await App.idbCache?.get?.(cacheKey).catch(() => null);
+            if (idbHit && (idbHit.byteLength > 64 || idbHit.buffer?.byteLength > 64)) {
+                caches.ttsPcm.set(cacheKey, idbHit);
+                return {
+                    buffer: idbHit?.buffer || idbHit,
+                    mimeType: idbHit?.mimeType || 'audio/wav',
+                    fromCache: true,
+                    rateLimited: false
                 };
-
-                const result = await fetchGeminiWithRetry(targetModel, payload, { signal });
-                const part = result?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
-                if (part?.inlineData?.data) {
-                    const pcmBuffer = base64ToArrayBuffer(part.inlineData.data);
-                    caches.ttsPcm.set(cacheKey, pcmBuffer);
-                    return { buffer: pcmBuffer, mimeType: part.inlineData.mimeType || 'audio/wav', fromCache: false, rateLimited: false };
-                }
+            }
+            try {
+                const resAudio = await callTtsAudioEndpoint(targetModel, cleanText, voice, { signal, timeoutMs: 35000 });
+                const rec = { buffer: resAudio.buffer, mimeType: resAudio.mimeType };
+                caches.ttsPcm.set(cacheKey, rec);
+                App.idbCache?.set?.(cacheKey, rec).catch(() => {});
+                return { buffer: resAudio.buffer, mimeType: resAudio.mimeType, fromCache: false, rateLimited: false };
             } catch (err) {
                 if (err.name === 'AbortError' || err.code === 'INVALID_API_KEY') throw err;
                 const isRateLimited = err.code === 'RATE_LIMITED' || err.code === 'QUOTA_EXHAUSTED' || err.status === 429;
-                console.warn('TTS fallback used:', err.message);
+                console.warn('TTS error:', err.message);
                 return { buffer: null, fromCache: false, rateLimited: isRateLimited, errorReason: err.message };
             }
-            return { buffer: null, fromCache: false, rateLimited: false };
         });
     }
 
@@ -2183,40 +1888,24 @@ Hãy tự do sáng tạo phân cảnh ĐÚNG ${batchBeats.length} cảnh (mỗi 
         }
 
         return dedupedCall(cacheKey, async () => {
+            const idbHit = await App.idbCache?.get?.(cacheKey).catch(() => null);
+            if (idbHit?.buffer) {
+                caches.ttsPcm.set(cacheKey, idbHit);
+                return { buffer: idbHit.buffer, mimeType: idbHit.mimeType || 'audio/wav', fromCache: true, rateLimited: false };
+            }
             try {
-                // Gemini 3.8 TTS strictly expects clean verbatim transcript (zero prompt wrapper!)
                 const formattedBody = cleanTexts
                     .map((t) => (/[.!?…]$/.test(t) ? t : `${t}.`))
                     .join('\n\n');
 
-                const payload = {
-                    contents: [
-                        {
-                            parts: [
-                                {
-                                    text: formattedBody
-                                }
-                            ]
-                        }
-                    ],
-                    generationConfig: {
-                        responseModalities: ['AUDIO'],
-                        speechConfig: {
-                            voiceConfig: {
-                                prebuiltVoiceConfig: { voiceName: voice }
-                            }
-                        }
-                    }
-                };
-
-                const result = await fetchGeminiWithRetry(targetModel, payload, { signal, timeoutMs: Number(timeoutMs) || 55000 });
-                const part = result?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
-                if (part?.inlineData?.data) {
-                    const pcmBuffer = base64ToArrayBuffer(part.inlineData.data);
-                    const mimeType = part.inlineData.mimeType || 'audio/wav';
-                    caches.ttsPcm.set(cacheKey, { buffer: pcmBuffer, mimeType });
-                    return { buffer: pcmBuffer, mimeType, fromCache: false, rateLimited: false };
-                }
+                const resAudio = await callTtsAudioEndpoint(targetModel, formattedBody, voice, {
+                    signal,
+                    timeoutMs: Number(timeoutMs) || 55000
+                });
+                const rec = { buffer: resAudio.buffer, mimeType: resAudio.mimeType };
+                caches.ttsPcm.set(cacheKey, rec);
+                App.idbCache?.set?.(cacheKey, rec).catch(() => {});
+                return { buffer: resAudio.buffer, mimeType: resAudio.mimeType, fromCache: false, rateLimited: false };
             } catch (err) {
                 if (err.name === 'AbortError' || err.code === 'INVALID_API_KEY') throw err;
                 const isQuotaExhausted = err.code === 'QUOTA_EXHAUSTED';
@@ -2305,7 +1994,7 @@ Hãy tự do sáng tạo phân cảnh ĐÚNG ${batchBeats.length} cảnh (mỗi 
                 });
             }
 
-            // 2. If REST TTS quota exhausted or dropped chunk, recover seamlessly via Live WebSocket (unlimited RPD)
+            // 2. If REST TTS quota exhausted or dropped chunk, recover seamlessly via Gemini 4 Live WebSocket
             if (!res?.buffer && typeof global.WebSocket === 'function') {
                 try {
                     const combinedParagraph = g.texts
@@ -2314,7 +2003,7 @@ Hãy tự do sáng tạo phân cảnh ĐÚNG ${batchBeats.length} cảnh (mỗi 
                     const liveFallback = await fetchBatchLiveTtsPcm({
                         texts: [combinedParagraph],
                         voiceName,
-                        model: MODELS.LIVE_38,
+                        model: MODELS.LIVE_4 || 'gemini-4-live',
                         signal
                     });
                     if (liveFallback?.buffers?.[0]) {
@@ -2343,50 +2032,199 @@ Hãy tự do sáng tạo phân cảnh ĐÚNG ${batchBeats.length} cảnh (mỗi 
         return { chunks, errorReason: lastError, rateLimited: anyRateLimited };
     }
 
-    async function fetchSceneImageDataUrl({ promptText, signal }) {
-        const cacheKey = `img:${hashString(promptText)}`;
+    function parseDataUrlParts(dataUrl) {
+        const m = String(dataUrl || '').match(/^data:([^;]+);base64,(.+)$/i);
+        if (!m) return null;
+        return { mime_type: m[1], data: m[2] };
+    }
+
+    async function fetchSceneImageDataUrl({ promptText, aspectRatio = '', imageSize = '1K', referenceImageDataUrls = [], useGrounding = false, signal }) {
+        const safeRatio = ['9:16', '4:5', '1:1', '16:9'].includes(aspectRatio)
+            ? aspectRatio
+            : App.mediaEngine?.getAspectRatioSpec?.()?.key || '9:16';
+        const refList = (Array.isArray(referenceImageDataUrls) ? referenceImageDataUrls : []).map(parseDataUrlParts).filter(Boolean).slice(0, 3);
+        const refHash = refList.length > 0 ? `:${hashString(refList.map((r) => r.data.slice(0, 64)).join('|'))}` : '';
+        const cacheKey = `img-v2:${safeRatio}:${imageSize}:${useGrounding ? 'g' : 'ng'}${refHash}:${hashString(promptText)}`;
         if (caches.images.has(cacheKey)) {
             return { dataUrl: caches.images.get(cacheKey), fromCache: true, rateLimited: false };
         }
 
         return dedupedCall(cacheKey, async () => {
+            const idbImg = await App.idbCache?.get?.(cacheKey).catch(() => null);
+            if (typeof idbImg === 'string' && idbImg.startsWith('data:')) {
+                caches.images.set(cacheKey, idbImg);
+                return { dataUrl: idbImg, fromCache: true, rateLimited: false };
+            }
             const modelsToTry = [MODELS.IMAGE_PRIMARY, MODELS.IMAGE_FALLBACK];
-            let hitRateLimit = false;
+            let lastImgErr = null;
 
             for (const modelName of modelsToTry) {
                 if (signal && signal.aborted) {
                     throw new DOMException('Aborted', 'AbortError');
                 }
+                // 1. Official Interactions API for Nano Banana 2.1 & 3.1 Flash Lite Image
+                try {
+                    const inputPayload = refList.length > 0
+                        ? [...refList.map((r) => ({ type: 'image', data: r.data, mime_type: r.mime_type })), { type: 'text', text: promptText }]
+                        : promptText;
+                    const interBody = {
+                        model: modelName,
+                        input: inputPayload,
+                        response_format: {
+                            type: 'image',
+                            aspect_ratio: safeRatio,
+                            ...(modelName === MODELS.IMAGE_PRIMARY ? { image_size: imageSize || '1K' } : {})
+                        },
+                        ...(useGrounding && modelName === MODELS.IMAGE_PRIMARY ? { tools: [{ type: 'google_search' }] } : {})
+                    };
+                    const interRes = await callGeminiInteractions(interBody, { signal, timeoutMs: 55000 });
+                    const imgObj = extractMediaFromInteraction(interRes, 'image');
+                    if (imgObj?.data) {
+                        const dataUrl = `data:${imgObj.mimeType};base64,${imgObj.data}`;
+                        caches.images.set(cacheKey, dataUrl);
+                        App.idbCache?.set?.(cacheKey, dataUrl).catch(() => {});
+                        return { dataUrl, fromCache: false, rateLimited: false, model: modelName };
+                    }
+                } catch (interErr) {
+                    if (interErr.name === 'AbortError' || interErr.code === 'INVALID_API_KEY') throw interErr;
+                    lastImgErr = interErr;
+                    if (interErr.code === 'QUOTA_EXHAUSTED') {
+                        console.warn(`Image model ${modelName} quota/billing:`, interErr.message);
+                        continue;
+                    }
+                }
+
+                // 2. Legacy generateContent fallback (only for non-quota endpoint mismatches)
                 try {
                     const payload = {
                         contents: [{ role: 'user', parts: [{ text: promptText }] }],
                         generationConfig: {
                             responseModalities: ['IMAGE'],
-                            ...(modelName === MODELS.IMAGE_PRIMARY ? { imageConfig: { aspectRatio: '9:16' } } : {})
+                            ...(modelName === MODELS.IMAGE_PRIMARY ? { imageConfig: { aspectRatio: safeRatio } } : {})
                         }
                     };
-
-                    const result = await fetchGeminiWithRetry(modelName, payload, { signal });
+                    const result = await fetchGeminiWithRetry(modelName, payload, { signal, timeoutMs: 45000 });
                     const part = result?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData);
-                    const base64Data = part?.inlineData?.data;
-                    const mimeType = part?.inlineData?.mimeType || 'image/png';
-                    if (base64Data) {
-                        const dataUrl = `data:${mimeType};base64,${base64Data}`;
+                    if (part?.inlineData?.data) {
+                        const dataUrl = `data:${part.inlineData.mimeType || 'image/png'};base64,${part.inlineData.data}`;
                         caches.images.set(cacheKey, dataUrl);
-                        return { dataUrl, fromCache: false, rateLimited: false };
+                        App.idbCache?.set?.(cacheKey, dataUrl).catch(() => {});
+                        return { dataUrl, fromCache: false, rateLimited: false, model: modelName };
                     }
                 } catch (err) {
                     if (err.name === 'AbortError' || err.code === 'INVALID_API_KEY') throw err;
-                    if (err.code === 'RATE_LIMITED' || err.code === 'QUOTA_EXHAUSTED' || err.status === 429) {
-                        hitRateLimit = true;
-                        console.warn(`Image model ${modelName} rate-limited:`, err.message);
-                        break;
-                    } else {
-                        console.warn(`Image model ${modelName} skipped:`, err.message);
-                    }
+                    lastImgErr = err;
+                    console.warn(`Image model ${modelName} fallback error:`, err.message);
                 }
             }
-            return { dataUrl: null, fromCache: false, rateLimited: hitRateLimit };
+            if (lastImgErr) {
+                throw new ApiError(
+                    lastImgErr.code || 'IMAGE_ERROR',
+                    lastImgErr.message || 'Model tạo ảnh Nano Banana yêu cầu Paid Tier (Billing) trên Google AI Studio.',
+                    lastImgErr.status || 429
+                );
+            }
+            throw new ApiError('IMAGE_ERROR', 'AI không trả về dữ liệu hình ảnh.');
+        });
+    }
+
+    // Direct Video Generation via Gemini Omni 1.2 Flash (/v1beta/interactions)
+    async function generateOmniVideoClip({ promptText, aspectRatio = '9:16', durationSec = 5, resolution = '720p', referenceImageDataUrl = '', signal } = {}) {
+        const cleanPrompt = String(promptText || '').trim();
+        if (!cleanPrompt) throw new ApiError('EMPTY_PROMPT', 'Thiếu mô tả cảnh để tạo video Omni.');
+        const omniRatio = aspectRatio === '16:9' ? '16:9' : '9:16';
+        const clampedSec = Math.max(3, Math.min(8, Math.round(Number(durationSec) || 5)));
+        const safeRes = ['360p', '720p', '1080p'].includes(resolution) ? resolution : '720p';
+        const refImg = parseDataUrlParts(referenceImageDataUrl);
+        const cacheKey = `omni-vid-v2:${omniRatio}:${clampedSec}s:${safeRes}:${refImg ? hashString(refImg.data.slice(0, 64)) : 't2v'}:${hashString(cleanPrompt)}`;
+
+        if (caches.images.has(cacheKey)) {
+            return { dataUrl: caches.images.get(cacheKey), fromCache: true };
+        }
+
+        return dedupedCall(cacheKey, async () => {
+            const idbVid = await App.idbCache?.get?.(cacheKey).catch(() => null);
+            if (typeof idbVid === 'string' && idbVid.startsWith('data:')) {
+                caches.images.set(cacheKey, idbVid);
+                return { dataUrl: idbVid, fromCache: true };
+            }
+            const inputPayload = refImg
+                ? [{ type: 'image', data: refImg.data, mime_type: refImg.mime_type }, { type: 'text', text: cleanPrompt }]
+                : cleanPrompt;
+
+            const requestOmni = (resMode, durSec) =>
+                callGeminiInteractions(
+                    {
+                        model: MODELS.VIDEO_OMNI || 'gemini-omni-1.2-flash',
+                        input: inputPayload,
+                        response_format: {
+                            type: 'video',
+                            aspect_ratio: omniRatio,
+                            duration: `${durSec}s`,
+                            resolution: resMode
+                        }
+                    },
+                    { signal, timeoutMs: 95000, maxNetworkRetries: 1, retryOnTimeout: false }
+                );
+
+            let data;
+            try {
+                data = await requestOmni(safeRes, clampedSec);
+            } catch (err) {
+                if (err.name === 'AbortError' || err.code === 'INVALID_API_KEY' || err.code === 'QUOTA_EXHAUSTED') {
+                    throw err;
+                }
+                // Retry once at lighter 360p / 4s if 720p payload dropped or timed out over HTTP
+                if (err.code === 'NETWORK_ERROR' || err.code === 'TIMEOUT' || err.status >= 500) {
+                    data = await requestOmni('360p', Math.min(clampedSec, 4));
+                } else {
+                    throw err;
+                }
+            }
+
+            const vidObj = extractMediaFromInteraction(data, 'video');
+            if (!vidObj?.data) {
+                throw new ApiError('VIDEO_ERROR', 'Gemini Omni không trả về dữ liệu video.');
+            }
+            const dataUrl = `data:${vidObj.mimeType};base64,${vidObj.data}`;
+            caches.images.set(cacheKey, dataUrl);
+            App.idbCache?.set?.(cacheKey, dataUrl).catch(() => {});
+            return { dataUrl, fromCache: false };
+        });
+    }
+
+    // Royalty-free Background Music Generation via Lyria 4 / Lyria 3 Clip (/v1beta/interactions)
+    async function generateLyriaMusic({ promptText, fullSong = false, signal } = {}) {
+        const cleanPrompt = String(promptText || '').trim();
+        if (!cleanPrompt) throw new ApiError('EMPTY_PROMPT', 'Thiếu mô tả nhạc nền.');
+        const targetModel = fullSong ? (MODELS.MUSIC_FULL || 'lyria-4') : (MODELS.MUSIC_CLIP || 'lyria-3-clip-preview');
+        const cacheKey = `lyria-v2:${targetModel}:${hashString(cleanPrompt)}`;
+
+        if (caches.ttsPcm.has(cacheKey)) {
+            const hit = caches.ttsPcm.get(cacheKey);
+            return { buffer: hit.buffer, mimeType: hit.mimeType, fromCache: true };
+        }
+
+        return dedupedCall(cacheKey, async () => {
+            const idbHit = await App.idbCache?.get?.(cacheKey).catch(() => null);
+            if (idbHit?.buffer) {
+                caches.ttsPcm.set(cacheKey, idbHit);
+                return { buffer: idbHit.buffer, mimeType: idbHit.mimeType || 'audio/mpeg', fromCache: true };
+            }
+            const interBody = {
+                model: targetModel,
+                input: cleanPrompt,
+                ...(fullSong ? { response_format: { type: 'audio', mime_type: 'audio/wav' } } : {})
+            };
+            const data = await callGeminiInteractions(interBody, { signal, timeoutMs: 90000 });
+            const audObj = extractMediaFromInteraction(data, 'audio');
+            if (!audObj?.data) {
+                throw new ApiError('MUSIC_ERROR', 'Lyria không trả về dữ liệu âm thanh.');
+            }
+            const rec = { buffer: base64ToArrayBuffer(audObj.data), mimeType: audObj.mimeType };
+            caches.ttsPcm.set(cacheKey, rec);
+            App.idbCache?.set?.(cacheKey, rec).catch(() => {});
+            return { buffer: rec.buffer, mimeType: rec.mimeType, fromCache: false };
         });
     }
 
@@ -2406,7 +2244,7 @@ Hãy tự do sáng tạo phân cảnh ĐÚNG ${batchBeats.length} cảnh (mỗi 
     async function fetchLiveSessionChunk({ texts, voiceName, model, onChunkDone, signal }) {
         const apiKey = getApiKey();
         if (!apiKey) {
-            throw new ApiError('INVALID_API_KEY', 'Bạn chưa nhập Gemini API Key Free để tạo giọng đọc Live.');
+            throw new ApiError('INVALID_API_KEY', 'Gemini Live WebSocket cần Gemini API Key (hoặc chuyển Engine giọng sang Gemini TTS Flash-Lite / Pro khi dùng Proxy).');
         }
         const count = texts.length;
         const buffers = new Array(count).fill(null);
@@ -2654,23 +2492,27 @@ Hãy tự do sáng tạo phân cảnh ĐÚNG ${batchBeats.length} cảnh (mỗi 
         const cleanTexts = (texts || []).map((t) => String(t || '').trim()).filter(Boolean);
         if (cleanTexts.length === 0) return { buffers: [], mimeTypes: [], errorReason: '' };
         const voice = voiceName || 'Aoede';
-        const liveModel = model || MODELS.LIVE_38;
+        const liveModel = model || MODELS.LIVE_4 || 'gemini-4-live';
 
         const results = new Array(cleanTexts.length).fill(null);
         const resultMimeTypes = new Array(cleanTexts.length).fill('audio/pcm;rate=24000');
         const missingIndices = [];
 
-        cleanTexts.forEach((text, i) => {
-            const cacheKey = `live-v2:${liveModel}:${voice}:${hashString(text)}`;
-            if (caches.ttsPcm.has(cacheKey)) {
-                const cached = caches.ttsPcm.get(cacheKey);
-                results[i] = cached?.buffer || cached;
-                resultMimeTypes[i] = cached?.mimeType || 'audio/pcm;rate=24000';
+        for (let i = 0; i < cleanTexts.length; i++) {
+            const cacheKey = `live-v2:${liveModel}:${voice}:${hashString(cleanTexts[i])}`;
+            let hit = caches.ttsPcm.get(cacheKey);
+            if (!hit) {
+                hit = await App.idbCache?.get?.(cacheKey).catch(() => null);
+                if (hit) caches.ttsPcm.set(cacheKey, hit);
+            }
+            if (hit) {
+                results[i] = hit?.buffer || hit;
+                resultMimeTypes[i] = hit?.mimeType || 'audio/pcm;rate=24000';
                 if (onSceneDone) onSceneDone(i, results[i], true);
             } else {
                 missingIndices.push(i);
             }
-        });
+        }
 
         if (missingIndices.length === 0) {
             return { buffers: results, mimeTypes: resultMimeTypes, errorReason: '' };
@@ -2679,100 +2521,130 @@ Hãy tự do sáng tạo phân cảnh ĐÚNG ${batchBeats.length} cảnh (mỗi 
         // Keep WebSocket sessions cohesive (up to 6 chapters) to minimize speaker shifts across reconnects
         const MAX_TURNS_PER_SESSION = 6;
         let lastError = '';
+        const liveCandidates = [liveModel];
+        if (MODELS.LIVE_4 && !liveCandidates.includes(MODELS.LIVE_4)) {
+            liveCandidates.push(MODELS.LIVE_4);
+        }
+
         for (let offset = 0; offset < missingIndices.length; offset += MAX_TURNS_PER_SESSION) {
             if (signal && signal.aborted) {
                 throw new DOMException('Aborted', 'AbortError');
             }
             const chunkIdxList = missingIndices.slice(offset, offset + MAX_TURNS_PER_SESSION);
             const chunkTexts = chunkIdxList.map((idx) => cleanTexts[idx]);
-            const sessionRes = await fetchLiveSessionChunk({
-                texts: chunkTexts,
-                voiceName: voice,
-                model: liveModel,
-                signal,
-                onChunkDone: (localIdx, buf, mimeType) => {
-                    const globalIdx = chunkIdxList[localIdx];
-                    results[globalIdx] = buf;
-                    resultMimeTypes[globalIdx] = mimeType || 'audio/pcm;rate=24000';
-                    const cacheKey = `live-v2:${liveModel}:${voice}:${hashString(cleanTexts[globalIdx])}`;
-                    caches.ttsPcm.set(cacheKey, { buffer: buf, mimeType: resultMimeTypes[globalIdx] });
-                    if (onSceneDone) onSceneDone(globalIdx, buf, false);
+            let sessionOk = false;
+
+            for (const candidateLive of liveCandidates) {
+                try {
+                    const sessionRes = await fetchLiveSessionChunk({
+                        texts: chunkTexts,
+                        voiceName: voice,
+                        model: candidateLive,
+                        signal,
+                        onChunkDone: (localIdx, buf, mimeType) => {
+                            const globalIdx = chunkIdxList[localIdx];
+                            results[globalIdx] = buf;
+                            resultMimeTypes[globalIdx] = mimeType || 'audio/pcm;rate=24000';
+                            const cacheKey = `live-v2:${liveModel}:${voice}:${hashString(cleanTexts[globalIdx])}`;
+                            const rec = {
+                                buffer: ArrayBuffer.isView(buf) ? buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) : buf,
+                                mimeType: resultMimeTypes[globalIdx]
+                            };
+                            caches.ttsPcm.set(cacheKey, rec);
+                            App.idbCache?.set?.(cacheKey, rec).catch(() => {});
+                            if (onSceneDone) onSceneDone(globalIdx, rec.buffer, false);
+                        }
+                    });
+                    if (sessionRes.errorReason) lastError = sessionRes.errorReason;
+                    if (sessionRes.buffers.some(Boolean)) {
+                        sessionOk = true;
+                        break;
+                    }
+                } catch (wsErr) {
+                    if (wsErr?.name === 'AbortError' || wsErr?.code === 'INVALID_API_KEY') throw wsErr;
+                    lastError = wsErr?.message || `Lỗi Live API (${candidateLive})`;
                 }
-            });
-            if (sessionRes.errorReason) {
-                lastError = sessionRes.errorReason;
+            }
+            if (!sessionOk && !results.some(Boolean)) {
+                throw new ApiError('LIVE_ERROR', lastError || 'Không thể kết nối Gemini Live API.');
             }
         }
 
         return { buffers: results, mimeTypes: resultMimeTypes, errorReason: lastError };
     }
 
-    async function generateSocialCaption({
+    async function generateMultiPlatformCaptions({
         title = '',
         scenes = [],
         tone = 'viral',
-        existingHashtags = '',
-        forceRefresh = true,
         signal
     } = {}) {
         const cleanTitle = String(title || '').trim();
-        const cleanScenes = (Array.isArray(scenes) ? scenes : [])
-            .map((s) => String(s || '').trim())
-            .filter(Boolean);
-
+        const cleanScenes = (Array.isArray(scenes) ? scenes : []).map((s) => String(s || '').trim()).filter(Boolean);
         const creativeSeed = createCreativeToken();
-        const antiRepeat = buildAntiRepeatClause();
-        const toneRule = TONE_GUIDES[tone] || TONE_GUIDES.viral;
-        const prompt = `Bạn là chuyên gia Social Media Manager chuyên tối ưu Caption & Hashtag cho Facebook Reels, TikTok và YouTube Shorts tại Việt Nam (mã sáng tạo ${creativeSeed}).
-Dựa vào video dưới đây, hãy viết 1 bài đăng HOÀN TOÀN MỚI MẺ và khác biệt để người dùng copy dán đăng ngay:
-- Tiêu đề video: "${cleanTitle}"
-- Tóm tắt lời thoại các cảnh:
-${cleanScenes.map((s, i) => `${i + 1}. ${s}`).join('\n')}
-- Phong cách: ${toneRule}
-${antiRepeat}
+        const brandProf = App.brandKit?.getActiveProfile?.();
+        const brandNote = brandProf && brandProf.id !== 'generic-creator'
+            ? `Kênh "${brandProf.channelName}" (Slogan: "${brandProf.tagline}").`
+            : '';
 
-YÊU CẦU ĐẦU RA:
-1. "caption": Đúng 2–4 đoạn ngắn dễ đọc trên điện thoại:
-   - Dòng 1: Câu mở cực hút / đánh đúng tim đen + 1-2 emoji phù hợp.
-   - Dòng 2: Điểm nhấn giá trị hoặc câu chuyện trong video (ngắn gọn, KHÔNG tiết lộ hết đoạn kết để người xem xem hết video).
-   - Dòng 3: Câu hỏi CTA ngắn kích thích người xem bình luận, tag bạn bè hoặc lưu video.
-2. "hashtags": 6–8 hashtag tiếng Việt KHÔNG DẤU gắn sát đúng ngành/chủ đề video + hashtag khám phá, cách nhau bằng dấu cách.`;
+        const prompt = `Bạn là Social Media Strategist tối ưu bài đăng đa nền tảng cho video ngắn (mã ${creativeSeed}). ${brandNote}
+Tiêu đề gốc: "${cleanTitle}"
+Lời thoại tóm tắt:
+${cleanScenes.map((s, i) => `${i + 1}. ${s}`).join('\n')}
+
+Hãy tạo 3 phiên bản tối ưu riêng cho từng nền tảng:
+1. "tiktok": Tiêu đề/hook ngắn giật mắt (<120 ký tự), caption gợi comment + 5 hashtag TikTok VN.
+2. "reels": Caption kể chuyện gần gũi cho Facebook Reels (2-3 câu + CTA lưu/chia sẻ) + 5 hashtag.
+3. "shorts": Tiêu đề YouTube Shorts SEO (<80 ký tự) + mô tả ngắn + #Shorts và 4 tag liên quan.`;
 
         const payload = {
             contents: [{ parts: [{ text: prompt }] }],
             generationConfig: {
-                temperature: 1.02,
+                temperature: 0.98,
                 topP: 0.95,
                 responseMimeType: 'application/json',
                 responseSchema: {
                     type: 'OBJECT',
                     properties: {
-                        caption: { type: 'STRING' },
-                        hashtags: { type: 'STRING' }
+                        tiktok: {
+                            type: 'OBJECT',
+                            properties: {
+                                title: { type: 'STRING' },
+                                caption: { type: 'STRING' },
+                                hashtags: { type: 'STRING' }
+                            },
+                            required: ['title', 'caption', 'hashtags']
+                        },
+                        reels: {
+                            type: 'OBJECT',
+                            properties: {
+                                title: { type: 'STRING' },
+                                caption: { type: 'STRING' },
+                                hashtags: { type: 'STRING' }
+                            },
+                            required: ['title', 'caption', 'hashtags']
+                        },
+                        shorts: {
+                            type: 'OBJECT',
+                            properties: {
+                                title: { type: 'STRING' },
+                                caption: { type: 'STRING' },
+                                hashtags: { type: 'STRING' }
+                            },
+                            required: ['title', 'caption', 'hashtags']
+                        }
                     },
-                    required: ['caption', 'hashtags']
+                    required: ['tiktok', 'reels', 'shorts']
                 }
             }
         };
         const res = await fetchTextWithFallback(payload, { signal });
-        const raw = res?.candidates?.[0]?.content?.parts?.[0]?.text;
+        const raw = extractCandidateText(res);
         const parsed = safeExtractJsonFromText(raw);
-        if (!parsed?.caption || !parsed?.hashtags) {
-            throw new ApiError('INVALID_JSON', 'AI chưa trả về Caption và Hashtag hợp lệ.');
+        if (!parsed?.tiktok || !parsed?.reels || !parsed?.shorts) {
+            throw new ApiError('INVALID_JSON', 'AI chưa trả về đủ phiên bản đa nền tảng.');
         }
-        const normalizedTags = String(parsed.hashtags)
-            .split(/\s+/)
-            .filter(Boolean)
-            .map((t) => (t.startsWith('#') ? t : `#${t}`))
-            .join(' ');
-        const caption = String(parsed.caption).trim();
-        const result = {
-            caption,
-            hashtags: normalizedTags,
-            fullPost: `${caption}\n\n${normalizedTags}`.trim()
-        };
-        recordCreativeItems([caption.split('\n')[0]]);
-        return result;
+        return parsed;
     }
 
     function safeExtractJsonFromText(rawText) {
@@ -2848,35 +2720,92 @@ YÊU CẦU ĐẦU RA:
     function pickCategoryFromNewsText(text, niche = 'all') {
         const lower = String(text || '').toLowerCase();
         if (niche === 'tech' || /\bai\b|công nghệ|chip|phần mềm|bảo mật|mạng/.test(lower)) return 'career';
-        if (niche === 'finance' || /lừa đảo|cảnh báo|ngân hàng|otp/.test(lower)) return /lừa đảo|cảnh báo/.test(lower) ? 'warning' : 'finance';
+        if (niche === 'finance' || /lừa đảo|cảnh báo|ngân hàng|otp|tiêu dùng|giá vàng|lương/.test(lower)) return /lừa đảo|cảnh báo/.test(lower) ? 'warning' : 'finance';
         if (niche === 'health' || /sức khỏe|ngủ|dinh dưỡng|bác sĩ|y tế/.test(lower)) return 'reminder';
-        if (/văn phòng|lương|việc làm|nhân sự|công sở/.test(lower)) return 'office';
+        if (niche === 'comedy' || /hài|cười|dở khóc|tình huống/.test(lower)) return 'humor';
+        if (niche === 'office' || /văn phòng|lương|việc làm|nhân sự|công sở|sếp/.test(lower)) return 'office';
         return 'lifehack';
     }
 
-    async function fetchPublicRssTrends({ niche = 'all', signal } = {}) {
+    async function fetchPublicRssTrends({ niche = 'all', customQuery = '', signal } = {}) {
         const gnewsMap = {
-            all: 'https://news.google.com/rss?hl=vi&gl=VN&ceid=VN:vi',
-            tech: 'https://news.google.com/rss/headlines/section/topic/TECHNOLOGY?hl=vi&gl=VN&ceid=VN:vi',
-            finance: 'https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=vi&gl=VN&ceid=VN:vi',
-            health: 'https://news.google.com/rss/headlines/section/topic/HEALTH?hl=vi&gl=VN&ceid=VN:vi',
-            social: 'https://news.google.com/rss/search?q=xu+h%C6%B0%E1%BB%9Bng+vi%E1%BB%87t+nam+h%C3%B4m+nay&hl=vi&gl=VN&ceid=VN:vi'
-        };
-        const vnexpressMap = {
-            all: 'https://vnexpress.net/rss/tin-moi-nhat.rss',
-            tech: 'https://vnexpress.net/rss/so-hoa.rss',
-            finance: 'https://vnexpress.net/rss/kinh-doanh.rss',
-            health: 'https://vnexpress.net/rss/suc-khoe.rss',
-            social: 'https://vnexpress.net/rss/doi-song.rss'
+            all: [
+                'https://news.google.com/rss?hl=vi&gl=VN&ceid=VN:vi',
+                'https://news.google.com/rss/search?q=ng%C6%B0%E1%BB%9Di+vi%E1%BB%87t+%E1%BB%9F+n%C6%B0%E1%BB%9Bc+ngo%C3%A0i+ki%E1%BB%81u+b%C3%A0o+m%E1%BB%9Bi+nh%E1%BA%A5t&hl=vi&gl=VN&ceid=VN:vi',
+                'https://news.google.com/rss/search?q=tin+n%C3%B3ng+%C4%91%E1%BB%9Di+s%E1%BB%91ng+x%C3%A3+h%E1%BB%99i+vi%E1%BB%87t+nam+h%C3%B4m+nay&hl=vi&gl=VN&ceid=VN:vi'
+            ],
+            overseas: [
+                'https://news.google.com/rss/search?q=ng%C6%B0%E1%BB%9Di+vi%E1%BB%87t+%E1%BB%9F+n%C6%B0%E1%BB%9Bc+ngo%C3%A0i+ki%E1%BB%81u+b%C3%A0o+du+h%E1%BB%8Dc+sinh&hl=vi&gl=VN&ceid=VN:vi',
+                'https://news.google.com/rss/search?q=c%E1%BB%99ng+%C4%91%E1%BB%93ng+ng%C6%B0%E1%BB%9Di+vi%E1%BB%87t+t%E1%BA%A1i+m%E1%BB%B9+nh%E1%BA%ADt+h%C3%A0n+%C3%BAc+ch%C3%A2u+%C3%A2u&hl=vi&gl=VN&ceid=VN:vi',
+                'https://vnexpress.net/rss/the-gioi.rss'
+            ],
+            life: [
+                'https://news.google.com/rss/search?q=%C4%91%E1%BB%9Di+s%E1%BB%91ng+gia+%C4%91%C3%ACnh+m%E1%BA%B9o+v%E1%BA%B7t+vi%E1%BB%87t+nam&hl=vi&gl=VN&ceid=VN:vi',
+                'https://vnexpress.net/rss/doi-song.rss'
+            ],
+            finance: [
+                'https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=vi&gl=VN&ceid=VN:vi',
+                'https://vnexpress.net/rss/kinh-doanh.rss'
+            ],
+            health: [
+                'https://news.google.com/rss/headlines/section/topic/HEALTH?hl=vi&gl=VN&ceid=VN:vi',
+                'https://vnexpress.net/rss/suc-khoe.rss'
+            ],
+            tech: [
+                'https://news.google.com/rss/headlines/section/topic/TECHNOLOGY?hl=vi&gl=VN&ceid=VN:vi',
+                'https://vnexpress.net/rss/so-hoa.rss'
+            ],
+            mind: [
+                'https://news.google.com/rss/search?q=t%C3%A2m+l%C3%BD+k%E1%BB%B9+n%C4%83ng+s%E1%BB%91ng+gi%E1%BB%9Bi+tr%E1%BA%BB&hl=vi&gl=VN&ceid=VN:vi',
+                'https://vnexpress.net/rss/tam-su.rss'
+            ],
+            comedy: [
+                'https://news.google.com/rss/search?q=xu+h%C6%B0%E1%BB%9Bng+c%E1%BB%99ng+%C4%91%E1%BB%93ng+m%E1%BA%A1ng+vi%E1%BB%87t+nam+h%C3%B4m+nay&hl=vi&gl=VN&ceid=VN:vi',
+                'https://vnexpress.net/rss/cuoi.rss'
+            ],
+            science: [
+                'https://news.google.com/rss/headlines/section/topic/SCIENCE?hl=vi&gl=VN&ceid=VN:vi',
+                'https://vnexpress.net/rss/khoa-hoc.rss'
+            ],
+            office: [
+                'https://news.google.com/rss/search?q=c%C3%B4ng+s%E1%BB%9F+vi%E1%BB%87c+l%C3%A0m+nh%C3%A2n+s%E1%BB%B1+l%C6%B0%C6%A1ng+th%C6%B0%E1%BB%9Fng&hl=vi&gl=VN&ceid=VN:vi',
+                'https://vnexpress.net/rss/giao-duc.rss'
+            ],
+            social: [
+                'https://news.google.com/rss/search?q=xu+h%C6%B0%E1%BB%9Bng+vi%E1%BB%87t+nam+h%C3%B4m+nay&hl=vi&gl=VN&ceid=VN:vi',
+                'https://vnexpress.net/rss/doi-song.rss'
+            ]
         };
 
-        const feedUrls = [gnewsMap[niche] || gnewsMap.all, vnexpressMap[niche] || vnexpressMap.all];
+        const rawPool = [...(gnewsMap[niche] || gnewsMap.all), 'https://vnexpress.net/rss/tin-moi-nhat.rss'];
+        if (customQuery && String(customQuery).trim()) {
+            rawPool.unshift(`https://news.google.com/rss/search?q=${encodeURIComponent(String(customQuery).trim())}&hl=vi&gl=VN&ceid=VN:vi`);
+        }
+        const uniqueFeeds = [...new Set(rawPool)];
+        const startOffset = rssRotationCursor % uniqueFeeds.length;
+        rssRotationCursor = (rssRotationCursor + 1) % 10000;
+        const feedUrls = [...uniqueFeeds.slice(startOffset), ...uniqueFeeds.slice(0, startOffset)];
+
+        const collected = [];
+        const batchSeen = new Set();
+
+        const pushFreshItems = (list) => {
+            const sorted = [...list].sort((a, b) => (Date.parse(b.pubDate) || 0) - (Date.parse(a.pubDate) || 0));
+            for (const x of sorted) {
+                const sig = normalizeTopicSignature(x.rawTitle);
+                if (!sig || batchSeen.has(sig) || isTopicSeen(x.rawTitle, x.url)) continue;
+                batchSeen.add(sig);
+                collected.push(x);
+                if (collected.length >= 6) break;
+            }
+        };
 
         for (const rssUrl of feedUrls) {
-            // 1. Primary CORS JSON bridge (no API key needed)
+            if (collected.length >= 5) break;
+            // 1. Primary CORS JSON bridge
             try {
                 const apiUrl = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rssUrl)}`;
-                const res = await fetchWithTimeout(apiUrl, { method: 'GET' }, 8000, signal);
+                const res = await fetchWithTimeout(apiUrl, { method: 'GET' }, 7000, signal);
                 if (res.ok) {
                     const data = await res.json();
                     if (Array.isArray(data?.items) && data.items.length > 0) {
@@ -2895,9 +2824,10 @@ YÊU CẦU ĐẦU RA:
                                     pubDate: String(it.pubDate || '').trim()
                                 };
                             })
-                            .filter((x) => x.rawTitle && quickLocalPolicyScan(`${x.rawTitle} ${x.desc}`).status === 'safe')
-                            .slice(0, 6);
-                        if (cleanItems.length > 0) return cleanItems;
+                            .filter((x) => x.rawTitle && quickLocalPolicyScan(`${x.rawTitle} ${x.desc}`).status === 'safe');
+                        pushFreshItems(cleanItems);
+                        if (collected.length >= 5) return collected.slice(0, 5);
+                        continue;
                     }
                 }
             } catch (err) {
@@ -2908,11 +2838,11 @@ YÊU CẦU ĐẦU RA:
             if (typeof global.DOMParser !== 'undefined') {
                 try {
                     const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(rssUrl)}`;
-                    const res = await fetchWithTimeout(proxyUrl, { method: 'GET' }, 8000, signal);
+                    const res = await fetchWithTimeout(proxyUrl, { method: 'GET' }, 7000, signal);
                     if (res.ok) {
                         const xmlText = await res.text();
                         const doc = new global.DOMParser().parseFromString(xmlText, 'text/xml');
-                        const nodes = Array.from(doc.querySelectorAll('item')).slice(0, 8);
+                        const nodes = Array.from(doc.querySelectorAll('item')).slice(0, 15);
                         const parsed = nodes
                             .map((node) => {
                                 const rawTitle = stripHtmlToPlain(node.querySelector('title')?.textContent || '');
@@ -2929,40 +2859,19 @@ YÊU CẦU ĐẦU RA:
                                     pubDate: stripHtmlToPlain(node.querySelector('pubDate')?.textContent || '')
                                 };
                             })
-                            .filter((x) => x.rawTitle && quickLocalPolicyScan(`${x.rawTitle} ${x.desc}`).status === 'safe')
-                            .slice(0, 6);
-                        if (parsed.length > 0) return parsed;
+                            .filter((x) => x.rawTitle && quickLocalPolicyScan(`${x.rawTitle} ${x.desc}`).status === 'safe');
+                        pushFreshItems(parsed);
+                        if (collected.length >= 5) return collected.slice(0, 5);
                     }
                 } catch (err) {
                     if (err.name === 'AbortError') throw err;
                 }
             }
         }
-        return [];
+        return collected.slice(0, 5);
     }
 
-    function buildRawRssTrendCards(rssItems, niche, todayIso, todayDisplay) {
-        return rssItems.slice(0, 4).map((it, idx) => {
-            const summary = it.desc.length > 170 ? `${it.desc.slice(0, 167)}...` : it.desc;
-            const cleanTitle = it.rawTitle.length > 95 ? `${it.rawTitle.slice(0, 92)}...` : it.rawTitle;
-            return {
-                id: `trend-rss-${todayIso}-${niche}-${idx}`,
-                dateDisplay: todayDisplay,
-                title: cleanTitle,
-                category: pickCategoryFromNewsText(`${cleanTitle} ${summary}`, niche),
-                factSummary: summary,
-                sourceNote: it.publisher || 'RSS News',
-                hook: cleanTitle,
-                scenes: summary && summary !== cleanTitle ? [cleanTitle, summary] : [cleanTitle],
-                hashtags: '',
-                sources: /^https?:\/\//i.test(it.url) ? [{ title: it.publisher || cleanTitle.slice(0, 50), url: it.url }] : [],
-                grounded: true,
-                sourceType: 'rss-free'
-            };
-        });
-    }
-
-    async function fetchDailyTrendsAndNews({ niche = 'all', forceRefresh = false, signal } = {}) {
+    async function fetchDailyTrendsAndNews({ niche = 'all', topicLabel = '', customQuery = '', forceRefresh = true, signal } = {}) {
         const now = new Date();
         const todayIso = now.toISOString().slice(0, 10);
         const todayDisplay = now.toLocaleDateString('vi-VN', {
@@ -2973,116 +2882,154 @@ YÊU CẦU ĐẦU RA:
         });
 
         const nicheMap = {
-            all: 'tin tức nổi bật, xu hướng đời sống, công nghệ và mạng xã hội tại Việt Nam',
-            tech: 'tin tức công nghệ mới, AI, bảo mật mạng và tiện ích số nổi bật tại Việt Nam và thế giới',
-            finance: 'tin tức kinh tế, tiêu dùng thông minh, tài chính cá nhân và cảnh báo lừa đảo tại Việt Nam',
-            health: 'xu hướng sức khỏe đời sống, dinh dưỡng, thói quen tốt và lời khuyên y tế chính thống',
-            social: 'trend sáng tạo nội dung, văn hóa công sở, nghề nghiệp và kỹ năng sống giới trẻ Việt Nam'
+            all: 'mọi chủ đề đời sống, xã hội, mẹo hay, câu chuyện hot và xu hướng đang được quan tâm nhất tại Việt Nam VÀ trong cộng đồng người Việt ở nước ngoài hôm nay',
+            overseas: 'đời sống cộng đồng người Việt tại nước ngoài, kiều bào, du học sinh và người Việt làm việc tại Mỹ, Nhật, Hàn, Úc, châu Âu, Đài Loan mới nhất hôm nay',
+            life: 'đời sống gia đình, chi tiêu sinh hoạt, nhà cửa, nuôi dạy con và mẹo sống thực tế mới nhất của người Việt trong nước lẫn nước ngoài',
+            finance: 'tài chính cá nhân, giá cả tiêu dùng, ngân hàng, kiều hối, cảnh báo lừa đảo mới và cách quản lý tiền bạc tại Việt Nam & kiều bào hôm nay',
+            health: 'sức khỏe đời sống, dinh dưỡng, giấc ngủ, cảnh báo y tế và thói quen sống khỏe được người Việt quan tâm mới nhất',
+            tech: 'công nghệ mới, AI ứng dụng đời sống, bảo mật lừa đảo mạng và tiện ích số nổi bật tại Việt Nam & quốc tế hôm nay',
+            mind: 'tâm lý học đời thường, kỹ năng giao tiếp, vượt qua trì hoãn, nỗi niềm xa quê và chữa lành của người Việt trẻ',
+            comedy: 'chuyện hài hước đời thường, tình huống dở khóc dở cười của người Việt trong nước & hải ngoại, trend mạng xã hội mới nhất',
+            science: 'khám phá khoa học, lịch sử thú vị, giả định bất ngờ và hiện tượng tự nhiên/cơ thể người mới công bố',
+            office: 'chuyện công sở, nhân sự, tìm việc, lương thưởng tại Việt Nam & môi trường làm việc quốc tế của người Việt',
+            social: 'trend sáng tạo nội dung, văn hóa công sở, nghề nghiệp và kỹ năng sống người Việt tại Việt Nam & nước ngoài'
         };
-        const topicLabel = nicheMap[niche] || nicheMap.all;
+        const focusTopic = String(topicLabel || customQuery || nicheMap[niche] || nicheMap.all).trim();
         const creativeSeed = createCreativeToken();
         const antiRepeat = buildAntiRepeatClause();
-        const dedupKey = `daily-trends:${todayIso}:${niche}:${forceRefresh ? creativeSeed : 'initial'}`;
+        const dedupKey = `daily-trends:${todayIso}:${niche}:${hashString(focusTopic)}:${forceRefresh ? creativeSeed : 'latest'}`;
 
         const prompt = `Hôm nay là ${todayDisplay} (ngày ${todayIso}, phiên ${creativeSeed}).
-Hãy sử dụng Google Search để tìm ĐÚNG 4 tin tức hoặc xu hướng CÓ THẬT, MỚI NHẤT trong tuần/ngày hôm nay liên quan tới: ${topicLabel}.
-TUYỆT ĐỐI KHÔNG bịa đặt sự kiện hay số liệu; chỉ đưa tin đã được báo chí / nguồn uy tín công bố và an toàn với Chính sách Cộng đồng Facebook Reels / TikTok / YouTube Shorts (tránh tin giật gân sai lệch, tránh nội dung nhạy cảm/cấm).${antiRepeat}
+Hãy sử dụng Google Search để tìm ĐÚNG 5 tin tức, câu chuyện hoặc chủ đề cuộc sống CÓ THẬT, MỚI NHẤT & ĐANG ĐƯỢC QUAN TÂM NHẤT trong ngày/tuần này về: "${focusTopic}".
+ƯU TIÊN HÀNG ĐẦU: các sự việc, xu hướng, câu chuyện đời sống tại Việt Nam VÀ cộng đồng người Việt Nam ở nước ngoài (kiều bào, du học sinh, lao động Việt tại Mỹ, Nhật, Hàn, Úc, châu Âu...). Nếu phù hợp, hãy kết hợp cả tin nóng trong nước lẫn góc nhìn/chuyện thật từ cộng đồng người Việt hải ngoại.
+TUYỆT ĐỐI KHÔNG bịa đặt sự kiện hay số liệu; chỉ đưa sự việc/xu hướng có thật được báo chí hoặc nguồn uy tín công bố và an toàn với Chính sách Facebook Reels / TikTok / YouTube Shorts.${antiRepeat}
 
-Trả về DUY NHẤT 1 mảng JSON hợp lệ (không giải thích thêm) gồm 4 phần tử, mỗi phần tử có đúng các trường:
-- "title": Tiêu đề kịch bản Reels ngắn gọn, thu hút nhưng trung thực sự thật.
+Trả về DUY NHẤT 1 mảng JSON hợp lệ (không giải thích thêm) gồm 5 phần tử, mỗi phần tử có đúng các trường:
+- "title": Tiêu đề ý tưởng video/bài viết ngắn gọn, thu hút, đúng sự thật.
 - "category": Chọn đúng 1 trong ["office", "career", "finance", "humor", "lifehack", "warning", "reminder", "music", "vlog", "bts"].
-- "factSummary": Tóm tắt ngắn 1-2 câu sự thật cốt lõi đã kiểm chứng (có ngày/bối cảnh thật).
-- "sourceNote": Tên nguồn báo chí / tổ chức phát hành tin nếu thấy từ kết quả tìm kiếm.
-- "hook": Câu mở đầu Reels 3 giây tự nhiên, KHÔNG bịa số liệu giả.
-- "scenes": Mảng 6 câu lời thoại ngắn (8–16 từ/câu) sẵn sàng dựng hoạt hình 2D.
+- "factSummary": Tóm tắt ngắn 1-2 câu thông tin mới/sự thật cốt lõi (có bối cảnh thực tế).
+- "sourceNote": Tên nguồn báo chí / tổ chức phát hành tin từ kết quả tìm kiếm.
+- "hook": Câu mở đầu 3 giây đầu tự nhiên, có lời chào nhanh + gây tò mò (KHÔNG bịa số liệu).
+- "scenes": Mảng 5-6 câu lời thoại ngắn (10-18 từ/câu) sẵn sàng dựng clip: Cảnh 1 mở bằng lời chào + Hook 3s; các cảnh giữa diễn giải sát ngữ cảnh; Cảnh cuối phải có câu hỏi kéo bình luận + kêu gọi Follow kênh + lời tạm biệt.
 - "hashtags": 4-5 hashtag tiếng Việt không dấu.`;
 
         const trySearchPayload = {
             contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { temperature: 0.92, topP: 0.95 },
+            generationConfig: { temperature: 0.96, topP: 0.95 },
             tools: [{ googleSearch: {} }]
         };
 
         return dedupedCall(dedupKey, async () => {
-            const hasKey = Boolean(getApiKey());
+            const hasGemini = hasGeminiAuth();
+            const hasAnyAi = hasGemini || Boolean(getOpenAiKey());
 
-            // Path 1: Only invoke Gemini Search Grounding when user explicitly triggers AI refresh (forceRefresh=true),
-            // and try at most 1 active model (never loop across 7 models!)
-            if (hasKey && forceRefresh) {
-                const discovered = caches.modelsByKey.get(hashString(getApiKey())) || [];
-                const searchModel = lastActiveTextModel || discovered.find((m) => /gemini/i.test(m)) || MODELS.TEXT;
-                try {
-                    const res = await fetchGeminiWithRetry(searchModel, trySearchPayload, { signal, timeoutMs: 18000 });
-                    const cand = res?.candidates?.[0];
-                    const rawText = cand?.content?.parts?.map((p) => p.text || '').join('\n') || '';
-                    const parsed = safeExtractJsonFromText(rawText);
-                    if (Array.isArray(parsed) && parsed.length > 0) {
-                        const chunks = cand?.groundingMetadata?.groundingChunks || [];
-                        const webSources = [];
-                        const seenUrls = new Set();
-                        chunks.forEach((ch) => {
-                            const uri = ch?.web?.uri;
-                            const st = ch?.web?.title;
-                            if (uri && !seenUrls.has(uri)) {
-                                seenUrls.add(uri);
-                                webSources.push({ title: String(st || uri).slice(0, 65), url: uri });
-                            }
+            // Path 1: Gemini Google Search Grounding (always real-time, topic-targeted, tries up to 2 Gemini models)
+            if (hasGemini) {
+                const discovered = caches.modelsByKey.get(hashString(`${getApiKey()}|${getProxyUrl()}|fast`)) || [];
+                const searchCandidates = [...new Set([
+                    lastActiveTextModel && /gemini/i.test(lastActiveTextModel) ? lastActiveTextModel : null,
+                    ...discovered.filter((m) => /^gemini-/i.test(m)).slice(0, 3),
+                    MODELS.TEXT,
+                    MODELS.TEXT_PRO,
+                    'gemini-3.1-flash-lite'
+                ].filter((m) => Boolean(m) && !exhaustedModels.has(m)))]
+                    .sort((a, b) => (isModelCoolingDown(a) ? 1 : 0) - (isModelCoolingDown(b) ? 1 : 0))
+                    .slice(0, 3);
+
+                for (const searchModel of searchCandidates) {
+                    try {
+                        const res = await fetchGeminiWithRetry(searchModel, trySearchPayload, {
+                            signal,
+                            timeoutMs: 28000,
+                            retryOnTimeout: false
                         });
+                        const cand = res?.candidates?.[0];
+                        const rawText = cand?.content?.parts?.map((p) => p.text || '').join('\n') || '';
+                        const parsed = safeExtractJsonFromText(rawText);
+                        if (Array.isArray(parsed) && parsed.length > 0) {
+                            const chunks = cand?.groundingMetadata?.groundingChunks || [];
+                            const webSources = [];
+                            const seenUrls = new Set();
+                            chunks.forEach((ch) => {
+                                const uri = ch?.web?.uri;
+                                const st = ch?.web?.title;
+                                if (uri && !seenUrls.has(uri)) {
+                                    seenUrls.add(uri);
+                                    webSources.push({ title: String(st || uri).slice(0, 65), url: uri });
+                                }
+                            });
 
-                        const normalized = parsed.slice(0, 5).map((item, idx) => ({
-                            id: `trend-${todayIso}-${niche}-${idx}`,
-                            dateDisplay: todayDisplay,
-                            title: String(item.title || '').trim(),
-                            category: String(item.category || 'lifehack').trim(),
-                            factSummary: String(item.factSummary || '').trim(),
-                            sourceNote: String(item.sourceNote || 'Tổng hợp báo chí chính thống').trim(),
-                            hook: String(item.hook || '').trim(),
-                            scenes: Array.isArray(item.scenes) ? item.scenes.map((s) => String(s || '').trim()).filter(Boolean) : [],
-                            hashtags: String(item.hashtags || '#tinnong #reelsvn #xuhuong').trim(),
-                            sources: webSources.slice(0, 4),
-                            grounded: webSources.length > 0,
-                            sourceType: 'gemini-search'
-                        })).filter((x) => x.title && x.scenes.length >= 2);
+                            const batchSeenTitles = new Set();
+                            const normalized = parsed
+                                .slice(0, 6)
+                                .map((item, idx) => ({
+                                    id: `trend-${todayIso}-${niche}-${Date.now()}-${idx}`,
+                                    dateDisplay: todayDisplay,
+                                    title: String(item.title || '').trim(),
+                                    category: String(item.category || 'lifehack').trim(),
+                                    factSummary: String(item.factSummary || '').trim(),
+                                    sourceNote: String(item.sourceNote || 'Tổng hợp Google Search').trim(),
+                                    hook: String(item.hook || '').trim(),
+                                    scenes: Array.isArray(item.scenes) ? item.scenes.map((s) => String(s || '').trim()).filter(Boolean) : [],
+                                    hashtags: String(item.hashtags || '#tinnong #reelsvn #xuhuong').trim(),
+                                    sources: webSources.slice(0, 4),
+                                    grounded: true,
+                                    sourceType: 'gemini-search'
+                                }))
+                                .filter((x) => {
+                                    if (!x.title || x.scenes.length < 2) return false;
+                                    const sig = normalizeTopicSignature(x.title);
+                                    if (!sig || batchSeenTitles.has(sig) || isTopicSeen(x.title)) return false;
+                                    batchSeenTitles.add(sig);
+                                    return true;
+                                });
 
-                        if (normalized.length > 0) {
-                            recordCreativeItems(normalized.map((x) => x.title));
-                            return { dateDisplay: todayDisplay, items: normalized, grounded: webSources.length > 0, sourceType: 'gemini-search' };
+                            if (normalized.length > 0) {
+                                lastActiveTextModel = searchModel;
+                                recordCreativeItems([
+                                    ...normalized.map((x) => x.title),
+                                    ...webSources.map((s) => s.url)
+                                ]);
+                                return { dateDisplay: todayDisplay, items: normalized, grounded: true, sourceType: 'gemini-search', focusTopic };
+                            }
                         }
+                    } catch (err) {
+                        if (err.name === 'AbortError' || err.code === 'INVALID_API_KEY') throw err;
+                        if (err.code === 'QUOTA_EXHAUSTED') exhaustedModels.add(searchModel);
+                        else if (err.code === 'RATE_LIMITED') markModelRateLimited(searchModel, 62000);
+                        console.warn(`Daily trends grounding on ${searchModel} failed:`, err.message);
                     }
-                } catch (err) {
-                    if (err.name === 'AbortError' || err.code === 'INVALID_API_KEY') throw err;
-                    console.warn(`Daily trends grounding on ${searchModel} fallback to public RSS:`, err.message);
                 }
             }
 
-            // Path 2: Fetch live Public RSS Feeds; if API Key is set, let AI adapt them into genuine 6-scene stories
-            const rssItems = await fetchPublicRssTrends({ niche, signal });
+            // Path 2: Live Real-Time RSS News (VnExpress / Google News VN) -> optional AI script adaptation
+            const rssItems = await fetchPublicRssTrends({ niche, customQuery: customQuery || topicLabel, signal });
             if (rssItems.length > 0) {
-                if (hasKey) {
+                if (hasAnyAi) {
                     try {
                         const rssDigest = rssItems
-                            .slice(0, 4)
-                            .map((r, i) => `${i + 1}. Tiêu đề: "${r.rawTitle}" | Nguồn: ${r.publisher} | Tóm tắt: "${r.desc}"`)
+                            .slice(0, 5)
+                            .map((r, i) => `${i + 1}. Tiêu đề: "${r.rawTitle}" | Nguồn: ${r.publisher} | Ngày: ${r.pubDate || 'Mới nhất'} | Tóm tắt: "${r.desc}"`)
                             .join('\n');
-                        const formatPrompt = `Hôm nay là ${todayDisplay}. Dưới đây là 4 tin tức CÓ THẬT vừa lấy từ báo chí Việt Nam:
+                        const formatPrompt = `Hôm nay là ${todayDisplay}. Dưới đây là ${Math.min(5, rssItems.length)} tin tức MỚI NHẤT CÓ THẬT vừa lấy trực tiếp từ báo chí (chủ đề "${focusTopic}"):
 ${rssDigest}
 
-${CREATOR_ETHICS_AND_POLICY_RULE}
-Hãy chuyển thể CHÍNH XÁC 4 tin trên thành 4 kịch bản Reels ngắn trung thực (KHÔNG bịa thêm số liệu ngoài bản tin) dạng mảng JSON gồm:
-- "title", "category" (1 trong [office, career, finance, humor, lifehack, warning, reminder, music, vlog, bts]), "factSummary", "sourceNote", "hook", "scenes" (mảng 6 câu thoại ngắn 8-16 từ), "hashtags".`;
+${CREATOR_ETHICS_AND_POLICY_RULE}${antiRepeat}
+Hãy chuyển thể CHÍNH XÁC từng bản tin trên thành ${Math.min(5, rssItems.length)} ý tưởng kịch bản video/bài đăng trung thực (KHÔNG bịa thêm số liệu ngoài bản tin) dạng mảng JSON gồm:
+- "title", "category" (1 trong [office, career, finance, humor, lifehack, warning, reminder, music, vlog, bts]), "factSummary", "sourceNote", "hook", "scenes" (mảng 5 câu thoại ngắn 10-16 từ), "hashtags".`;
 
                         const textPayload = {
                             contents: [{ parts: [{ text: formatPrompt }] }],
-                            generationConfig: { temperature: 0.92, topP: 0.95, responseMimeType: 'application/json' }
+                            generationConfig: { temperature: 0.9, topP: 0.95, responseMimeType: 'application/json' }
                         };
                         const aiRes = await fetchTextWithFallback(textPayload, { signal, maxAttempts: 2 });
-                        const aiRaw = aiRes?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+                        const aiRaw = extractCandidateText(aiRes) || '';
                         const aiParsed = safeExtractJsonFromText(aiRaw);
                         if (Array.isArray(aiParsed) && aiParsed.length > 0) {
-                            const formattedItems = aiParsed.slice(0, 4).map((item, idx) => {
+                            const formattedItems = aiParsed.slice(0, rssItems.length).map((item, idx) => {
                                 const srcItem = rssItems[idx] || rssItems[0];
                                 return {
-                                    id: `trend-rss-ai-${todayIso}-${niche}-${idx}`,
+                                    id: `trend-rss-ai-${todayIso}-${niche}-${Date.now()}-${idx}`,
                                     dateDisplay: todayDisplay,
                                     title: String(item.title || srcItem.rawTitle).trim(),
                                     category: String(item.category || pickCategoryFromNewsText(srcItem.rawTitle, niche)).trim(),
@@ -3095,23 +3042,50 @@ Hãy chuyển thể CHÍNH XÁC 4 tin trên thành 4 kịch bản Reels ngắn t
                                     hashtags: String(item.hashtags || '').trim(),
                                     sources: /^https?:\/\//i.test(srcItem.url) ? [{ title: srcItem.publisher || 'Bài viết gốc', url: srcItem.url }] : [],
                                     grounded: true,
-                                    sourceType: 'rss-gemini-free'
+                                    sourceType: 'rss-ai'
                                 };
                             });
-                            recordCreativeItems(formattedItems.map((x) => x.title));
-                            return { dateDisplay: todayDisplay, items: formattedItems, grounded: true, sourceType: 'rss-gemini-free' };
+                            recordCreativeItems([
+                                ...formattedItems.map((x) => x.title),
+                                ...rssItems.map((r) => r.rawTitle),
+                                ...rssItems.map((r) => r.url)
+                            ]);
+                            return { dateDisplay: todayDisplay, items: formattedItems, grounded: true, sourceType: 'rss-ai', focusTopic };
                         }
                     } catch (aiErr) {
-                        if (aiErr.name === 'AbortError') throw aiErr;
-                        console.warn('RSS + Gemini Free format fallback to raw RSS cards:', aiErr.message);
+                        if (aiErr.name === 'AbortError' || aiErr.code === 'INVALID_API_KEY') throw aiErr;
+                        console.warn('AI adaptation of live RSS failed, surfacing raw real RSS headlines:', aiErr.message);
                     }
                 }
 
-                const rawItems = buildRawRssTrendCards(rssItems, niche, todayIso, todayDisplay);
-                return { dateDisplay: todayDisplay, items: rawItems, grounded: true, sourceType: 'rss-free' };
+                // Pure real-time RSS output (100% live news, zero fake/mock, works even before API Key setup)
+                const rawLiveItems = rssItems.map((srcItem, idx) => ({
+                    id: `trend-rss-live-${todayIso}-${niche}-${Date.now()}-${idx}`,
+                    dateDisplay: todayDisplay,
+                    title: srcItem.rawTitle,
+                    category: pickCategoryFromNewsText(srcItem.rawTitle, niche),
+                    factSummary: srcItem.desc,
+                    sourceNote: `${srcItem.publisher}${srcItem.pubDate ? ' · ' + srcItem.pubDate.slice(0, 16) : ''}`,
+                    hook: srcItem.rawTitle,
+                    scenes: [],
+                    hashtags: '#tinnong #doisong #xuhuong #reelsvn',
+                    sources: /^https?:\/\//i.test(srcItem.url) ? [{ title: srcItem.publisher || 'Nguồn báo chí', url: srcItem.url }] : [],
+                    grounded: true,
+                    sourceType: 'rss-live'
+                }));
+                recordCreativeItems([
+                    ...rssItems.map((r) => r.rawTitle),
+                    ...rssItems.map((r) => r.url)
+                ]);
+                return { dateDisplay: todayDisplay, items: rawLiveItems, grounded: true, sourceType: 'rss-live', focusTopic };
             }
 
-            throw new ApiError('SERVER_ERROR', 'Không thể kết nối nguồn tin nóng hoặc Google Search lúc này. Vui lòng thử lại sau.');
+            throw new ApiError(
+                'SERVER_ERROR',
+                hasAnyAi
+                    ? 'Không còn tin mới chưa trùng hoặc mạng đang chặn nguồn tin/Google Search. Thử chọn chủ đề khác hoặc kiểm tra mạng!'
+                    : 'Chưa kết nối được nguồn tin báo chí trực tiếp lúc này. Kiểm tra mạng hoặc cài API Key để dùng Google Search Grounding.'
+            );
         });
     }
 
@@ -3158,8 +3132,8 @@ Trả về JSON object có đúng các trường:
             }
         };
 
-        const res = await fetchTextWithFallback(payload, { signal });
-        const raw = res?.candidates?.[0]?.content?.parts?.[0]?.text;
+        const res = await fetchTextWithFallback(payload, { signal, tier: 'quality' });
+        const raw = extractCandidateText(res);
         const parsed = safeExtractJsonFromText(raw);
         if (!parsed) {
             throw new ApiError('INVALID_JSON', 'AI chưa trả về báo cáo kiểm duyệt hợp lệ. Vui lòng thử lại.');
@@ -3177,42 +3151,305 @@ Trả về JSON object có đúng các trường:
         };
     }
 
+    function computeScriptWordBudget(format, durationTarget, sceneCount) {
+        const defaultSec = format === 'long-video' ? 180 : format === 'story' ? 15 : 45;
+        const parsedSec = parseInt(String(durationTarget || '').replace(/[^\d]/g, ''), 10);
+        const targetSec = Number.isFinite(parsedSec) && parsedSec > 0 ? parsedSec : defaultSec;
+        const minScenes = format === 'long-video' ? 8 : format === 'story' && targetSec <= 20 ? 3 : 3;
+        const effScenes = Math.max(minScenes, Math.min(36, parseInt(sceneCount, 10) || (targetSec <= 20 ? 3 : 5)));
+        const targetTotalWords = Math.max(24, Math.round(targetSec * 2.6));
+        const wordsPerScene = Math.max(14, Math.min(48, Math.round(targetTotalWords / effScenes)));
+        return { targetSec, effScenes, targetTotalWords, wordsPerScene };
+    }
+
+    function buildUnifiedProductionPrompt({
+        topic = '',
+        pillar = 'Đời sống',
+        format = 'reels',
+        tone = 'comedy-45s',
+        aspectRatio = '9:16',
+        durationTarget = '45s',
+        sceneCount = 5,
+        consistencyBible = ''
+    } = {}) {
+        const cleanTopic = String(topic || '').trim();
+        const ratioInfo = describeAspectFraming(aspectRatio);
+        const bible = App.brandKit?.getCharacterBible?.(consistencyBible) || '';
+        const toneRule = TONE_GUIDES[tone] || TONE_GUIDES['comedy-45s'] || TONE_GUIDES.viral;
+        const brandRule = App.brandKit?.buildScriptDirective?.(tone) || '';
+        const antiRepeat = buildAntiRepeatClause();
+        const isTextOnly = format === 'post-text';
+        const isCarousel = format === 'carousel';
+        const isImagePost = format === 'post-image' || format === 'post-image-text';
+        const isLongVideo = format === 'long-video';
+        const activeChannel = App.brandKit?.getActiveProfile?.()?.channelName || 'Creator Studio';
+        const budget = computeScriptWordBudget(format, durationTarget, sceneCount);
+        const durWordRule = `ĐÚNG ${budget.effScenes} cảnh thoại trong mảng "scenes", mỗi cảnh dài ${budget.wordsPerScene}–${budget.wordsPerScene + 6} từ tiếng Việt (TỔNG LỜI THOẠI BẮT BUỘC ĐẠT ~${budget.targetTotalWords} từ để đọc đủ thời lượng ~${budget.targetSec} giây — tuyệt đối KHÔNG viết ngắn hơn).`;
+
+        const formatSpec = {
+            reels: `REELS / SHORTS (${budget.targetSec}s, ${ratioInfo.key}): ${durWordRule} Cấu trúc kịch bản viral mạng xã hội: Cảnh 1 là Lời chào nhanh + Hook 3 giây đầu gây tò mò; các cảnh giữa triển khai tình huống đời thường, dẫn chứng & cao trào; cảnh cuối là Punchline + Câu hỏi kéo bình luận + CTA Follow kênh "${activeChannel}" + Lời tạm biệt.`,
+            story: `STORY (${budget.targetSec}s, 9:16): ${durWordRule} Bắt đầu bằng lời chào/hook nhanh, triển khai 1 ý chính rõ ràng và kết bằng câu hỏi poll + kêu gọi Follow.`,
+            'long-video': `VIDEO DÀI (${budget.targetSec}s, 16:9 ngang): ${durWordRule} Mở đầu có Intro chào khán giả & giữ chân 5 giây đầu; thân bài chia nhiều hồi phân tích sâu sắc có ví dụ thực tế; kết bài có Outro tổng kết + kêu gọi Like/Subscribe/Bình luận + lời tạm biệt. KÈM thumbnailHeadline & thumbnailPrompt chuẩn YouTube 16:9.`,
+            carousel: `CAROUSEL BỘ ẢNH LƯỚT (${ratioInfo.key}): Tạo đúng ${Math.max(5, Math.min(8, sceneCount || 6))} slide trong mảng "slides" để đăng TikTok Photo Mode / Facebook / Instagram Carousel: Slide 1 là Cover Hook giật mắt; các Slide giữa mỗi slide 1 ý/bí quyết sắc bén (headline <=7 từ + body 1-2 câu súc tích); Slide cuối là Tóm tắt & CTA lưu/share.`,
+            'post-image': `POST IMAGE (${ratioInfo.key}): Không cần thoại dài. Trả về scenes rỗng [], tạo "headline" (tối đa 7 chữ in hoa cực bắt mắt trên ảnh), "subheadline" (1 câu chú thích ngắn dưới ảnh <=14 chữ), "badgeText" (tag ngắn 2-3 chữ), và đúng 1 prompt ảnh TIẾNG VIỆT chi tiết trong "visualPrompts" sát chủ đề.`,
+            'post-image-text': `POST IMAGE + TEXT (${ratioInfo.key}): Kết hợp ảnh Card viral ("headline" <=7 chữ, "subheadline" <=14 chữ, "badgeText", 1 prompt ảnh TIẾNG VIỆT trong "visualPrompts") VÀ 1 bài viết mạng xã hội đầy đủ ("postText" 3-4 đoạn 100-180 chữ có Hook + Câu chuyện đời thường + Câu hỏi kéo comment).`,
+            'post-text': `POST TEXT (Status / Threads / X): Không tạo ảnh/video ("visualPrompts": [], "scenes": []). Tạo "headline" (câu mở đầu cực gắt) và "postText" (3-4 đoạn ngắn 60-140 chữ cực hợp văn phong tự nhiên, chạm tim đen & hỏi tương tác).`
+        }[format] || `VIDEO (${budget.targetSec}s): ${durWordRule}`;
+
+        const visualRule = isTextOnly
+            ? 'mảng rỗng []'
+            : isCarousel
+                ? `đúng ${Math.max(5, Math.min(8, sceneCount || 6))} prompt ảnh TIẾNG VIỆT chi tiết trong "slides[].visualPrompt" (và lặp lại vào "visualPrompts") chuẩn ${ratioInfo.orientation}, không chữ trên ảnh`
+                : isImagePost
+                    ? `đúng 1 prompt ảnh TIẾNG VIỆT cực chất chuẩn ${ratioInfo.orientation}, không chữ trên ảnh`
+                    : `ĐÚNG ${budget.effScenes} phần tử tương ứng 1-1 với từng cảnh trong "scenes", viết HOÀN TOÀN BẰNG TIẾNG VIỆT có dấu chuẩn Google Flow Veo 3.1 (${ratioInfo.orientation}, điện ảnh 1080p, nêu rõ bối cảnh Việt Nam, hành động, góc máy, và ghi rõ không chữ phụ đề trên màn hình)`;
+
+        const prompt = `Bạn là Tổng Đạo Diễn kiêm Social Content Strategist cho kênh "${activeChannel}".
+Chủ đề / Yêu cầu: "${cleanTopic}" (Chuyên mục: ${pillar})
+ĐỊNH DẠNG MỤC TIÊU: ${formatSpec}
+${toneRule}
+${brandRule}
+${CREATOR_ETHICS_AND_POLICY_RULE}
+${antiRepeat}
+${bible ? `CHARACTER & VISUAL BIBLE (lồng ghép nhất quán bằng tiếng Việt vào các visualPrompts): "${bible}"` : 'PHONG CÁCH HÌNH ẢNH TỰ DO: Tự thiết kế bối cảnh Việt Nam, con người hoặc đồ họa sát thực tế nhất với chủ đề bằng TIẾNG VIỆT.'}
+
+NHIỆM VỤ TRONG 1 LẦN GỌI DUY NHẤT (trả JSON đầy đủ):
+- "title": Tiêu đề hấp dẫn ngắn gọn tiếng Việt (tối đa 12 từ).
+- "headline": Tiêu đề in to nổi bật trên ảnh/thumbnail (tối đa 7 từ).
+- "subheadline": Dòng phụ ngắn gọn trên ảnh/banner (tối đa 14 từ).
+- "badgeText": Nhãn ngắn 2-3 từ (VD: "${pillar}", "Mẹo Hay", "Góc Nhìn Mới").
+- "hooks": Mảng đúng 3 phương án Hook 3 giây đầu KHÁC NHAU (1: Gây tò mò/Số liệu thật; 2: Hỏi xoáy/Đánh trúng nỗi đau; 3: Kể chuyện/Tình huống bất ngờ) để creator chọn A/B test.
+- "scenes": ${isTextOnly || isImagePost || isCarousel ? 'Mảng rỗng [].' : `Mảng gồm ĐÚNG ${budget.effScenes} câu thoại tiếng Việt, MỖI câu thoại dài khoảng ${budget.wordsPerScene}–${budget.wordsPerScene + 6} từ (tổng cộng ~${budget.targetTotalWords} từ để khớp thời lượng ${budget.targetSec}s). Cảnh 1 có lời chào/mở màn, cảnh cuối có CTA Follow + lời tạm biệt; có thể thêm tag [Dẫn]:, [Mèo]:, [Nam]:, [Nữ]: nếu cần đối đáp.`}
+- "visualPrompts": Mảng prompt TIẾNG VIỆT có dấu chuẩn Google Flow / Veo 3.1 (${visualRule}).
+- "slides": ${isCarousel ? 'Mảng 5-7 object { headline, subheadline, body, visualPrompt } cho từng ảnh Carousel (visualPrompt viết bằng tiếng Việt).' : 'Mảng rỗng [] nếu không phải Carousel.'}
+- "thumbnailHeadline": ${isLongVideo ? 'Tiêu đề 3-5 từ cực lớn cho Thumbnail YouTube 16:9.' : 'Chuỗi rỗng "" nếu không phải Video dài.'}
+- "thumbnailPrompt": ${isLongVideo ? '1 prompt ảnh TIẾNG VIỆT 16:9 cho ảnh bìa YouTube độ tương phản cao, biểu cảm rõ, không chữ trên ảnh.' : 'Chuỗi rỗng "" nếu không phải Video dài.'}
+- "postText": Bài đăng mạng xã hội đầy đủ 2-4 đoạn (đặc biệt chi tiết cho Post Text / Post Image + Text / Caption Video / Carousel).
+- "hashtags": 5-7 hashtag tiếng Việt không dấu sát chủ đề.`;
+
+        return { prompt, ratioInfo, isTextOnly, isImagePost, isCarousel, isLongVideo, budget };
+    }
+
+    function buildChatGptPromptText(opts = {}) {
+        const { prompt } = buildUnifiedProductionPrompt(opts);
+        return `${prompt}\n\nQUAN TRỌNG: CHỈ TRẢ VỀ DUY NHẤT 1 KHỐI CODE JSON HỢP LỆ (để copy dán thẳng lại vào ứng dụng).`;
+    }
+
+    async function generateUnifiedProductionPack({
+        topic = '',
+        pillar = 'Đời sống',
+        format = 'reels',
+        tone = 'comedy-45s',
+        aspectRatio = '9:16',
+        durationTarget = '45s',
+        sceneCount = 5,
+        consistencyBible = '',
+        useGrounding = false,
+        signal
+    } = {}) {
+        const cleanTopic = String(topic || '').trim();
+        if (!cleanTopic) {
+            throw new ApiError('EMPTY_KEYWORD', 'Hãy nhập chủ đề hoặc ý tưởng trước khi AI tạo trọn gói!');
+        }
+        if (!hasGeminiAuth() && !getOpenAiKey()) {
+            throw new ApiError('INVALID_API_KEY', 'Bạn chưa nhập Gemini API Key, Proxy URL hoặc OpenAI GPT Key. Hãy cài Key hoặc bấm "Prompt ChatGPT Free".');
+        }
+
+        const hasUrl = /https?:\/\/\S+/i.test(cleanTopic);
+        const dedupSig = `unifiedPack:${format}:${tone}:${aspectRatio}:${durationTarget}:${sceneCount}:${useGrounding ? 'g' : 'ng'}:${hashString(cleanTopic + '|' + pillar)}`;
+        return dedupedCall(dedupSig, async () => {
+            checkCooldown('unifiedPack', API_POLICY.REWRITE_COOLDOWN_MS);
+            const { prompt, isTextOnly, isImagePost, isCarousel, budget } = buildUnifiedProductionPrompt({
+                topic: cleanTopic,
+                pillar,
+                format,
+                tone,
+                aspectRatio,
+                durationTarget,
+                sceneCount,
+                consistencyBible
+            });
+
+            const tools = [];
+            if (useGrounding) tools.push({ googleSearch: {} });
+            if (hasUrl) tools.push({ urlContext: {} });
+
+            const payload = {
+                contents: [{ parts: [{ text: prompt }] }],
+                ...(tools.length > 0 ? { tools } : {}),
+                generationConfig: {
+                    temperature: useGrounding ? 0.72 : 0.96,
+                    topP: 0.95,
+                    maxOutputTokens: budget.targetSec >= 120 ? 8192 : 4096,
+                    responseMimeType: 'application/json',
+                    responseSchema: {
+                        type: 'OBJECT',
+                        properties: {
+                            title: { type: 'STRING' },
+                            headline: { type: 'STRING' },
+                            subheadline: { type: 'STRING' },
+                            badgeText: { type: 'STRING' },
+                            hooks: { type: 'ARRAY', items: { type: 'STRING' } },
+                            scenes: { type: 'ARRAY', items: { type: 'STRING' } },
+                            visualPrompts: { type: 'ARRAY', items: { type: 'STRING' } },
+                            slides: {
+                                type: 'ARRAY',
+                                items: {
+                                    type: 'OBJECT',
+                                    properties: {
+                                        headline: { type: 'STRING' },
+                                        subheadline: { type: 'STRING' },
+                                        body: { type: 'STRING' },
+                                        visualPrompt: { type: 'STRING' }
+                                    },
+                                    required: ['headline', 'subheadline', 'body', 'visualPrompt']
+                                }
+                            },
+                            thumbnailHeadline: { type: 'STRING' },
+                            thumbnailPrompt: { type: 'STRING' },
+                            postText: { type: 'STRING' },
+                            hashtags: { type: 'STRING' }
+                        },
+                        required: ['title', 'headline', 'subheadline', 'badgeText', 'hooks', 'scenes', 'visualPrompts', 'postText', 'hashtags']
+                    }
+                }
+            };
+
+            const packTimeout = useGrounding || format === 'long-video' || format === 'carousel' ? 55000 : 45000;
+            const res = await fetchTextWithFallback(payload, {
+                signal,
+                timeoutMs: packTimeout,
+                tier: useGrounding ? 'quality' : 'fast',
+                maxAttempts: 4
+            });
+            const raw = extractCandidateText(res);
+            const parsed = safeExtractJsonFromText(raw);
+            if (!parsed || !parsed.title) {
+                throw new ApiError('INVALID_JSON', 'AI chưa trả về đúng gói sản xuất nội dung. Vui lòng thử lại.');
+            }
+            const cleanHooks = Array.isArray(parsed.hooks) ? parsed.hooks.map((h) => String(h || '').trim()).filter(Boolean).slice(0, 4) : [];
+            let cleanScenes = Array.isArray(parsed.scenes) ? parsed.scenes.map((s) => String(s || '').trim()).filter(Boolean) : [];
+            const isVideoOutput = !isTextOnly && !isImagePost && !isCarousel;
+            const countWords = (lines) =>
+                (lines || []).reduce((acc, ln) => acc + String(ln || '').replace(/^\[[^\]]+\]\s*[:\-–]?\s*/, '').trim().split(/\s+/).filter(Boolean).length, 0);
+
+            if (isVideoOutput && cleanScenes.length > 0 && countWords(cleanScenes) < budget.targetTotalWords * 0.72) {
+                try {
+                    const expandPrompt = `Kịch bản hiện tại chỉ có ${cleanScenes.length} cảnh (${countWords(cleanScenes)} từ), NGẮN HƠN mục tiêu ${budget.targetSec} giây (~${budget.targetTotalWords} từ).
+Chủ đề: "${cleanTopic}" | Tiêu đề: "${String(parsed.title || cleanTopic)}".
+Hãy VIẾT LẠI và MỞ RỘNG thành ĐÚNG ${budget.effScenes} cảnh thoại tiếng Việt chi tiết hơn (dẫn chứng cụ thể, tình huống đời thực, lời chào Intro ở cảnh 1 và CTA Follow + tạm biệt ở cảnh cuối), MỖI cảnh dài ${budget.wordsPerScene}–${budget.wordsPerScene + 6} từ (tổng đạt ~${budget.targetTotalWords} từ), kèm ĐÚNG ${budget.effScenes} visualPrompts tiếng Việt tương ứng 1-1.
+Trả JSON: { "scenes": [...], "visualPrompts": [...] }`;
+                    const expRes = await fetchTextWithFallback(
+                        {
+                            contents: [{ parts: [{ text: expandPrompt }] }],
+                            generationConfig: {
+                                temperature: 0.85,
+                                maxOutputTokens: budget.targetSec >= 120 ? 8192 : 4096,
+                                responseMimeType: 'application/json',
+                                responseSchema: {
+                                    type: 'OBJECT',
+                                    properties: {
+                                        scenes: { type: 'ARRAY', items: { type: 'STRING' } },
+                                        visualPrompts: { type: 'ARRAY', items: { type: 'STRING' } }
+                                    },
+                                    required: ['scenes', 'visualPrompts']
+                                }
+                            }
+                        },
+                        { signal, timeoutMs: 45000, tier: 'fast', maxAttempts: 3 }
+                    );
+                    const expParsed = safeExtractJsonFromText(extractCandidateText(expRes));
+                    const expanded = Array.isArray(expParsed?.scenes) ? expParsed.scenes.map((s) => String(s || '').trim()).filter(Boolean) : [];
+                    if (expanded.length >= Math.max(cleanScenes.length, 3) && countWords(expanded) > countWords(cleanScenes)) {
+                        cleanScenes = expanded;
+                        if (Array.isArray(expParsed?.visualPrompts) && expParsed.visualPrompts.length > 0) {
+                            parsed.visualPrompts = expParsed.visualPrompts;
+                        }
+                    }
+                } catch (expErr) {
+                    console.debug('Auto duration expansion skipped:', expErr?.message || expErr);
+                }
+            }
+            const cleanSlides = Array.isArray(parsed.slides)
+                ? parsed.slides
+                      .filter((sl) => sl && (sl.headline || sl.body))
+                      .map((sl) => ({
+                          headline: String(sl.headline || '').trim(),
+                          subheadline: String(sl.subheadline || '').trim(),
+                          body: String(sl.body || '').trim(),
+                          visualPrompt: String(sl.visualPrompt || '').trim()
+                      }))
+                : [];
+            const cleanPrompts = Array.isArray(parsed.visualPrompts) && parsed.visualPrompts.length > 0
+                ? parsed.visualPrompts.map((p) => String(p || '').trim()).filter(Boolean)
+                : cleanSlides.map((sl) => sl.visualPrompt).filter(Boolean);
+            const groundingChunks = res?.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+            const sources = groundingChunks
+                .map((c) => (c?.web?.uri ? { title: c.web.title || c.web.uri, url: c.web.uri } : null))
+                .filter(Boolean)
+                .slice(0, 4);
+
+            recordCreativeItems([parsed.title, parsed.headline]);
+            return {
+                title: String(parsed.title || '').trim(),
+                headline: String(parsed.headline || '').trim(),
+                subheadline: String(parsed.subheadline || '').trim(),
+                badgeText: String(parsed.badgeText || '').trim(),
+                hooks: cleanHooks,
+                scenes: cleanScenes,
+                slides: cleanSlides,
+                visualPrompts: cleanPrompts,
+                thumbnailHeadline: String(parsed.thumbnailHeadline || '').trim(),
+                thumbnailPrompt: String(parsed.thumbnailPrompt || '').trim(),
+                postText: String(parsed.postText || '').trim(),
+                hashtags: String(parsed.hashtags || '').trim(),
+                sources
+            };
+        });
+    }
+
     function clearMediaCaches() {
         caches.prompts.clear();
         caches.ttsPcm.clear();
         caches.images.clear();
+        exhaustedModels.clear();
+        rateLimitedUntil.clear();
+        App.idbCache?.clearAll?.().catch(() => {});
         try {
+            global.localStorage?.removeItem(RECENT_HISTORY_KEY);
             global.sessionStorage?.removeItem(RECENT_HISTORY_KEY);
-        } catch (_) {}
+        } catch (clearErr) {
+            console.debug('Could not clear recent topic history:', clearErr?.message || clearErr);
+        }
     }
 
     App.geminiApi = {
         ApiError,
         testApiKey,
+        testOpenAiKey,
+        buildChatGptPromptText,
         discoverAvailableTextModels,
-        dumpFreshScripts,
-        dumpTopicToStudioContent,
-        enhanceStorytelling,
+        generateUnifiedProductionPack,
         generateConnectedSeries,
         generateNextSeriesEpisode,
         generateRealisticVisualPrompts,
-        generateRealSceneSearchQueries,
         generateCartoonVisualPrompts,
         generateGoogleFlowPrompts,
-        dumpContentTo2DScenes,
         fetchDailyTrendsAndNews,
         quickLocalPolicyScan,
         auditScriptPolicyAndFacts,
-        generateCustomSceneSvgs,
-        generateCustomPropSvgs,
         generateLayeredAiScenes,
         generateMultiBeatStoryboard,
-        generateSocialCaption,
+        generateMultiPlatformCaptions,
         fetchSceneTtsPcm,
         fetchCombinedTtsPcm,
         fetchCombinedTtsChunks,
+        fetchMultiSpeakerTtsPcm,
         fetchBatchLiveTtsPcm,
+        fetchExtendedVoices,
         fetchSceneImageDataUrl,
+        generateOmniVideoClip,
+        generateLyriaMusic,
         clearMediaCaches
     };
 })(window);

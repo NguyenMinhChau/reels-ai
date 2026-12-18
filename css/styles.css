@@ -1,43 +1,47 @@
 /* ==========================================================================
-   Xood Design System Tokens & Architectural UI Primitives
-   Inspired by https://www.xood.io/ — Cobalt (#105AFF) + Signal Orange (#FF5900)
-   on crisp architectural surfaces (#FFFFFF / #F7F9FC | Dark #0E1419 / #161D24)
+   "Chuyện Gì Cũng Kể" Brand Design System
+   - Warm Golden Yellow (#FACC15 / #EAB308) + Warm Amber Orange (#EA580C)
+   - Cozy Cream Canvas (#FDF6E9 / #F5E6D3) & Deep Charcoal Ink (#1C1917)
+   - Cozy Cafe Night Dark Mode (#12100E / #1E1A16)
    ========================================================================== */
 
 :root {
     --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, monospace;
 
-    /* Core Light Surfaces & Ink */
+    /* Core Light Surfaces & Ink (Vibrant Warm Ivory, Solar Gold & Energetic Amber) */
     --paper: #ffffff;
-    --paper-body: #fafafa;
-    --paper-2: #f7f9fc;
-    --paper-3: #eef1f6;
-    --paper-builder: #e8ecf3;
-    --ink: #0c1b21;
-    --ink-2: #1f2c33;
-    --ink-3: #5a666c;
-    --ink-4: #8a949a;
-    --line: #e6e9ed;
-    --line-2: #d0d5db;
-    --header-glass: rgba(255, 255, 255, 0.9);
+    --paper-body: #fffaf0;
+    --paper-2: #fff6e5;
+    --paper-3: #ffedd5;
+    --paper-builder: #fef7e6;
+    --ink: #181412;
+    --ink-2: #29231f;
+    --ink-3: #574e47;
+    --ink-4: #786d64;
+    --line: #efe3cc;
+    --line-2: #e2cfa9;
+    --header-glass: rgba(255, 253, 248, 0.92);
 
-    /* Xood Brand Cobalt & Signal Orange */
-    --xood-blue: #105aff;
-    --xood-blue-80: #4079ff;
-    --xood-blue-60: #709bff;
-    --xood-blue-30: #c0d4ff;
-    --xood-blue-soft: #eef4ff;
-    --xood-deep: #1e31a8;
+    /* Vibrant Brand Gold, Electric Tangerine & Fresh Sky/Mint Accents */
+    --brand-gold: #facc15;
+    --brand-gold-deep: #eab308;
+    --brand-gold-soft: #fef08a;
+    --xood-blue: #f59e0b;
+    --xood-blue-80: #fbbf24;
+    --xood-blue-60: #fcd34d;
+    --xood-blue-30: #fde68a;
+    --xood-blue-soft: #fef9c3;
+    --xood-deep: #d97706;
 
-    --xood-orange: #ff5900;
-    --xood-orange-80: #ff7a33;
-    --xood-orange-20: #ffe2cc;
-    --xood-orange-soft: #fff0e8;
+    --xood-orange: #ff5a1f;
+    --xood-orange-80: #fb923c;
+    --xood-orange-20: #fed7aa;
+    --xood-orange-soft: #ffedd5;
 
-    --xood-green: #16a34a;
-    --xood-green-soft: #dcfce7;
-    --xood-red: #dc2626;
+    --xood-green: #10b981;
+    --xood-green-soft: #d1fae5;
+    --xood-red: #ef4444;
     --xood-red-soft: #fee2e2;
 
     /* Legacy compatibility aliases */
@@ -46,41 +50,47 @@
     --surface-muted: var(--paper-2);
     --border-subtle: var(--line);
 
-    --shadow-xood-sm: 0 1px 2px rgba(12, 27, 33, 0.05);
-    --shadow-xood: 0 8px 24px rgba(12, 27, 33, 0.07);
-    --shadow-blue-pop: 0 12px 32px rgba(16, 90, 255, 0.28);
-    --shadow-orange-pop: 0 10px 26px rgba(255, 89, 0, 0.24);
+    --shadow-xood-sm: 0 4px 14px rgba(24, 20, 18, 0.05);
+    --shadow-xood: 0 12px 30px rgba(24, 20, 18, 0.09);
+    --shadow-blue-pop: 0 8px 22px rgba(250, 204, 21, 0.35);
+    --shadow-orange-pop: 0 8px 22px rgba(255, 90, 31, 0.30);
 }
 
 html.dark {
-    --paper: #0e1419;
-    --paper-body: #0e1419;
-    --paper-2: #161d24;
-    --paper-3: #1d2630;
-    --paper-4: #25303c;
-    --paper-builder: #11181f;
-    --ink: rgba(255, 255, 255, 0.92);
-    --ink-2: rgba(255, 255, 255, 0.82);
-    --ink-3: rgba(255, 255, 255, 0.62);
-    --ink-4: rgba(255, 255, 255, 0.46);
-    --line: rgba(255, 255, 255, 0.12);
-    --line-2: rgba(255, 255, 255, 0.2);
-    --header-glass: rgba(14, 20, 25, 0.88);
+    --paper: #171311;
+    --paper-body: #0f0c0a;
+    --paper-2: #1e1916;
+    --paper-3: #2a221d;
+    --paper-4: #382d26;
+    --paper-builder: #161210;
+    --ink: rgba(255, 251, 244, 0.96);
+    --ink-2: rgba(255, 246, 230, 0.86);
+    --ink-3: rgba(245, 230, 211, 0.70);
+    --ink-4: rgba(245, 230, 211, 0.50);
+    --line: rgba(250, 204, 21, 0.18);
+    --line-2: rgba(250, 204, 21, 0.30);
+    --header-glass: rgba(17, 14, 12, 0.90);
 
-    --xood-blue-soft: #18233d;
-    --xood-blue-30: #2c3a66;
-    --xood-orange-soft: #2a1c12;
-    --xood-orange-20: rgba(255, 89, 0, 0.25);
+    --xood-blue-soft: #2e2410;
+    --xood-blue-30: rgba(250, 204, 21, 0.38);
+    --xood-orange-soft: #31190e;
+    --xood-orange-20: rgba(255, 90, 31, 0.32);
 
     --surface-bg: var(--paper-body);
     --surface-card: var(--paper-2);
     --surface-muted: var(--paper-3);
     --border-subtle: var(--line);
 
-    --shadow-xood-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
-    --shadow-xood: 0 10px 28px rgba(0, 0, 0, 0.45);
-    --shadow-blue-pop: 0 14px 36px rgba(16, 90, 255, 0.34);
-    --shadow-orange-pop: 0 12px 28px rgba(255, 89, 0, 0.28);
+    --shadow-xood-sm: 0 4px 14px rgba(0, 0, 0, 0.45);
+    --shadow-xood: 0 14px 34px rgba(0, 0, 0, 0.60);
+    --shadow-blue-pop: 0 10px 26px rgba(250, 204, 21, 0.24);
+    --shadow-orange-pop: 0 10px 26px rgba(255, 90, 31, 0.32);
+}
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
 }
 
 html,
@@ -90,10 +100,25 @@ body {
     color: var(--ink);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    overflow-x: clip;
+    max-width: 100%;
 }
 
-body {
-    overflow-x: clip;
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+select,
+textarea {
+    color: var(--ink);
+    max-width: 100%;
+    min-width: 0;
+}
+
+select {
+    text-overflow: ellipsis;
+}
+
+html.dark select option {
+    background-color: #1e1a16;
+    color: #fffdf8;
 }
 
 /* Zero-delay tactile tap responsiveness on mobile & desktop; prevent accidental zoom swallowing clicks */
@@ -135,10 +160,9 @@ a[data-page-link]:active {
     input[type="url"],
     input[type="tel"],
     input[type="datetime-local"],
-    select,
     textarea {
-        font-size: 16px !important;
-        line-height: 1.35;
+        font-size: 16px;
+        line-height: 1.4;
     }
 
     #mobile-tab-nav {
@@ -166,35 +190,6 @@ a[data-page-link]:active {
 }
 
 @media (max-width: 639px) {
-    input:not([type]),
-    input[type="text"],
-    input[type="search"],
-    input[type="number"],
-    input[type="password"],
-    input[type="email"],
-    input[type="url"],
-    input[type="tel"],
-    input[type="datetime-local"],
-    select {
-        min-height: 44px;
-        height: auto;
-        padding-top: 0.45rem;
-        padding-bottom: 0.45rem;
-    }
-
-    /* Normalize inconsistent microscopic text on mobile into a clean readable scale */
-    #page-main .text-\[9px\],
-    #page-main .text-\[10px\] {
-        font-size: 11px !important;
-        line-height: 1.35 !important;
-    }
-
-    #page-main .text-\[11px\],
-    #page-main .text-xs {
-        font-size: 13px !important;
-        line-height: 1.45 !important;
-    }
-
     /* Prevent desktop backdrop blur GPU stutter on mobile scroll */
     .backdrop-blur-sm,
     .backdrop-blur-md {
@@ -216,31 +211,38 @@ pre {
     font-family: var(--font-mono);
 }
 
-/* Signature Xood Dual Radial Ambient Wash */
+/* Signature Energetic Sunshine, Amber & Sky Ambient Wash */
 .xood-hero-wash {
     background-image:
-        radial-gradient(60% 55% at 18% 12%, rgba(16, 90, 255, 0.09), transparent 68%),
-        radial-gradient(46% 45% at 84% 20%, rgba(255, 89, 0, 0.07), transparent 72%);
+        radial-gradient(58% 48% at 12% 8%, rgba(250, 204, 21, 0.26), transparent 68%),
+        radial-gradient(46% 42% at 88% 12%, rgba(255, 90, 31, 0.15), transparent 70%),
+        radial-gradient(42% 38% at 50% 92%, rgba(14, 165, 233, 0.08), transparent 72%);
 }
 
 html.dark .xood-hero-wash {
     background-image:
-        radial-gradient(60% 55% at 18% 12%, rgba(16, 90, 255, 0.16), transparent 68%),
-        radial-gradient(46% 45% at 84% 20%, rgba(255, 89, 0, 0.11), transparent 72%);
+        radial-gradient(58% 48% at 12% 8%, rgba(250, 204, 21, 0.15), transparent 68%),
+        radial-gradient(46% 42% at 88% 12%, rgba(255, 90, 31, 0.16), transparent 70%),
+        radial-gradient(42% 38% at 50% 92%, rgba(56, 189, 248, 0.08), transparent 72%);
 }
 
 /* Signature Xood Architectural Dot-Grid Builder Canvas */
 .xood-builder-stage {
     background-color: var(--paper-2);
-    background-image: radial-gradient(var(--line-2) 1px, transparent 1px);
+    background-image: radial-gradient(var(--line-2) 1.2px, transparent 1.2px);
     background-size: 18px 18px;
 }
 
 /* Xood Architectural Surface Cards & Buttons */
 .xood-surface {
     background-color: var(--paper);
-    border: 1px solid var(--line);
+    border: 1.5px solid var(--line);
     box-shadow: var(--shadow-xood-sm);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.xood-surface:hover {
+    border-color: var(--line-2);
 }
 
 html.dark .xood-surface {
@@ -249,7 +251,7 @@ html.dark .xood-surface {
 
 .xood-surface-muted {
     background-color: var(--paper-2);
-    border: 1px solid var(--line);
+    border: 1.5px solid var(--line);
 }
 
 html.dark .xood-surface-muted {
@@ -257,43 +259,53 @@ html.dark .xood-surface-muted {
 }
 
 .xood-btn-primary {
-    background-color: var(--xood-blue);
-    color: #ffffff;
-    box-shadow: var(--shadow-blue-pop);
-    transition: background-color 0.16s ease, transform 0.15s ease, box-shadow 0.16s ease;
+    background: linear-gradient(135deg, #fde047 0%, #facc15 55%, #fb923c 100%);
+    color: #181412;
+    border: 2px solid #181412;
+    box-shadow: 0 3px 0 #181412, var(--shadow-blue-pop);
+    transition: background 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
 }
 
 .xood-btn-primary:hover:not(:disabled) {
-    background-color: var(--xood-deep);
+    background: linear-gradient(135deg, #fef08a 0%, #fde047 50%, #fdba74 100%);
+    transform: translateY(-1px);
+    box-shadow: 0 4px 0 #181412, 0 10px 26px rgba(250, 204, 21, 0.42);
 }
 
 .xood-btn-accent {
-    background-color: var(--xood-orange);
+    background: linear-gradient(135deg, #ff6b2b 0%, #ea580c 100%);
     color: #ffffff;
-    box-shadow: var(--shadow-orange-pop);
-    transition: background-color 0.16s ease, transform 0.15s ease, box-shadow 0.16s ease;
+    border: 2px solid #181412;
+    box-shadow: 0 3px 0 #181412, var(--shadow-orange-pop);
+    transition: filter 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
 }
 
 .xood-btn-accent:hover:not(:disabled) {
-    background-color: #e04d00;
+    filter: brightness(1.06);
+    transform: translateY(-1px);
 }
 
 .xood-btn-ink {
-    background-color: #0c1b21;
-    color: #ffffff;
-    transition: background-color 0.16s ease, transform 0.15s ease;
+    background-color: #181412;
+    color: #facc15;
+    border: 2px solid #181412;
+    box-shadow: 0 2px 0 rgba(24, 20, 18, 0.25);
+    transition: background-color 0.16s ease, transform 0.14s ease, border-color 0.16s ease;
 }
 
 .xood-btn-ink:hover:not(:disabled) {
-    background-color: #1f2c33;
+    background-color: #29231f;
+    transform: translateY(-1px);
 }
 
 html.dark .xood-btn-ink {
-    background-color: var(--xood-blue);
+    background-color: #facc15;
+    color: #1c1917;
+    border-color: #1c1917;
 }
 
 html.dark .xood-btn-ink:hover:not(:disabled) {
-    background-color: var(--xood-blue-80);
+    background-color: #fde047;
 }
 
 /* Glass Header & Chrome (solid crisp surface on mobile for 60fps scroll, blur on desktop) */
@@ -468,35 +480,36 @@ html.dark .xood-capsule {
     border-color: var(--line);
 }
 
-/* Signature Xood Radial Home / Hero Showcase Band (.home pattern) */
+/* Signature Warm Brand Home / Hero Showcase Band ("Chuyện Gì Cũng Kể") */
 .xood-home-band {
     isolation: isolate;
     position: relative;
     background-color: var(--paper-2);
     background-image:
-        radial-gradient(60% 55% at 22% 25%, rgba(16, 90, 255, 0.13), transparent 70%),
-        radial-gradient(46% 45% at 78% 32%, rgba(255, 89, 0, 0.10), transparent 72%);
-    border: 1px solid var(--line);
+        radial-gradient(65% 60% at 18% 22%, rgba(250, 204, 21, 0.26), transparent 70%),
+        radial-gradient(48% 45% at 84% 28%, rgba(234, 88, 12, 0.14), transparent 72%);
+    border: 1.5px solid var(--line-2);
+    box-shadow: var(--shadow-xood);
 }
 
 html.dark .xood-home-band {
     background-color: var(--paper-2);
     background-image:
-        radial-gradient(60% 55% at 22% 25%, rgba(16, 90, 255, 0.22), transparent 70%),
-        radial-gradient(46% 45% at 78% 32%, rgba(255, 89, 0, 0.14), transparent 72%);
+        radial-gradient(65% 60% at 18% 22%, rgba(250, 204, 21, 0.16), transparent 70%),
+        radial-gradient(48% 45% at 84% 28%, rgba(234, 88, 12, 0.16), transparent 72%);
 }
 
 /* Centered Floating Prompt Composer Shell */
 .xood-composer-shell {
     background-color: var(--paper);
-    border: 1px solid var(--line-2);
-    box-shadow: 0 12px 34px rgba(12, 27, 33, 0.08);
+    border: 1.5px solid var(--line-2);
+    box-shadow: 0 12px 34px rgba(28, 25, 23, 0.09);
     transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .xood-composer-shell:focus-within {
-    border-color: var(--xood-blue);
-    box-shadow: 0 16px 40px rgba(16, 90, 255, 0.14), 0 0 0 3px rgba(16, 90, 255, 0.08);
+    border-color: #eab308;
+    box-shadow: 0 16px 40px rgba(234, 179, 8, 0.18), 0 0 0 3px rgba(250, 204, 21, 0.22);
 }
 
 html.dark .xood-composer-shell {
@@ -506,6 +519,6 @@ html.dark .xood-composer-shell {
 }
 
 html.dark .xood-composer-shell:focus-within {
-    border-color: var(--xood-blue-80);
-    box-shadow: 0 18px 48px rgba(16, 90, 255, 0.22), 0 0 0 3px rgba(64, 121, 255, 0.16);
+    border-color: #facc15;
+    box-shadow: 0 18px 48px rgba(250, 204, 21, 0.18), 0 0 0 3px rgba(250, 204, 21, 0.16);
 }

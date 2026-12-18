@@ -40,12 +40,19 @@
         userScripts: loadInitialScripts(),
         userGoals: loadInitialGoals(),
         recentProjects: loadInitialRecentProjects(),
-        activeTab: 'library',
+        activeTab: 'studio',
         currentCategory: 'all',
         searchQuery: '',
         onlyNewTemplates: false,
         mobilePlannerStatus: 'idea',
         apiKey: safeStorage.getRaw(STORAGE_KEYS.API_KEY, '').trim(),
+        openaiKey: safeStorage.getRaw(STORAGE_KEYS.OPENAI_KEY, '').trim(),
+        aiProvider: safeStorage.getRaw(STORAGE_KEYS.AI_PROVIDER, 'auto').trim() || 'auto',
+        voiceboxUrl: App.utils.sanitizeHttpUrl(
+            safeStorage.getRaw(STORAGE_KEYS.VOICEBOX_URL, App.CONFIG.VOICEBOX_DEFAULT_URL || 'http://127.0.0.1:17493'),
+            App.CONFIG.VOICEBOX_DEFAULT_URL || 'http://127.0.0.1:17493'
+        ),
+        proxyUrl: App.utils.sanitizeHttpUrl(safeStorage.getRaw(STORAGE_KEYS.PROXY_URL, ''), ''),
         textModel: safeStorage.getRaw(STORAGE_KEYS.TEXT_MODEL, 'auto').trim() || 'auto',
         theme: safeStorage.getRaw(STORAGE_KEYS.THEME, 'light'),
         autoDumpOnBoot: safeStorage.get(STORAGE_KEYS.AUTO_DUMP_ON_BOOT, false) === true
@@ -149,7 +156,7 @@
             });
 
             if (toAdd.length === 0) return 0;
-            state.templates = [...toAdd, ...state.templates].slice(0, MAX_TEMPLATES || 60);
+            state.templates = [...toAdd, ...state.templates].slice(0, MAX_TEMPLATES || 120);
             safeStorage.set(STORAGE_KEYS.TEMPLATES, state.templates);
             notify('templates');
             return toAdd.length;
@@ -184,6 +191,26 @@
             safeStorage.set(STORAGE_KEYS.SCRIPTS, state.userScripts);
             notify('scripts');
             return isUpdate;
+        },
+
+        batchUpsertUserScripts(list = []) {
+            if (!Array.isArray(list) || list.length === 0) return 0;
+            let count = 0;
+            list.forEach((data) => {
+                if (!data || !data.id) return;
+                const idx = state.userScripts.findIndex((s) => s.id === data.id);
+                if (idx !== -1) {
+                    state.userScripts[idx] = data;
+                } else {
+                    state.userScripts.unshift(data);
+                }
+                count++;
+            });
+            if (count > 0) {
+                safeStorage.set(STORAGE_KEYS.SCRIPTS, state.userScripts);
+                notify('scripts');
+            }
+            return count;
         },
 
         addUserScriptsBatch(items) {
@@ -233,10 +260,54 @@
             notify('goals');
         },
 
+        updateScriptMetrics(id, metrics = {}) {
+            const item = state.userScripts.find((s) => s.id === id);
+            if (!item) return false;
+            item.metrics = {
+                views: Math.max(0, Number(metrics.views) || 0),
+                watchTimeSec: Math.max(0, Number(metrics.watchTimeSec) || 0),
+                completionRate: Math.max(0, Math.min(100, Number(metrics.completionRate) || 0)),
+                followsGained: Math.max(0, Number(metrics.followsGained) || 0),
+                updatedAt: new Date().toISOString()
+            };
+            safeStorage.set(STORAGE_KEYS.SCRIPTS, state.userScripts);
+            notify('scripts');
+            return true;
+        },
+
         setApiKey(key) {
             const clean = String(key || '').trim();
             state.apiKey = clean;
             safeStorage.setRaw(STORAGE_KEYS.API_KEY, clean);
+            notify('apiKey');
+        },
+
+        setOpenaiKey(key) {
+            const clean = String(key || '').trim();
+            state.openaiKey = clean;
+            safeStorage.setRaw(STORAGE_KEYS.OPENAI_KEY, clean);
+            notify('apiKey');
+        },
+
+        setAiProvider(provider) {
+            const clean = ['auto', 'gemini', 'openai'].includes(provider) ? provider : 'auto';
+            state.aiProvider = clean;
+            safeStorage.setRaw(STORAGE_KEYS.AI_PROVIDER, clean);
+            notify('apiKey');
+        },
+
+        setVoiceboxUrl(url) {
+            const fallback = App.CONFIG.VOICEBOX_DEFAULT_URL || 'http://127.0.0.1:17493';
+            const clean = App.utils.sanitizeHttpUrl(url, fallback);
+            state.voiceboxUrl = clean;
+            safeStorage.setRaw(STORAGE_KEYS.VOICEBOX_URL, state.voiceboxUrl);
+            notify('apiKey');
+        },
+
+        setProxyUrl(url) {
+            const clean = App.utils.sanitizeHttpUrl(url, '');
+            state.proxyUrl = clean;
+            safeStorage.setRaw(STORAGE_KEYS.PROXY_URL, clean);
             notify('apiKey');
         },
 
@@ -280,6 +351,10 @@
             return entry;
         },
 
+        addRecentProject(project) {
+            return this.saveRecentProject(project);
+        },
+
         removeRecentProject(id) {
             const before = state.recentProjects.length;
             state.recentProjects = state.recentProjects.filter((p) => p.id !== id);
@@ -304,12 +379,20 @@
         importBackup(payload) {
             if (!payload || typeof payload !== 'object') throw new Error('File sao lưu không hợp lệ');
             if (Array.isArray(payload.templates) && payload.templates.length > 0) {
-                state.templates = payload.templates;
+                state.templates = payload.templates
+                    .filter((t) => t && typeof t.title === 'string' && typeof t.hook === 'string')
+                    .slice(0, MAX_TEMPLATES || 120);
                 safeStorage.set(STORAGE_KEYS.TEMPLATES, state.templates);
                 notify('templates');
             }
             if (Array.isArray(payload.userScripts)) {
-                state.userScripts = payload.userScripts;
+                state.userScripts = payload.userScripts
+                    .filter((s) => s && typeof s.id === 'string' && typeof s.title === 'string')
+                    .map((s) => ({
+                        ...s,
+                        episodeNumber: s.episodeNumber ? Math.max(1, parseInt(s.episodeNumber, 10) || 1) : undefined,
+                        totalEpisodes: s.totalEpisodes ? Math.max(1, parseInt(s.totalEpisodes, 10) || 1) : undefined
+                    }));
                 safeStorage.set(STORAGE_KEYS.SCRIPTS, state.userScripts);
                 notify('scripts');
             }

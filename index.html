@@ -3,12 +3,18 @@
 	<head>
 		<meta charset="UTF-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-visual" />
-		<title>Trang chủ (AI Pilot) — Reels Studio</title>
-		<link
-			rel="icon"
-			type="image/svg+xml"
-			href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Crect width='120' height='120' rx='32' fill='%230C1B21'/%3E%3Cpath d='M30 32L58 60L30 88' stroke='%23105AFF' stroke-width='14' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Cpath d='M90 32L62 60L90 88' stroke='%234079FF' stroke-width='14' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Ccircle cx='60' cy='60' r='10' fill='%23FF5900'/%3E%3C/svg%3E"
+		<title>Chuyện Gì Cũng Kể — Xưởng Sản Xuất Nội Dung &amp; Video AI</title>
+		<meta
+			name="description"
+			content="Chuyện Gì Cũng Kể — Cười một chút, đời dễ thở hơn! Xưởng 6 bước tạo Reels, Story, Video dài, Post Image &amp; Post Text chuẩn đa nền tảng."
 		/>
+		<link rel="icon" type="image/jpeg" href="assets/brand/logo-round.jpg" />
+		<link rel="apple-touch-icon" href="assets/brand/logo-round.jpg" />
+		<link rel="manifest" href="manifest.webmanifest" />
+		<meta name="theme-color" content="#181412" />
+		<meta name="apple-mobile-web-app-capable" content="yes" />
+		<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+		<meta name="apple-mobile-web-app-title" content="Reels Studio" />
 		<script>
 			try {
 				if (localStorage.getItem('reels_studio_theme') === 'dark') {
@@ -16,6 +22,7 @@
 				}
 			} catch (e) {}
 		</script>
+		<!-- Note: Replace Tailwind Play CDN with a prebuilt CSS bundle before public production deploy -->
 		<script src="https://cdn.tailwindcss.com"></script>
 		<script>
 			tailwind.config = {
@@ -26,20 +33,6 @@
 							sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
 							mono: ['JetBrains Mono', 'Fira Code', 'ui-monospace', 'monospace'],
 						},
-						colors: {
-							xood: {
-								blue: '#105aff',
-								blue80: '#4079ff',
-								deep: '#1e31a8',
-								orange: '#ff5900',
-								orange80: '#ff7a33',
-								ink: '#0c1b21',
-								paper: '#f7f9fc',
-								line: '#e6e9ed',
-								dark: '#0e1419',
-								panel: '#161d24',
-							},
-						},
 					},
 				},
 			};
@@ -47,8 +40,9 @@
 		<link rel="preconnect" href="https://fonts.googleapis.com" />
 		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 		<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
-		<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+		<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" integrity="sha512-DTOQO9RWCH3ppGqcWaEA1BIZOC6xxalwEsw9c2QQeAIftl+Vegovlnee1c9QX4TctnWMn13TZye+giMm8e2LwA==" crossorigin="anonymous" referrerpolicy="no-referrer" />
 		<link rel="stylesheet" href="css/styles.css" />
+
 		<script type="importmap">
 			{
 				"imports": {
@@ -61,208 +55,842 @@
 
 		<script defer src="js/config.js"></script>
 		<script defer src="js/utils.js"></script>
+		<script defer src="js/services/idbCache.js"></script>
 		<script defer src="js/store.js"></script>
+		<script defer src="js/services/brandKit.js"></script>
 		<script defer src="js/services/geminiApi.js"></script>
+		<script defer src="js/services/ttsService.js"></script>
+		<script defer src="js/services/stage3dEngine.js"></script>
+		<script defer src="js/services/motionGraphics.js"></script>
+		<script defer src="js/services/explainerTemplates.js"></script>
+		<script defer src="js/services/mediaEngine.js"></script>
+		<script defer src="js/services/productionPipeline.js"></script>
 		<script defer src="js/ui/toast.js"></script>
-		<script defer src="js/ui/shell.js"></script>
-		<script defer src="js/ui/modals.js"></script>
-		<script defer src="js/ui/libraryView.js"></script>
-		<script defer src="js/app.js"></script>
+		<script defer src="js/ui/studioWorkspace.js"></script>
+		<script defer src="js/ui/plannerWorkspace.js"></script>
+		<script defer src="js/ui/brandWorkspace.js"></script>
+		<script defer src="js/ui/spaRouter.js"></script>
 	</head>
-	<body
-		data-page="home"
-		class="xood-hero-wash text-[#0c1b21] dark:text-white/90 antialiased min-h-screen flex flex-col selection:bg-[#eef4ff] selection:text-[#105aff] dark:selection:bg-[#18233d] dark:selection:text-[#709bff]"
-	>
-		<main id="page-main" class="flex-1 min-w-0 px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-5">
-
-			<section id="view-home" class="space-y-6">
-<!-- Signature Xood Centered Hero + AI Prompt Composer (.home layout) -->
-				<div class="xood-home-band rounded-3xl p-4 sm:p-7 lg:p-9 space-y-5">
-					<div class="max-w-3xl mx-auto text-center space-y-2.5">
-						<div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/85 dark:bg-[#0e1419]/80 border border-[#e6e9ed] dark:border-white/10 text-[11px] font-mono font-bold text-[#105aff] dark:text-[#709bff] shadow-sm">
-							<span class="w-1.5 h-1.5 rounded-full bg-[#ff5900]"></span>
-							<span>2D LAYERED ANIMATION • VOICE SYNC STUDIO</span>
-						</div>
-						<h2 class="text-xl sm:text-3xl font-black text-[#0c1b21] dark:text-white tracking-tight">
-							Biến ý tưởng thành Video 2D &amp; Giọng đọc AI
-						</h2>
-						<p class="text-xs sm:text-sm text-[#5a666c] dark:text-white/65 max-w-2xl mx-auto">
-							Nhập bất kỳ chủ đề hoặc mở từng trang chuyên biệt — hệ thống tự viết kịch bản độc bản, dựng hoạt hình 2D đa lớp và khớp giọng đọc từng giây.
-						</p>
-						<p
-							id="library-auto-dump-status"
-							class="hidden text-xs font-bold text-[#ff5900] dark:text-[#ff7a33] pt-0.5"
-						></p>
+	<body class="xood-hero-wash text-[#181412] dark:text-[#f5e6d3] antialiased min-h-screen flex flex-col overflow-x-clip">
+		<!-- Top Brand Header -->
+		<header class="sticky top-0 z-30 border-b border-[#e7dbc6] dark:border-white/10 bg-[#fffdf8]/95 dark:bg-[#161310]/95 backdrop-blur-md max-w-full overflow-x-clip">
+			<div class="max-w-7xl mx-auto px-3 sm:px-6 min-h-[60px] py-2 flex items-center justify-between gap-2 sm:gap-3">
+				<div class="flex items-center gap-2 sm:gap-2.5 min-w-0">
+					<div class="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#facc15] border-2 border-[#181412] shadow-[2px_2px_0_#181412] ring-2 ring-[#facc15]/60 shrink-0 overflow-hidden aspect-square">
+						<img src="assets/brand/logo-round.jpg" alt="Logo Chuyện Gì Cũng Kể" width="44" height="44" class="w-full h-full object-cover block" />
 					</div>
+					<div class="min-w-0">
+						<h1 class="font-black text-sm sm:text-base tracking-tight leading-tight text-[#1c1917] dark:text-[#facc15] truncate">
+							Chuyện Gì Cũng Kể
+						</h1>
+						<p class="hidden sm:block text-[11px] font-semibold text-[#78716c] dark:text-white/65 truncate">
+							Cười một chút, đời dễ thở hơn!
+						</p>
+					</div>
+				</div>
 
-					<!-- Centered Floating Xood Composer Box -->
-					<div class="max-w-4xl mx-auto xood-composer-shell rounded-2xl p-3 sm:p-3.5 space-y-3">
-						<div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-							<div class="relative flex-1 min-w-0">
-								<i
-									class="fa-solid fa-wand-magic-sparkles text-[#ff5900] text-sm absolute left-3.5 top-1/2 -translate-y-1/2"
-								></i>
-								<input
-									type="text"
-									id="library-custom-topic"
-									placeholder="Nhập từ khóa chủ đề muốn AI tạo kịch bản (VD: AI 2026, Quản lý tài chính, Drama công sở...)"
-									class="w-full h-11 pl-10 pr-3.5 rounded-xl border border-[#e6e9ed] dark:border-white/10 bg-[#f7f9fc] dark:bg-[#161d24] text-xs sm:text-sm font-semibold text-[#0c1b21] dark:text-white focus:outline-none focus:border-[#105aff]"
-								/>
+				<!-- Primary 3-Tab Navigation -->
+				<nav class="hidden lg:flex items-center gap-2 shrink-0" aria-label="Điều hướng chính">
+					<button type="button" data-spa-nav="studio" class="h-9 px-3.5 rounded-full text-xs font-extrabold">
+						<i class="fa-solid fa-clapperboard"></i><span>Xưởng 6 Bước</span>
+					</button>
+					<button type="button" data-spa-nav="planner" class="h-9 px-3.5 rounded-full text-xs font-bold">
+						<i class="fa-solid fa-calendar-check"></i><span>Lịch 2×6</span>
+						<span id="spa-planner-badge" class="px-1.5 py-0.5 rounded-full bg-[#1c1917]/10 dark:bg-white/15 text-[10px] font-mono">0</span>
+					</button>
+					<button type="button" data-spa-nav="brand" class="h-9 px-3.5 rounded-full text-xs font-bold">
+						<i class="fa-solid fa-crown"></i><span>Brand Kit &amp; Key</span>
+					</button>
+				</nav>
+
+				<div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+					<button
+						type="button"
+						id="spa-goal-pill"
+						class="hidden xl:inline-flex items-center h-8 px-3 rounded-full bg-[#fdf6e9] dark:bg-[#1e1a16] border border-[#e7dbc6] dark:border-white/10 text-[11px] font-mono font-bold cursor-pointer whitespace-nowrap"
+						title="Mục tiêu 1M Views &amp; 5K Follow"
+					>
+						🎯 0/1M • 0/5K
+					</button>
+					<button type="button" id="spa-api-badge" class="h-8 px-2.5 sm:px-3 rounded-full text-[11px] font-bold whitespace-nowrap">
+						<span>Cài API Key</span>
+					</button>
+					<button
+						type="button"
+						id="btn-spa-theme"
+						class="w-8 h-8 rounded-full border border-[#e7dbc6] dark:border-white/15 bg-[#fdf6e9] dark:bg-[#1e1a16] flex items-center justify-center cursor-pointer shrink-0"
+						title="Đổi giao diện Sáng / Tối"
+					>
+						<i id="spa-theme-icon" class="fa-solid fa-moon text-xs"></i>
+					</button>
+				</div>
+			</div>
+
+			<!-- Mobile & Tablet Sub-Header Tabs -->
+			<div class="lg:hidden flex items-center gap-1.5 px-3 pb-2.5 overflow-x-auto no-scrollbar">
+				<button type="button" data-spa-nav="studio" class="h-8 px-3 rounded-full text-xs font-extrabold">Xưởng 6 Bước</button>
+				<button type="button" data-spa-nav="planner" class="h-8 px-3 rounded-full text-xs font-bold">Lịch 2×6</button>
+				<button type="button" data-spa-nav="brand" class="h-8 px-3 rounded-full text-xs font-bold">Brand Kit &amp; Key</button>
+			</div>
+		</header>
+
+		<main id="page-main" class="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 min-w-0">
+			<!-- ======================== VIEW 1: XƯỞNG 6 BƯỚC ======================== -->
+			<section id="spa-view-studio" data-spa-view="studio" class="space-y-4 min-w-0 max-w-full">
+				<!-- Vibrant Studio Hero Banner matching Channel Art -->
+				<div class="rounded-3xl border-2 border-[#181412] bg-gradient-to-br from-[#231914] via-[#181412] to-[#2e1a12] text-[#fffdf8] p-4 sm:p-5 shadow-[4px_4px_0_#facc15] min-w-0">
+					<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+						<div class="lg:col-span-7 flex flex-col gap-3 min-w-0">
+							<div class="space-y-1.5 min-w-0">
+								<div class="inline-flex flex-wrap items-center gap-2 px-3 py-1 rounded-2xl sm:rounded-full bg-gradient-to-r from-[#fde047] to-[#fb923c] text-[#181412] text-[11px] font-mono font-black max-w-full shadow-sm">
+									<span>⚡ XƯỞNG SÁNG TẠO ĐA NỀN TẢNG</span>
+									<span id="st-active-format-pill" class="px-2 py-0.5 rounded bg-[#181412] text-[#fde047]">Reels / Shorts</span>
+								</div>
+								<h2 class="text-lg sm:text-2xl font-black tracking-tight text-[#facc15] leading-snug">
+									Kể chuyện đời thường... theo cách không bình thường!
+								</h2>
+								<p class="text-xs sm:text-sm text-[#fff6e5]/90 leading-relaxed">
+									Bắt trend mọi chủ đề cuộc sống → AI viết kịch bản &amp; A/B Hook → Dựng giọng, hình ảnh, nhạc AI &amp; Xuất Full HD cho TikTok, Facebook, YouTube!
+								</p>
 							</div>
-							<button
-								type="button"
-								id="btn-dump-keyword"
-								class="h-11 px-5 rounded-xl bg-[#ff5900] hover:bg-[#e04d00] active:scale-[0.98] text-white text-xs sm:text-sm font-extrabold shadow-sm transition inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
-								title="AI tự viết 5 kịch bản theo đúng từ khóa vừa nhập"
-							>
-								<i class="fa-solid fa-bolt"></i>
-								<span>AI Dump Từ Khóa</span>
-							</button>
+							<div id="st-stepper" class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 w-full">
+								<button type="button" data-studio-step-btn="1">1. Định Dạng &amp; Ý Tưởng</button>
+								<button type="button" data-studio-step-btn="2">2. Kịch Bản &amp; Cảnh</button>
+								<button type="button" data-studio-step-btn="3" id="st-step4-voice-btn">3. Hình Ảnh &amp; Giọng</button>
+								<button type="button" data-studio-step-btn="4">4. Caption &amp; Lên Lịch</button>
+							</div>
+						</div>
+						<div class="lg:col-span-5 min-w-0">
+							<div class="w-full max-w-[480px] mx-auto lg:ml-auto aspect-video rounded-2xl overflow-hidden border-2 border-[#facc15]/85 shadow-[0_10px_28px_rgba(250,204,21,0.26)] bg-[#181412]">
+								<img src="assets/brand/hero-banner.jpg" alt="Chuyện Gì Cũng Kể — Banner Studio" width="1024" height="576" class="w-full h-full object-cover block" />
+							</div>
+						</div>
+					</div>
+				</div>
+
+				<!-- 2-Column Workspace: Left Sequential Studio Cards | Right Sticky Live Stage + Action Dock -->
+				<div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+					<div class="lg:col-span-7 min-w-0 space-y-4">
+						<!-- Progress Indicator -->
+						<div id="st-progress-box" class="hidden p-3.5 rounded-2xl bg-[#fff8dc] dark:bg-[#2a2212] border border-[#facc15] space-y-2">
+							<div class="flex items-center justify-between gap-2 text-xs font-bold text-[#1c1917] dark:text-[#fde047]">
+								<span id="st-progress-label" class="min-w-0 break-words">Đang xử lý...</span>
+								<span id="st-progress-pct" class="font-mono shrink-0">0%</span>
+							</div>
+							<div class="h-2 rounded-full bg-[#1c1917]/15 dark:bg-white/15 overflow-hidden">
+								<div id="st-progress-bar" class="h-full bg-[#ea580c] transition-all duration-300" style="width: 0%"></div>
+							</div>
 						</div>
 
-						<!-- Composer Bottom Toolbar -->
-						<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2.5 border-t border-[#e6e9ed] dark:border-white/10">
-							<div class="grid grid-cols-2 sm:flex items-center gap-2">
-								<select
-									id="library-tone"
-									class="h-10 px-2.5 rounded-xl border border-[#e6e9ed] dark:border-white/15 bg-[#f7f9fc] dark:bg-[#161d24] text-xs font-bold text-[#0c1b21] dark:text-white focus:outline-none focus:border-[#105aff] truncate"
-									title="Phong cách AI viết kịch bản"
-								>
-									<option value="viral" selected>🔥 Triệu View</option>
-									<option value="funny">😂 Hài Xéo Xắt</option>
-									<option value="drama">⚠️ Kịch Tính</option>
-									<option value="healing">🌙 Chữa Lành</option>
-								</select>
-								<select
-									id="library-duration"
-									class="h-10 px-2.5 rounded-xl border border-[#e6e9ed] dark:border-white/15 bg-[#eef4ff] dark:bg-[#18233d] text-xs font-mono font-bold text-[#105aff] dark:text-[#709bff] focus:outline-none focus:border-[#105aff] truncate"
-									title="Thời lượng kịch bản mong muốn"
-								>
-									<option value="30s" selected>⏱ ~30s Ngắn</option>
-									<option value="1m">⏱ ~1 phút</option>
-									<option value="2m">⏱ ~2 phút</option>
-									<option value="3m">⏱ ~3 phút</option>
-								</select>
-								<button
-									type="button"
-									id="btn-dump-scripts"
-									class="col-span-2 sm:col-span-1 h-10 px-3.5 rounded-xl bg-[#fff0e8] dark:bg-[#2a1c12] hover:bg-[#ffe2cc] border border-[#ffe2cc] dark:border-[#ff5900]/30 text-[#ff5900] dark:text-[#ff7a33] text-xs font-extrabold transition inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-								>
-									<i class="fa-solid fa-sparkles shrink-0"></i>
-									<span>Dump Ý Tưởng AI</span>
+						<!-- CARD 1: Chọn Định Dạng & Ý Tưởng AI -->
+						<div data-studio-pane="1" class="xood-surface rounded-3xl p-4 sm:p-5 space-y-3.5 min-w-0 transition-all">
+							<div class="flex items-center justify-between gap-2 flex-wrap">
+								<h3 class="text-sm sm:text-base font-black text-[#1c1917] dark:text-[#fffdf8]">
+									<span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#facc15] text-[#1c1917] text-xs font-black mr-1.5 border border-[#1c1917]">1</span>
+									Chọn Định Dạng &amp; Ý Tưởng
+								</h3>
+								<div class="flex items-center gap-1.5 flex-wrap">
+									<select id="st-persona-select" aria-label="Phong cách kênh / Nhân vật" class="h-8 px-2.5 rounded-full bg-[#fff8dc] dark:bg-[#2a2212] border border-[#facc15] text-[11px] font-extrabold text-[#1c1917] dark:text-[#fde047] cursor-pointer"></select>
+									<div id="st-pillar-group" class="flex items-center gap-1.5 flex-wrap">
+										<button type="button" data-pillar="Đời sống" class="h-8 px-3 rounded-full bg-[#fdf6e9] dark:bg-[#28221d] border border-[#d6c6ac] dark:border-white/20 text-xs font-bold text-[#1c1917] dark:text-[#f5e6d3] cursor-pointer">Đời sống</button>
+										<button type="button" data-pillar="Hài hước" class="h-8 px-3 rounded-full bg-[#1c1917] dark:bg-[#facc15] text-[#facc15] dark:text-[#1c1917] border border-[#1c1917] text-xs font-extrabold cursor-pointer">Hài hước</button>
+										<button type="button" data-pillar="Giả định thú vị" class="h-8 px-3 rounded-full bg-[#fdf6e9] dark:bg-[#28221d] border border-[#d6c6ac] dark:border-white/20 text-xs font-bold text-[#1c1917] dark:text-[#f5e6d3] cursor-pointer">Giả định thú vị</button>
+									</div>
+								</div>
+							</div>
+
+							<!-- 7 Content Formats Matrix -->
+							<div id="st-format-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+								<button type="button" data-format-card="reels">
+									<div class="text-xs font-extrabold">📱 Reels / Shorts</div>
+									<div class="text-[10px] opacity-85 font-mono">9:16 • 15–60s (45s)</div>
+								</button>
+								<button type="button" data-format-card="story">
+									<div class="text-xs font-extrabold">⚡ Story Ngắn</div>
+									<div class="text-[10px] opacity-85 font-mono">9:16 • Tối đa 15s</div>
+								</button>
+								<button type="button" data-format-card="long-video">
+									<div class="text-xs font-extrabold">📺 Video Dài</div>
+									<div class="text-[10px] opacity-85 font-mono">16:9 • 1–10 phút</div>
+								</button>
+								<button type="button" data-format-card="carousel">
+									<div class="text-xs font-extrabold">🗂️ Carousel Ảnh</div>
+									<div class="text-[10px] opacity-85 font-mono">4:5 • 5–7 Slide .ZIP</div>
+								</button>
+								<button type="button" data-format-card="post-image">
+									<div class="text-xs font-extrabold">🖼️ Post Image</div>
+									<div class="text-[10px] opacity-85 font-mono">4:5 / 1:1 • Xuất .PNG</div>
+								</button>
+								<button type="button" data-format-card="post-image-text">
+									<div class="text-xs font-extrabold">📰 Post Image + Text</div>
+									<div class="text-[10px] opacity-85 font-mono">4:5 Card + Bài viết</div>
+								</button>
+								<button type="button" data-format-card="post-text">
+									<div class="text-xs font-extrabold">✍️ Post Text</div>
+									<div class="text-[10px] opacity-85 font-mono">Status FB / Threads</div>
 								</button>
 							</div>
-							<div class="grid grid-cols-2 sm:flex items-center gap-2">
-								<a
-									href="trends.html"
-									data-page-link="trends"
-									id="btn-fetch-daily-trends"
-									class="h-9 px-3.5 rounded-xl bg-[#eef4ff] dark:bg-[#18233d] hover:bg-[#dfeaff] dark:hover:bg-[#223254] border border-[#c0d4ff] dark:border-[#2c3a66] text-[#105aff] dark:text-[#709bff] text-xs font-extrabold transition inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
-									title="Mở trang Radar Tin Hot &amp; Xu Hướng Hôm Nay"
-								>
-									<i class="fa-solid fa-newspaper shrink-0"></i>
-									<span>Radar Tin Hot</span>
-								</a>
-								<a
-									href="series.html"
-									data-page-link="series"
-									id="btn-open-series-modal"
-									class="h-9 px-3.5 rounded-xl bg-[#f7f9fc] dark:bg-[#1d2630] hover:bg-[#eef1f6] border border-[#e6e9ed] dark:border-white/10 text-[#0c1b21] dark:text-white text-xs font-extrabold transition inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
-									title="Mở trang Tạo Chuỗi Seri nhiều tập"
-								>
-									<i class="fa-solid fa-layer-group text-[#ff5900] shrink-0"></i>
-									<span>Tạo Chuỗi Seri</span>
-								</a>
+
+							<!-- Topic Input + Life Topics Matrix + Trends + Grounding + 1-Click AI Pack -->
+							<div class="space-y-2.5 pt-1 min-w-0">
+								<input
+									type="text"
+									id="st-topic-input"
+									value=""
+									placeholder="Nhập ý tưởng, chủ đề cuộc sống bất kỳ hoặc dán link bài báo..."
+									class="w-full min-w-0 h-11 px-3.5 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-[#fdf6e9] dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs sm:text-sm font-semibold focus:outline-none focus:border-[#ea580c]"
+								/>
+								<div id="st-topic-chips" class="flex flex-wrap items-center gap-1.5"></div>
+								<div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+									<label class="inline-flex items-center gap-1.5 font-bold text-[#1c1917] dark:text-[#f5e6d3] cursor-pointer">
+										<input type="checkbox" id="st-use-grounding" class="accent-[#ea580c]" />
+										<span>🌐 Tìm sự thật bằng Google Search Grounding (Paid Tier)</span>
+									</label>
+									<div class="flex items-center gap-1.5 flex-wrap">
+										<button type="button" id="btn-st-trends" class="h-8 px-2.5 rounded-lg bg-[#fff4e6] dark:bg-[#3a2012] border border-[#ea580c]/40 text-[#c2410c] dark:text-[#fdba74] text-[11px] font-extrabold cursor-pointer">
+											🔥 Bắt Trend Hôm Nay
+										</button>
+										<button type="button" id="btn-st-series" class="h-8 px-2.5 rounded-lg bg-[#eef4ff] dark:bg-[#18233d] border border-[#c0d4ff] dark:border-[#2c3a66] text-[#105aff] dark:text-[#709bff] text-[11px] font-extrabold cursor-pointer">
+											📺 Ý Tưởng Series
+										</button>
+									</div>
+								</div>
+								<div id="st-trends-box" class="hidden p-3 rounded-2xl bg-[#fdf6e9] dark:bg-[#1b1713] border border-[#facc15] space-y-2"></div>
+								<div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-12 gap-2 min-w-0">
+									<select id="st-tone" class="w-full xl:col-span-3 min-w-0 h-10 sm:h-11 px-2.5 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-white dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs font-bold">
+										<option value="comedy-45s" selected>🐱 Kể chuyện hài 45s</option>
+										<option value="viral">🔥 Bắt trend triệu view</option>
+										<option value="funny">😂 Hài Gen Z / Lầy</option>
+										<option value="drama">⚡ Kịch tính / Cảnh báo</option>
+										<option value="healing">☕ Tâm sự / Chữa lành</option>
+									</select>
+									<select id="st-target-duration" aria-label="Thời lượng video mục tiêu" class="w-full xl:col-span-2 min-w-0 h-10 sm:h-11 px-2 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-white dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs font-bold">
+										<option value="auto" selected>⏱️ Chuẩn định dạng</option>
+										<option value="15">⏱️ 15s (Nhanh)</option>
+										<option value="30">⏱️ 30s (Shorts)</option>
+										<option value="45">⏱️ 45s (Reels chuẩn)</option>
+										<option value="60">⏱️ 60s (1 phút)</option>
+										<option value="90">⏱️ 90s (1.5 phút)</option>
+										<option value="150">⏱️ 150s (2.5 phút)</option>
+										<option value="300">⏱️ 300s (5 phút)</option>
+										<option value="600">⏱️ 600s (10 phút)</option>
+									</select>
+									<select id="st-ai-provider" aria-label="Nguồn AI viết kịch bản" class="w-full xl:col-span-2 min-w-0 h-10 sm:h-11 px-2 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-white dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs font-bold">
+										<option value="auto" selected>🤖 AI: Tự động</option>
+										<option value="gemini">✨ Google Gemini</option>
+										<option value="openai">💬 OpenAI GPT</option>
+									</select>
+									<button
+										type="button"
+										id="btn-st-gen-pack"
+										class="w-full xl:col-span-3 h-10 sm:h-11 px-3 rounded-xl xood-btn-primary text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer min-w-0"
+									>
+										<i class="fa-solid fa-bolt shrink-0"></i><span class="truncate">AI Viết Trọn Gói</span>
+									</button>
+									<button
+										type="button"
+										id="btn-st-open-chatgpt"
+										class="w-full xl:col-span-2 h-10 sm:h-11 px-2.5 rounded-xl border border-[#10a37f]/40 bg-[#ecfdf5] dark:bg-[#052e23] text-[#047857] dark:text-[#6ee7b7] hover:brightness-95 text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer min-w-0"
+										title="Copy prompt chuẩn kênh và mở ChatGPT Free"
+									>
+										<i class="fa-solid fa-arrow-up-right-from-square shrink-0"></i><span class="truncate">ChatGPT Free</span>
+									</button>
+								</div>
+							</div>
+						</div>
+
+						<!-- CARD 2: Kịch Bản / Bài Viết & Thời Lượng -->
+						<div data-studio-pane="2" class="xood-surface rounded-3xl p-4 sm:p-5 space-y-3.5 min-w-0 transition-all">
+							<div class="flex items-center justify-between gap-2 flex-wrap">
+								<h3 class="text-sm sm:text-base font-black text-[#1c1917] dark:text-[#fffdf8]">
+									<span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#facc15] text-[#1c1917] text-xs font-black mr-1.5 border border-[#1c1917]">2</span>
+									Kịch Bản &amp; Lời Thoại
+								</h3>
+								<span id="st-duration-meter" class="px-2.5 py-1 rounded-full text-[11px] font-mono font-bold">~42s</span>
+							</div>
+
+							<div>
+								<label for="st-title-input" class="text-[11px] font-bold text-[#57534e] dark:text-[#d6c6ac] block mb-1">Tiêu đề dự án</label>
+								<input type="text" id="st-title-input" class="w-full h-10 px-3 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-[#fdf6e9] dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs font-bold focus:outline-none focus:border-[#ea580c]" />
+							</div>
+
+							<!-- Video Script Editor -->
+							<div id="st-script-video-wrap" class="space-y-2.5">
+								<div class="flex items-center justify-between gap-2 flex-wrap text-xs font-bold">
+									<span id="st-scene-count-label" class="font-mono text-[#ea580c] dark:text-[#fb923c]">0 cảnh</span>
+									<div class="flex items-center gap-1.5 flex-wrap">
+										<button type="button" id="btn-st-open-paste" class="h-8 px-2.5 rounded-lg border border-[#ea580c]/50 bg-[#fff4e6] dark:bg-[#3a2012] text-[#c2410c] dark:text-[#fdba74] text-[11px] font-extrabold hover:bg-[#ffedd5] cursor-pointer">📋 Dán Kịch Bản ChatGPT</button>
+										<button type="button" id="btn-st-safety-check" class="h-8 px-2.5 rounded-lg border border-[#d6c6ac] dark:border-white/20 bg-[#fdf6e9] dark:bg-[#28221d] text-[#1c1917] dark:text-[#f5e6d3] text-[11px] font-bold hover:bg-[#fff8dc] dark:hover:bg-[#3a2f14] cursor-pointer">🛡️ Check Chính Sách</button>
+										<button type="button" id="btn-st-add-scene" class="h-8 px-2.5 rounded-lg bg-[#fff8dc] dark:bg-[#3a2f14] border border-[#facc15] text-[11px] font-extrabold text-[#1c1917] dark:text-[#fde047] cursor-pointer">+ Thêm Cảnh</button>
+									</div>
+								</div>
+								<label class="inline-flex items-center gap-2 text-[11px] font-bold text-[#1c1917] dark:text-[#f5e6d3] cursor-pointer select-none">
+									<input type="checkbox" id="st-auto-intro-outro" checked class="accent-[#ea580c]" />
+									<span>✨ Tự thêm Lời chào mở đầu &amp; Kết thúc kêu gọi Follow / Bình luận (nếu kịch bản chưa có)</span>
+								</label>
+								<div id="st-paste-script-box" class="hidden p-3 rounded-2xl bg-[#fff8dc] dark:bg-[#2a2212] border border-[#facc15] space-y-2">
+									<div class="flex items-center justify-between gap-2">
+										<span class="text-[11px] font-extrabold text-[#1c1917] dark:text-[#fde047]">Dán nguyên kịch bản từ ChatGPT Free / Gemini Pro (tự tách theo dòng, nhận diện [Mèo]: / [Dẫn]: hoặc JSON)</span>
+										<button type="button" id="btn-st-close-paste" class="text-[11px] font-bold text-[#57534e] dark:text-[#d6c6ac] hover:underline cursor-pointer">Đóng</button>
+									</div>
+									<textarea id="st-paste-script-textarea" rows="5" placeholder="[Mèo]: Câu mở đầu...&#10;[Dẫn]: Cảnh tiếp theo...&#10;Hoặc dán danh sách từng dòng từ ChatGPT..." class="w-full p-2.5 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-white dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs leading-relaxed focus:outline-none focus:border-[#ea580c]"></textarea>
+									<div class="flex justify-end">
+										<button type="button" id="btn-st-apply-paste" class="h-9 px-4 rounded-xl xood-btn-primary text-xs font-black cursor-pointer">✨ Tách Thành Các Cảnh</button>
+									</div>
+								</div>
+								<div id="st-hooks-box" class="hidden p-2.5 rounded-2xl bg-[#fdf6e9] dark:bg-[#1b1713] border border-[#facc15]/70 space-y-1.5"></div>
+								<div id="st-audit-box" class="hidden p-3 rounded-2xl bg-[#fff8dc] dark:bg-[#2a2212] border border-[#ea580c] space-y-2"></div>
+								<div id="st-scenes-list" class="space-y-2 max-h-[320px] overflow-y-auto pr-1"></div>
+								<div class="pt-1 border-t border-[#e7dbc6] dark:border-white/10 space-y-1">
+									<span class="text-[10px] font-bold uppercase tracking-wider text-[#57534e] dark:text-[#d6c6ac] block">Nhảy nhanh tới cảnh trên Preview:</span>
+									<div id="st-timeline-chips" class="flex items-center gap-1.5 overflow-x-auto pb-1"></div>
+								</div>
+							</div>
+
+							<!-- Post Image / Post Text Editor -->
+							<div id="st-script-post-wrap" class="hidden space-y-3">
+								<div id="st-card-headline-row" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+									<div>
+										<label for="st-headline-input" class="text-[11px] font-bold text-[#57534e] dark:text-[#d6c6ac] block mb-1">Headline to trên Ảnh Card</label>
+										<input type="text" id="st-headline-input" class="w-full h-10 px-3 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-[#fdf6e9] dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs font-black" />
+									</div>
+									<div>
+										<label for="st-subheadline-input" class="text-[11px] font-bold text-[#57534e] dark:text-[#d6c6ac] block mb-1">Dòng phụ / Tagline</label>
+										<input type="text" id="st-subheadline-input" class="w-full h-10 px-3 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-[#fdf6e9] dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs font-semibold" />
+									</div>
+								</div>
+								<div>
+									<label for="st-post-text-input" class="text-[11px] font-bold text-[#57534e] dark:text-[#d6c6ac] block mb-1">Nội dung Bài Viết (Post Text / Caption dài)</label>
+									<textarea id="st-post-text-input" rows="5" placeholder="Nhập câu mở đầu + nội dung + câu hỏi tương tác..." class="w-full p-3 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-[#fdf6e9] dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs leading-relaxed focus:outline-none focus:border-[#ea580c]"></textarea>
+								</div>
+							</div>
+						</div>
+
+						<!-- CARD 3: Hình Ảnh, Giọng Đọc & Nhạc Nền -->
+						<div id="st-card-media-voice" data-studio-pane="3" class="xood-surface rounded-3xl p-4 sm:p-5 space-y-3.5 min-w-0 transition-all">
+							<h3 class="text-sm sm:text-base font-black text-[#1c1917] dark:text-[#fffdf8]">
+								<span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#facc15] text-[#1c1917] text-xs font-black mr-1.5 border border-[#1c1917]">3</span>
+								Hình Ảnh, Giọng AI &amp; Nhạc Nền
+							</h3>
+
+							<!-- Post Card & Carousel Visual Controls -->
+							<div id="st-post-visual-controls" class="hidden p-3.5 rounded-2xl bg-[#fff8dc] dark:bg-[#2a2212] border border-[#facc15] space-y-2.5">
+								<p class="text-xs font-bold text-[#1c1917] dark:text-[#fde047]">Ảnh nền Card / Carousel (Nano Banana 2.1 chuẩn tỉ lệ đang chọn)</p>
+								<div class="flex flex-wrap gap-2">
+									<button type="button" id="btn-st-gen-post-img" class="h-9 px-3.5 rounded-xl xood-btn-ink text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer">
+										<i class="fa-solid fa-paintbrush"></i><span>AI Vẽ Ảnh Nền Card</span>
+									</button>
+									<button type="button" id="btn-st-gen-carousel-imgs" class="hidden h-9 px-3.5 rounded-xl xood-btn-primary text-xs font-black inline-flex items-center gap-1.5 cursor-pointer">
+										<i class="fa-solid fa-images"></i><span>AI Vẽ Tất Cả Slides Carousel</span>
+									</button>
+									<label class="h-9 px-3.5 rounded-xl bg-white dark:bg-[#1e1a16] border border-[#d6c6ac] dark:border-white/20 text-xs font-bold text-[#1c1917] dark:text-[#fffdf8] inline-flex items-center gap-1.5 cursor-pointer">
+										<i class="fa-solid fa-upload"></i><span>Tải Ảnh Riêng</span>
+										<input type="file" id="st-upload-post-bg" accept="image/*" class="hidden" />
+									</label>
+								</div>
+								<div id="st-carousel-controls" class="hidden pt-2 border-t border-[#facc15]/50 space-y-2">
+									<div class="flex items-center justify-between gap-2">
+										<button type="button" id="btn-st-slide-prev" class="h-8 px-3 rounded-lg bg-white dark:bg-[#12100e] border border-[#d6c6ac] text-xs font-bold cursor-pointer">← Slide trước</button>
+										<span id="st-slide-indicator" class="text-xs font-mono font-black text-[#1c1917] dark:text-[#fde047]">Slide 1 / 1</span>
+										<button type="button" id="btn-st-slide-next" class="h-8 px-3 rounded-lg bg-white dark:bg-[#12100e] border border-[#d6c6ac] text-xs font-bold cursor-pointer">Slide sau →</button>
+									</div>
+								</div>
+							</div>
+
+							<!-- Video Visual + Voice Controls -->
+							<div id="st-video-visual-controls" class="space-y-3">
+								<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+									<div class="min-w-0">
+										<label for="st-visual-style" class="text-[11px] font-bold text-[#57534e] dark:text-[#d6c6ac] block mb-1">Công nghệ Dựng Hình</label>
+										<select id="st-visual-style" class="w-full h-10 px-2.5 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-white dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs font-bold">
+											<option value="ai-layered-2d" selected>✨ Hoạt Hình 2D AI Độc Bản 3 Lớp</option>
+											<option value="explainer-pro">📊 Explainer Pro (Vox / Kurzgesagt / 3B1B — $0)</option>
+											<option value="motion">🎬 Đạo Diễn 2D Nhanh</option>
+											<option value="google-flow">🎥 Google Flow Clips (Veo 3.1)</option>
+											<option value="ai-cartoon">🎨 Tranh Hoạt Hình Nano Banana</option>
+											<option value="3d-cinema">🧊 Sân Khấu 3D + VRM Lip-Sync</option>
+											<option value="rough-sketch">✏️ Vẽ Tay Sketchbook</option>
+											<option value="ui-motion">🪟 Motion UI Kính Mờ</option>
+										</select>
+									</div>
+									<div class="min-w-0">
+										<label for="st-subtitles" class="text-[11px] font-bold text-[#57534e] dark:text-[#d6c6ac] block mb-1">Phụ đề Kinetic</label>
+										<select id="st-subtitles" class="w-full h-10 px-2.5 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-white dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs font-bold">
+											<option value="brand-yellow" selected>✨ Vàng-Đen Chuẩn Kênh</option>
+											<option value="classic">💬 Cổ điển</option>
+											<option value="minimal">Aa Tối giản</option>
+											<option value="off">🚫 Tắt phụ đề</option>
+										</select>
+									</div>
+								</div>
+
+								<!-- Direct Batch Import Bar for Google AI Flow + Voicebox -->
+								<div class="p-3 rounded-2xl bg-[#fff8dc]/80 dark:bg-[#2a2212]/70 border border-[#facc15]/70 space-y-2">
+									<div class="flex items-center justify-between gap-2 flex-wrap">
+										<span class="text-[11px] font-extrabold text-[#1c1917] dark:text-[#fde047]">📥 Nhập hàng loạt từ Google AI Flow &amp; Voicebox</span>
+										<span id="st-media-sync-badge" class="text-[10px] font-mono font-bold text-[#57534e] dark:text-[#f5e6d3]">0 media · 0 giọng riêng</span>
+									</div>
+									<div class="flex flex-wrap gap-2">
+										<a href="https://labs.google/fx/tools/flow" target="_blank" rel="noopener noreferrer" class="h-9 px-3 rounded-xl bg-white dark:bg-[#12100e] border border-[#d6c9b2] dark:border-white/20 text-[11px] font-extrabold text-[#1c1917] dark:text-[#facc15] inline-flex items-center gap-1.5 hover:border-[#facc15]">
+											<i class="fa-solid fa-arrow-up-right-from-square"></i><span>Mở Google Flow</span>
+										</a>
+										<button type="button" id="btn-st-gen-omni" class="h-9 px-3 rounded-xl xood-btn-primary text-[11px] font-black inline-flex items-center gap-1.5 cursor-pointer" title="Tạo clip video trực tiếp qua Gemini Omni 1.2 Flash API (Paid Tier)">
+											<i class="fa-solid fa-video"></i><span>AI Tạo Clip (Omni 1.2)</span>
+										</button>
+										<label class="h-9 px-3 rounded-xl xood-btn-ink text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer">
+											<i class="fa-solid fa-film"></i><span>Tải nhiều Clip/Ảnh Flow</span>
+											<input type="file" id="st-upload-batch-flow" multiple accept="image/*,video/*" class="hidden" />
+										</label>
+										<label class="h-9 px-3 rounded-xl bg-white dark:bg-[#12100e] border border-[#d6c9b2] dark:border-white/20 text-[11px] font-bold text-[#1c1917] dark:text-[#fffdf8] inline-flex items-center gap-1.5 cursor-pointer hover:border-[#ea580c]">
+											<i class="fa-solid fa-microphone-lines text-[#ea580c]"></i><span>Tải nhiều Giọng .WAV/.MP3</span>
+											<input type="file" id="st-upload-batch-audio" multiple accept="audio/*" class="hidden" />
+										</label>
+										<button type="button" id="btn-st-sync-local-renders" class="h-9 px-3 rounded-xl bg-white dark:bg-[#12100e] border border-[#d6c9b2] dark:border-white/20 text-[11px] font-bold text-[#1c1917] dark:text-[#facc15] inline-flex items-center gap-1.5 cursor-pointer hover:border-[#facc15]" title="Xuất brief & nạp video từ renders/ hoặc kiểm tra Voicebox qua Local Studio Server (npm start)">
+											<i class="fa-solid fa-plug text-[#ea580c]"></i><span>Cầu Nối Local</span>
+										</button>
+										<button type="button" id="btn-st-render-github-explainer" class="h-9 px-3 rounded-xl xood-btn-ink text-[11px] font-black inline-flex items-center gap-1.5 cursor-pointer" title="Render MP4 Three.js ACES-Filmic + Giọng Việt + -14 LUFS bằng engine doorlessai/explainer-video gốc trên máy">
+											<i class="fa-solid fa-clapperboard text-[#facc15]"></i><span>Render 3D GitHub (.MP4)</span>
+										</button>
+									</div>
+								</div>
+
+								<!-- 2-Option Selector shown when Google Flow Clips selected with 0 uploaded media -->
+								<div id="st-flow-2options-box" class="hidden p-3.5 rounded-2xl bg-[#fff4e6] dark:bg-[#2c1910] border-2 border-[#ea580c] space-y-2.5">
+									<div class="text-xs font-black text-[#c2410c] dark:text-[#fdba74]">
+										⚠️ Chưa có clip Google Flow — chọn nhanh 1 trong 2 hướng sau:
+									</div>
+									<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+										<button type="button" id="btn-st-opt-open-flow" class="h-10 px-3 rounded-xl xood-btn-ink text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer">
+											<i class="fa-solid fa-film"></i><span>1. Mở Google Flow + Copy Prompt</span>
+										</button>
+										<button type="button" id="btn-st-opt-switch-2d" class="h-10 px-3 rounded-xl xood-btn-primary text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer">
+											<i class="fa-solid fa-wand-magic-sparkles"></i><span>2. Đổi sang Hoạt hình 2D AI &amp; Dựng luôn</span>
+										</button>
+									</div>
+								</div>
+
+								<div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+									<div class="min-w-0">
+										<label for="st-tts-engine" class="text-[11px] font-bold text-[#57534e] dark:text-[#d6c6ac] block mb-1">Engine Giọng Nói</label>
+										<select id="st-tts-engine" class="w-full h-10 px-2.5 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-white dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs font-bold">
+											<option value="live-4" selected>⚡ Gemini 4 Live (WebSocket)</option>
+											<option value="vi-local">🇻🇳 Tiếng Việt Local (Edge Neural $0)</option>
+											<option value="voicebox">🖥️ Voicebox Local (Anh/Đa ngôn ngữ $0)</option>
+											<option value="tts-lite">🎙️ Gemini 3.8 TTS Flash-Lite</option>
+											<option value="tts-pro">🌟 Gemini 3.8 Flash TTS</option>
+										</select>
+									</div>
+									<div class="min-w-0">
+										<label for="st-voice" class="text-[11px] font-bold text-[#57534e] dark:text-[#d6c6ac] block mb-1">Giọng Mặc Định</label>
+										<select id="st-voice" class="w-full h-10 px-2.5 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-white dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs font-bold">
+											<option value="Aoede" selected>Aoede (Nữ ấm)</option>
+											<option value="Puck">Puck (Nhí nhảnh/Mèo)</option>
+											<option value="Charon">Charon (Nam trầm)</option>
+											<option value="Kore">Kore (Nữ rõ nét)</option>
+											<option value="Fenrir">Fenrir (Nam mạnh)</option>
+											<option value="Zephyr">Zephyr (Kể chuyện)</option>
+										</select>
+									</div>
+									<div class="min-w-0">
+										<label for="st-speed" class="text-[11px] font-bold text-[#57534e] dark:text-[#d6c6ac] block mb-1">Tốc Độ Đọc</label>
+										<select id="st-speed" class="w-full h-10 px-2.5 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-white dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs font-bold">
+											<option value="0.95">0.95x Chậm rãi</option>
+											<option value="1.0" selected>1.0x Chuẩn</option>
+											<option value="1.12">1.12x Nhanh cuốn</option>
+											<option value="1.2">1.2x Cực nhanh</option>
+										</select>
+									</div>
+								</div>
+
+								<!-- Voicebox Local Profile Picker (shown when Voicebox engine selected) -->
+								<div id="st-voicebox-bar" class="hidden p-2.5 rounded-2xl bg-[#fdf6e9] dark:bg-[#241f1a] border border-[#facc15] flex flex-wrap items-center gap-2 min-w-0">
+									<select id="st-voicebox-profile" class="w-full sm:w-auto sm:flex-1 min-w-0 h-9 px-2.5 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-white dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs font-bold">
+										<option value="default">🎙️ Voicebox Profile Mặc định (bấm Tải Profile)</option>
+									</select>
+									<button type="button" id="btn-st-voicebox-sync" class="w-full sm:w-auto h-9 px-3 rounded-xl bg-[#fff8dc] dark:bg-[#3a2f14] border border-[#facc15] text-xs font-extrabold text-[#1c1917] dark:text-[#fde047] cursor-pointer shrink-0">🔄 Tải Profile Voicebox</button>
+								</div>
+
+								<div class="p-3 rounded-2xl bg-[#fdf6e9] dark:bg-[#241f1a] border border-[#e7dbc6] dark:border-white/15 space-y-2.5 min-w-0">
+									<div class="flex flex-wrap items-center gap-2 min-w-0">
+										<select id="st-bgm" class="w-full sm:w-auto sm:flex-1 min-w-0 h-9 px-2.5 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-white dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs font-bold">
+											<option value="upbeat" selected>🎵 Nhạc Vui Nhộn (Hài hước)</option>
+											<option value="chill">☕ Lo-fi Chill Studio</option>
+											<option value="story">🎧 Kể chuyện Ấm áp</option>
+											<option value="tension">⚡ Kịch tính / Twist</option>
+											<option value="custom">🎼 Nhạc riêng đã tải</option>
+											<option value="none">🔇 Chỉ Giọng Đọc</option>
+										</select>
+										<button type="button" id="btn-st-preview-bgm" class="h-9 px-3 rounded-xl bg-[#fff8dc] dark:bg-[#3a2f14] border border-[#facc15] text-xs font-bold text-[#1c1917] dark:text-[#fde047] cursor-pointer">Nghe Thử</button>
+										<button type="button" id="btn-st-gen-lyria" class="h-9 px-3 rounded-xl xood-btn-ink text-xs font-extrabold cursor-pointer" title="Tạo nhạc nền bản quyền sạch bằng Lyria 4 / Lyria 3 Clip (Paid Tier)">✨ Nhạc AI Lyria</button>
+										<label class="h-9 px-3 rounded-xl border border-[#d6c6ac] dark:border-white/20 bg-white dark:bg-[#1e1a16] text-xs font-bold text-[#1c1917] dark:text-[#fffdf8] inline-flex items-center cursor-pointer">
+											+ Tải MP3/WAV
+											<input type="file" id="st-upload-bgm" accept="audio/*" class="hidden" />
+										</label>
+									</div>
+									<div class="flex items-center gap-3">
+										<span class="text-[11px] font-bold text-[#57534e] dark:text-[#d6c6ac] shrink-0">Nhạc nền Auto-Ducking:</span>
+										<input type="range" id="st-bgm-vol" min="0" max="1.2" step="0.05" value="0.85" class="flex-1 min-w-0 accent-[#ea580c]" />
+										<span id="st-bgm-vol-lbl" class="text-[11px] font-mono font-bold text-[#1c1917] dark:text-[#facc15] w-9 text-right shrink-0">85%</span>
+									</div>
+								</div>
+
+								<!-- Collapsible Pro Drawer: Flow Prompts, Custom Per-Scene Media, Brand Bible, VRM 3D -->
+								<details id="st-advanced-visual-details" class="rounded-2xl border border-[#e7dbc6] dark:border-white/15 bg-[#fdf6e9]/70 dark:bg-[#1b1713] p-3 min-w-0">
+									<summary class="text-xs font-extrabold text-[#1c1917] dark:text-[#facc15] cursor-pointer select-none flex items-center justify-between gap-2">
+										<span class="min-w-0 break-words">⚙️ Tùy chỉnh Nâng cao (Prompt Google Flow • Tải clip từng cảnh • 3D .VRM)</span>
+										<span class="text-[10px] font-mono text-[#57534e] dark:text-[#d6c6ac] shrink-0">Bấm để mở</span>
+									</summary>
+									<div class="mt-3 space-y-3 pt-2.5 border-t border-[#e7dbc6] dark:border-white/10">
+										<div class="flex flex-wrap items-center justify-between gap-2">
+											<label class="h-9 px-3 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-white dark:bg-[#12100e] text-[#1c1917] dark:text-[#f5e6d3] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer hover:border-[#ea580c]">
+												<i class="fa-solid fa-cubes text-[#ea580c]"></i><span>Tải nhân vật 3D .VRM</span>
+												<input type="file" id="st-upload-vrm" accept=".vrm" class="hidden" />
+											</label>
+											<button type="button" id="btn-st-gen-flow" class="h-9 px-3 rounded-xl bg-[#fff8dc] dark:bg-[#3a2f14] border border-[#facc15] text-xs font-extrabold text-[#1c1917] dark:text-[#fde047] cursor-pointer">
+												✨ AI Viết Prompt Google Flow
+											</button>
+										</div>
+										<div>
+											<label for="st-brand-bible" class="text-[11px] font-bold text-[#57534e] dark:text-[#d6c6ac] block mb-1">Character &amp; Brand Bible (nhất quán nhân vật)</label>
+											<textarea id="st-brand-bible" rows="2" class="w-full px-3 py-2 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-white dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-[11px] font-mono"></textarea>
+										</div>
+										<div id="st-visual-slots-list" class="space-y-2 max-h-[260px] overflow-y-auto pr-1"></div>
+									</div>
+								</details>
+							</div>
+						</div>
+
+						<!-- CARD 4: Caption Đa Kênh & Hashtag -->
+						<details id="st-caption-details" data-studio-pane="4" open class="xood-surface rounded-3xl p-4 sm:p-5 min-w-0 transition-all">
+							<summary class="flex items-center justify-between gap-2 cursor-pointer select-none list-none">
+								<span class="text-sm sm:text-base font-black text-[#1c1917] dark:text-[#fffdf8]">
+									<span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#facc15] text-[#1c1917] text-xs font-black mr-1.5 border border-[#1c1917]">4</span>
+									Caption Đa Kênh &amp; Hashtag
+								</span>
+								<span class="text-[11px] font-bold text-[#57534e] dark:text-[#d6c6ac]">Bấm để đóng/mở</span>
+							</summary>
+							<div class="mt-3 space-y-2.5">
+								<textarea id="st-social-caption" rows="4" placeholder="Caption + Hashtag cho TikTok / Facebook Reels / YouTube Shorts..." class="w-full p-3 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-[#fdf6e9] dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs leading-relaxed focus:outline-none focus:border-[#ea580c]"></textarea>
+								<div class="flex flex-wrap items-center justify-between gap-2">
+									<button type="button" id="btn-st-opt-3plat" class="h-9 px-3 rounded-xl bg-[#fff8dc] dark:bg-[#3a2f14] border border-[#facc15] text-xs font-extrabold text-[#1c1917] dark:text-[#fde047] cursor-pointer">
+										✨ Tối ưu 3 nền tảng
+									</button>
+									<button type="button" id="btn-st-copy-caption" class="h-9 px-3.5 rounded-xl border border-[#d6c6ac] dark:border-white/20 bg-[#fdf6e9] dark:bg-[#28221d] text-xs font-bold text-[#1c1917] dark:text-[#f5e6d3] cursor-pointer">
+										<i class="fa-regular fa-copy mr-1"></i>Copy Caption
+									</button>
+								</div>
+							</div>
+						</details>
+					</div>
+
+					<!-- Right Sticky Live Stage + One-Click Action Dock -->
+					<div class="lg:col-span-5 w-full max-w-full min-w-0 lg:sticky lg:top-20 xood-builder-stage rounded-3xl border border-[#d6c6ac] dark:border-[#facc15]/25 p-3.5 sm:p-4 flex flex-col items-center space-y-3 overflow-hidden">
+						<div class="w-full flex items-center justify-between gap-2 text-[11px] font-mono font-bold px-1 flex-wrap">
+							<span class="inline-flex items-center gap-1.5 text-[#1c1917] dark:text-[#fffdf8]">
+								<span class="w-2.5 h-2.5 rounded-full bg-[#facc15] border border-[#1c1917]"></span>LIVE STAGE
+							</span>
+							<div class="flex items-center gap-2">
+								<span id="st-timer-badge" class="px-2 py-0.5 rounded-full bg-[#1c1917] text-[#facc15] text-[10px]">00:00 / 00:00</span>
+								<span id="st-stage-ratio-badge" class="text-[#57534e] dark:text-[#f5e6d3]/80">9:16 • 1080×1920</span>
+							</div>
+						</div>
+
+						<div id="st-stage-frame" class="relative w-full max-w-[260px] aspect-[9/16] bg-[#1c1917] rounded-[28px] p-2 shadow-2xl border-4 border-[#1c1917] transition-all duration-300 mx-auto">
+							<canvas id="st-canvas" width="540" height="960" class="w-full h-full rounded-[16px] bg-[#1c1917] block"></canvas>
+						</div>
+
+						<div id="st-playback-bar" class="w-full max-w-[340px] flex items-center gap-2 bg-[#1c1917] text-white px-3 py-2 rounded-2xl border border-[#facc15]/40">
+							<button type="button" id="btn-st-play" class="w-8 h-8 rounded-full bg-[#facc15] text-[#1c1917] flex items-center justify-center shrink-0 cursor-pointer">
+								<i id="st-play-icon" class="fa-solid fa-play ml-0.5 text-xs"></i>
+							</button>
+							<input type="range" id="st-scrubber" min="0" max="15" step="0.1" value="0" class="studio-scrubber flex-1 min-w-0" />
+						</div>
+
+						<!-- Aspect Ratio & Quality Right Beside Stage -->
+						<div class="w-full grid grid-cols-2 gap-2 pt-1">
+							<div class="min-w-0">
+								<label for="st-aspect-ratio" class="text-[10px] font-bold text-[#57534e] dark:text-[#d6c6ac] block mb-0.5">Tỉ lệ khung hình</label>
+								<select id="st-aspect-ratio" class="w-full h-9 px-2 rounded-xl border border-[#facc15] bg-[#fff8dc] dark:bg-[#3a2f14] text-[#1c1917] dark:text-[#fde047] text-[11px] font-bold">
+									<option value="9:16" selected>📱 9:16 (Reels/TikTok)</option>
+									<option value="4:5">🖼️ 4:5 (FB/IG Feed)</option>
+									<option value="1:1">🟦 1:1 (Vuông)</option>
+									<option value="16:9">📺 16:9 (YouTube)</option>
+								</select>
+							</div>
+							<div class="min-w-0">
+								<label for="st-export-quality" class="text-[10px] font-bold text-[#57534e] dark:text-[#d6c6ac] block mb-0.5">Chất lượng xuất</label>
+								<select id="st-export-quality" class="w-full h-9 px-2 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-white dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-[11px] font-mono font-bold">
+									<option value="1080p" selected>Full HD (1080p)</option>
+									<option value="720p">HD (720p)</option>
+									<option value="540p">Nhanh (540p)</option>
+								</select>
+							</div>
+						</div>
+
+						<!-- One-Click Action Dock -->
+						<div class="w-full space-y-2 pt-2 border-t border-[#e7dbc6] dark:border-white/15">
+							<div id="st-export-video-actions" class="space-y-2">
+								<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+									<button type="button" id="btn-st-build-video" class="h-11 px-3 rounded-xl xood-btn-primary text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer">
+										<i class="fa-solid fa-wand-magic-sparkles"></i><span>Dựng Giọng &amp; Video</span>
+									</button>
+									<button type="button" id="btn-st-export-mp4" class="h-11 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer">
+										<i class="fa-solid fa-download"></i><span>Xuất Video Full HD</span>
+									</button>
+								</div>
+								<div class="grid grid-cols-2 gap-2">
+									<button type="button" id="btn-st-download-srt" class="h-9 px-3 rounded-xl border border-[#d6c6ac] dark:border-white/20 bg-[#fdf6e9] dark:bg-[#28221d] text-[11px] font-bold text-[#1c1917] dark:text-[#f5e6d3] cursor-pointer">Tải Phụ đề .SRT</button>
+									<button type="button" id="btn-st-download-capcut" class="h-9 px-3 rounded-xl xood-btn-ink text-[11px] font-extrabold cursor-pointer">📦 Gói CapCut (.ZIP)</button>
+								</div>
+								<button type="button" id="btn-st-export-thumb" class="hidden w-full h-9 px-3 rounded-xl bg-[#fff8dc] dark:bg-[#3a2f14] border border-[#facc15] text-[11px] font-extrabold text-[#1c1917] dark:text-[#fde047] cursor-pointer">
+									🖼️ Xuất Thumbnail YouTube 16:9 (.PNG)
+								</button>
+							</div>
+
+							<div id="st-export-carousel-actions" class="hidden space-y-2">
+								<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+									<button type="button" id="btn-st-export-carousel-zip" class="h-11 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer">
+										<i class="fa-solid fa-file-zipper"></i><span>Tải Bộ Carousel (.ZIP)</span>
+									</button>
+									<button type="button" id="btn-st-export-carousel-png" class="h-11 px-3 rounded-xl xood-btn-ink text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer">
+										<i class="fa-solid fa-image"></i><span>Tải Slide Này (.PNG)</span>
+									</button>
+								</div>
+							</div>
+
+							<div id="st-export-image-actions" class="hidden">
+								<button type="button" id="btn-st-export-png" class="w-full h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer">
+									<i class="fa-solid fa-image"></i><span>Tải Ảnh Card Full HD (.PNG)</span>
+								</button>
+							</div>
+
+							<div id="st-export-text-actions" class="hidden">
+								<button type="button" id="btn-st-copy-text-final" class="w-full h-11 px-4 rounded-xl xood-btn-primary text-xs sm:text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer">
+									<i class="fa-regular fa-copy"></i><span>Copy Toàn Bộ Post Text</span>
+								</button>
+							</div>
+
+							<button type="button" id="btn-st-save-planner" class="w-full h-10 px-4 rounded-xl bg-[#fff8dc] dark:bg-[#3a2f14] border border-[#facc15] text-xs font-black text-[#1c1917] dark:text-[#fde047] hover:bg-[#fef08a] dark:hover:bg-[#4b3c18] inline-flex items-center justify-center gap-1.5 cursor-pointer transition">
+								<i class="fa-solid fa-calendar-plus"></i><span>Đưa vào Lịch 2×6</span>
+							</button>
+						</div>
+					</div>
+				</div>
+			</section>
+
+			<!-- ======================== VIEW 2: LỊCH 2×6 & ANALYTICS ======================== -->
+			<section id="spa-view-planner" data-spa-view="planner" class="hidden space-y-5">
+				<div class="xood-surface rounded-3xl p-4 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+					<div class="flex flex-col sm:flex-row items-center gap-4 min-w-0 flex-1">
+						<button type="button" data-lightbox-img="assets/brand/welcome-card.jpg" data-lightbox-title="Xin chào cả nhà — Mèo Kể Chuyện đã có mặt!" class="w-36 sm:w-44 aspect-[512/470] rounded-2xl overflow-hidden border-2 border-[#181412] shadow-[3px_3px_0_#facc15] shrink-0 bg-[#181412] cursor-zoom-in hover:scale-[1.02] transition">
+							<img src="assets/brand/welcome-card.jpg" alt="Xin chào cả nhà - Mèo Kể Chuyện" width="512" height="470" loading="lazy" class="w-full h-full object-cover block" />
+						</button>
+						<div class="min-w-0 text-center sm:text-left space-y-1.5">
+							<div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#fef08a] text-[#181412] border border-[#181412] text-[10px] font-mono font-black">
+								<span>🎯 MỤC TIÊU: 1M VIEWS • 5K FOLLOW</span>
+							</div>
+							<h2 class="text-base sm:text-lg font-black text-[#181412] dark:text-[#facc15]">📅 Lịch Đăng Chuẩn Kênh (2 Bài/Ngày × 6 Ngày/Tuần)</h2>
+							<p class="text-xs text-[#574e47] dark:text-[#d6c6ac]">Khung giờ vàng 11:30 &amp; 20:00 (nghỉ Chủ Nhật) • Xếp lịch 1-click &amp; theo dõi Series sau 30 ngày.</p>
+						</div>
+					</div>
+					<button type="button" id="btn-pl-auto-2x6" class="w-full sm:w-auto h-10 px-4 rounded-xl xood-btn-primary text-xs font-black cursor-pointer shrink-0">
+						<i class="fa-solid fa-calendar-days mr-1.5"></i>Xếp Lịch 2×6 Tự Động
+					</button>
+				</div>
+
+				<!-- 30-Day Series Analytics -->
+				<div class="xood-surface rounded-3xl p-4 sm:p-5 space-y-3">
+					<h3 class="text-xs font-extrabold uppercase tracking-wider text-[#ea580c] dark:text-[#fb923c]">📊 Hiệu Quả Series &amp; Nội Dung Sau 30 Ngày</h3>
+					<div id="pl-analytics-panel" class="grid grid-cols-1 md:grid-cols-2 gap-2.5"></div>
+				</div>
+
+				<!-- Kanban 3 Columns -->
+				<div id="pl-board" class="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+					<div class="xood-surface rounded-2xl p-3.5 space-y-3 min-w-0">
+						<div class="flex items-center justify-between">
+							<span class="text-xs font-extrabold text-[#1c1917] dark:text-[#fffdf8]">💡 Ý Tưởng</span>
+							<span id="pl-count-idea" class="px-2 py-0.5 rounded-full bg-[#fdf6e9] dark:bg-[#28221d] text-[#1c1917] dark:text-[#f5e6d3] border border-[#d6c6ac] dark:border-white/20 text-xs font-mono font-bold">0</span>
+						</div>
+						<div id="pl-col-idea" class="space-y-2.5"></div>
+					</div>
+					<div class="xood-surface rounded-2xl p-3.5 space-y-3 min-w-0">
+						<div class="flex items-center justify-between">
+							<span class="text-xs font-extrabold text-[#c2410c] dark:text-[#fb923c]">⏰ Đã Lên Lịch (11:30 / 20:00)</span>
+							<span id="pl-count-scheduled" class="px-2 py-0.5 rounded-full bg-[#fff4e6] dark:bg-[#3a2012] text-[#c2410c] dark:text-[#fdba74] border border-[#fdba74] dark:border-[#ea580c]/40 text-xs font-mono font-bold">0</span>
+						</div>
+						<div id="pl-col-scheduled" class="space-y-2.5"></div>
+					</div>
+					<div class="xood-surface rounded-2xl p-3.5 space-y-3 min-w-0">
+						<div class="flex items-center justify-between">
+							<span class="text-xs font-extrabold text-emerald-700 dark:text-emerald-400">✅ Đã Đăng</span>
+							<span id="pl-count-published" class="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-500/30 text-xs font-mono font-bold">0</span>
+						</div>
+						<div id="pl-col-published" class="space-y-2.5"></div>
+					</div>
+				</div>
+
+				<!-- Clean In-App Metrics Modal (replaces blocked window.prompt) -->
+				<div id="pl-metrics-modal" class="hidden fixed inset-0 z-50 bg-[#1c1917]/60 backdrop-blur-sm flex items-center justify-center p-4">
+					<form id="pl-metrics-form" class="w-full max-w-sm xood-surface rounded-3xl p-5 space-y-3.5 shadow-2xl border-2 border-[#1c1917] dark:border-[#facc15]/50">
+						<div class="flex items-center justify-between">
+							<h3 class="text-sm font-black text-[#1c1917] dark:text-[#facc15]">📊 Nhập Số Liệu Sau Đăng</h3>
+							<button type="button" id="btn-pl-metrics-close" class="w-7 h-7 rounded-full bg-[#fdf6e9] dark:bg-[#28221d] text-[#1c1917] dark:text-[#f5e6d3] text-xs font-bold cursor-pointer">✕</button>
+						</div>
+						<p id="pl-metrics-title" class="text-xs font-bold text-[#57534e] dark:text-[#d6c6ac] line-clamp-2"></p>
+						<input type="hidden" id="pl-metrics-id" />
+						<div class="space-y-2.5">
+							<div>
+								<label for="pl-metrics-views" class="text-[11px] font-bold block mb-1 text-[#1c1917] dark:text-[#fffdf8]">Lượt xem (Views)</label>
+								<input type="number" min="0" id="pl-metrics-views" class="w-full h-10 px-3 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-[#fdf6e9] dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs font-mono font-bold" />
+							</div>
+							<div class="grid grid-cols-2 gap-2.5">
+								<div>
+									<label for="pl-metrics-follows" class="text-[11px] font-bold block mb-1 text-[#1c1917] dark:text-[#fffdf8]">Follow mới</label>
+									<input type="number" min="0" id="pl-metrics-follows" class="w-full h-10 px-3 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-[#fdf6e9] dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs font-mono font-bold" />
+								</div>
+								<div>
+									<label for="pl-metrics-watch" class="text-[11px] font-bold block mb-1 text-[#1c1917] dark:text-[#fffdf8]">Xem TB (giây)</label>
+									<input type="number" min="0" id="pl-metrics-watch" class="w-full h-10 px-3 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-[#fdf6e9] dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs font-mono font-bold" />
+								</div>
+							</div>
+						</div>
+						<div class="flex justify-end gap-2 pt-2">
+							<button type="button" id="btn-pl-metrics-cancel" class="h-9 px-3 rounded-xl border border-[#d6c6ac] dark:border-white/20 bg-[#fdf6e9] dark:bg-[#28221d] text-[#1c1917] dark:text-[#f5e6d3] text-xs font-bold cursor-pointer">Hủy</button>
+							<button type="submit" class="h-9 px-4 rounded-xl xood-btn-primary text-xs font-black cursor-pointer">Lưu Số Liệu</button>
+						</div>
+					</form>
+				</div>
+			</section>
+
+			<!-- ======================== VIEW 3: BRAND KIT, KHO DỰ ÁN & CÀI ĐẶT ======================== -->
+			<section id="spa-view-brand" data-spa-view="brand" class="hidden space-y-5">
+				<div class="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+					<!-- API Key Form -->
+					<form id="br-api-form" class="xood-surface rounded-3xl p-4 sm:p-6 space-y-4 min-w-0">
+						<div class="flex items-center justify-between gap-2 flex-wrap">
+							<h2 class="text-base font-black text-[#1c1917] dark:text-[#facc15]">🔑 Kết Nối API (Zero-Spam Cache)</h2>
+							<span id="br-key-status" class="text-[11px] font-mono font-bold text-[#57534e] dark:text-[#d6c6ac]">Chưa kiểm tra</span>
+						</div>
+						<div class="space-y-3">
+							<div>
+								<label for="br-gemini-key" class="text-xs font-bold block mb-1 text-[#1c1917] dark:text-[#fffdf8]">Gemini API Key (Google AI Studio • Paid Tier cho Ảnh/Video/Nhạc)</label>
+								<input type="password" id="br-gemini-key" placeholder="AIza..." class="w-full h-10 px-3 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-[#fdf6e9] dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs font-mono" />
+								<p class="mt-1 text-[10px] text-[#78716c] dark:text-[#d6c6ac]">Lưu ý: Gói Google AI Pro cá nhân dùng tốt qua Google Flow/Gemini Web (luồng Prompt + Upload). Để tự động sinh Ảnh/Video/Nhạc bằng API trong web, cần AI Studio Billing hoặc Backend Proxy bên dưới.</p>
+							</div>
+							<div>
+								<label for="br-proxy-url" class="text-xs font-bold block mb-1 text-[#1c1917] dark:text-[#fffdf8]">Backend Proxy URL (Khuyên dùng khi deploy public để giấu API Key)</label>
+								<input type="url" id="br-proxy-url" placeholder="https://your-worker.example.com" class="w-full h-10 px-3 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-[#fdf6e9] dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs font-mono" />
+							</div>
+							<div>
+								<label for="br-openai-key" class="text-xs font-bold block mb-1 text-[#1c1917] dark:text-[#fffdf8]">OpenAI API Key (GPT Viết Kịch Bản — tùy chọn)</label>
+								<input type="password" id="br-openai-key" placeholder="sk-..." class="w-full h-10 px-3 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-[#fdf6e9] dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs font-mono" />
+							</div>
+							<div>
+								<label for="br-voicebox-url" class="text-xs font-bold block mb-1 text-[#1c1917] dark:text-[#fffdf8]">Voicebox Local Server URL (Open-Source jamiepine/voicebox)</label>
+								<input type="url" id="br-voicebox-url" placeholder="http://127.0.0.1:17493" class="w-full h-10 px-3 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-[#fdf6e9] dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs font-mono" />
+							</div>
+							<div>
+								<label for="br-text-model" class="text-xs font-bold block mb-1 text-[#1c1917] dark:text-[#fffdf8]">Model Xử Lý Kịch Bản</label>
+								<select id="br-text-model" class="w-full h-10 px-3 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-white dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs font-bold">
+									<option value="auto">Tự động tối ưu (Ưu tiên Free &amp; Tránh 429)</option>
+									<option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (Free Tier nhanh)</option>
+									<option value="gemini-4-hydrogen">Gemini 4 Hydrogen (AI Pro Balanced)</option>
+									<option value="gemini-3.1-flash-lite">Gemini 3.1 Flash-Lite (Free/Rẻ)</option>
+									<option value="gemma-4-31b-it">Gemma 4 31B IT (Free)</option>
+									<option value="gemma-4-26b-a4b-it">Gemma 4 26B A4B IT (Free)</option>
+									<option value="gpt-4o-mini">OpenAI GPT-4o Mini (Nhanh, tiết kiệm)</option>
+									<option value="gpt-4.1-mini">OpenAI GPT-4.1 Mini (Viết kịch bản sắc bén)</option>
+									<option value="gpt-4.1">OpenAI GPT-4.1 (Chất lượng cao)</option>
+								</select>
+							</div>
+						</div>
+						<div class="flex flex-wrap items-center gap-2 pt-2">
+							<button type="submit" class="h-10 px-4 rounded-xl xood-btn-primary text-xs font-black cursor-pointer">Lưu API Key</button>
+							<button type="button" id="btn-br-test-key" class="h-10 px-4 rounded-xl xood-btn-ink text-xs font-extrabold cursor-pointer">Kiểm Tra Gemini</button>
+							<button type="button" id="btn-br-test-openai" class="h-10 px-4 rounded-xl border border-[#10a37f]/40 bg-[#ecfdf5] dark:bg-[#052e23] text-[#047857] dark:text-[#6ee7b7] text-xs font-extrabold cursor-pointer">Kiểm Tra GPT</button>
+							<button type="button" id="btn-br-clear-cache" class="h-10 px-3 rounded-xl border border-[#d6c6ac] dark:border-white/20 bg-[#fdf6e9] dark:bg-[#28221d] text-[#1c1917] dark:text-[#f5e6d3] text-xs font-bold cursor-pointer">Dọn Cache IDB</button>
+						</div>
+					</form>
+
+					<!-- Brand Kit Form -->
+					<div class="xood-surface rounded-3xl p-4 sm:p-6 space-y-4 min-w-0">
+						<div class="flex items-center justify-between gap-3 flex-wrap">
+							<div class="flex items-center gap-3 min-w-0">
+								<div class="w-12 h-12 rounded-full aspect-square overflow-hidden border-2 border-[#181412] shadow-[2px_2px_0_#facc15] shrink-0 bg-[#facc15]">
+									<img src="assets/brand/logo-round.jpg" alt="Avatar Kênh Chuyện Gì Cũng Kể" width="48" height="48" loading="lazy" class="w-full h-full object-cover block" />
+								</div>
+								<h2 class="text-base font-black text-[#181412] dark:text-[#facc15] truncate">👑 Brand Kit &amp; Phong Cách Kênh</h2>
+							</div>
+							<select id="br-profile-select" aria-label="Chọn cấu hình kênh" class="h-9 px-2.5 rounded-xl border border-[#facc15] bg-[#fff8dc] dark:bg-[#3a2f14] text-xs font-extrabold text-[#1c1917] dark:text-[#fde047]"></select>
+						</div>
+						<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+							<div class="min-w-0">
+								<label for="br-channel-name" class="text-xs font-bold block mb-1 text-[#1c1917] dark:text-[#fffdf8]">Tên Kênh</label>
+								<input type="text" id="br-channel-name" class="w-full h-10 px-3 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-[#fdf6e9] dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs font-bold" />
+							</div>
+							<div class="min-w-0">
+								<label for="br-tagline" class="text-xs font-bold block mb-1 text-[#1c1917] dark:text-[#fffdf8]">Tagline</label>
+								<input type="text" id="br-tagline" class="w-full h-10 px-3 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-[#fdf6e9] dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs font-bold" />
+							</div>
+						</div>
+						<div>
+							<label for="br-character-bible" class="text-xs font-bold block mb-1 text-[#1c1917] dark:text-[#fffdf8]">Character &amp; Visual Bible (nhất quán nhân vật / bối cảnh)</label>
+							<textarea id="br-character-bible" rows="3" class="w-full p-3 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-[#fdf6e9] dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-[11px] font-mono"></textarea>
+						</div>
+						<label class="inline-flex items-center gap-2 text-xs font-bold text-[#1c1917] dark:text-[#fffdf8] cursor-pointer">
+							<input type="checkbox" id="br-watermark" class="accent-[#ea580c]" />
+							<span>Hiển thị badge watermark kênh trên video/ảnh</span>
+						</label>
+						<div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#e7dbc6] dark:border-white/10">
+							<button type="button" id="btn-br-save-brand" class="h-10 px-4 rounded-xl xood-btn-primary text-xs font-black cursor-pointer">Lưu Brand Kit</button>
+							<div class="flex items-center gap-2 flex-wrap">
+								<button type="button" id="btn-br-export-json" class="h-9 px-3 rounded-xl border border-[#d6c6ac] dark:border-white/20 bg-[#fdf6e9] dark:bg-[#28221d] text-[#1c1917] dark:text-[#f5e6d3] text-xs font-bold cursor-pointer">Sao Lưu JSON</button>
+								<label class="h-9 px-3 rounded-xl border border-[#d6c6ac] dark:border-white/20 bg-[#fdf6e9] dark:bg-[#28221d] text-[#1c1917] dark:text-[#f5e6d3] text-xs font-bold inline-flex items-center cursor-pointer">
+									Khôi Phục
+									<input type="file" id="br-import-json" accept="application/json" class="hidden" />
+								</label>
 							</div>
 						</div>
 					</div>
-
-					<!-- Centered Quick Niche Chips -->
-					<div id="library-niche-chips" class="max-w-4xl mx-auto flex items-center justify-start sm:justify-center gap-1.5 overflow-x-auto sm:flex-wrap no-scrollbar pt-0.5">
-						<span class="text-[11px] font-bold text-[#8a949a] shrink-0 mr-1">Thử nhanh:</span>
-						<button type="button" data-niche="Drama công sở: sếp, đồng nghiệp, OT và tăng lương" class="shrink-0 h-7 px-3 rounded-full bg-white/90 dark:bg-[#0e1419] border border-[#e6e9ed] dark:border-white/10 hover:border-[#105aff] hover:text-[#105aff] dark:hover:text-[#709bff] text-[#1f2c33] dark:text-white/80 text-[11px] font-semibold inline-flex items-center whitespace-nowrap transition cursor-pointer shadow-xs">🏢 Drama Công Sở</button>
-						<button type="button" data-niche="Ngành IT Lập trình viên, Tester, PM và câu chuyện deploy code" class="shrink-0 h-7 px-3 rounded-full bg-white/90 dark:bg-[#0e1419] border border-[#e6e9ed] dark:border-white/10 hover:border-[#105aff] hover:text-[#105aff] dark:hover:text-[#709bff] text-[#1f2c33] dark:text-white/80 text-[11px] font-semibold inline-flex items-center whitespace-nowrap transition cursor-pointer shadow-xs">💻 Ngành IT</button>
-						<button type="button" data-niche="Ngành Marketing, chạy Ads, làm Content và KPI khách hàng" class="shrink-0 h-7 px-3 rounded-full bg-white/90 dark:bg-[#0e1419] border border-[#e6e9ed] dark:border-white/10 hover:border-[#105aff] hover:text-[#105aff] dark:hover:text-[#709bff] text-[#1f2c33] dark:text-white/80 text-[11px] font-semibold inline-flex items-center whitespace-nowrap transition cursor-pointer shadow-xs">📣 Marketing / Ads</button>
-						<button type="button" data-niche="Ngành Sale bán hàng, B2B, gọi điện chốt đơn và xử lý từ chối" class="shrink-0 h-7 px-3 rounded-full bg-white/90 dark:bg-[#0e1419] border border-[#e6e9ed] dark:border-white/10 hover:border-[#105aff] hover:text-[#105aff] dark:hover:text-[#709bff] text-[#1f2c33] dark:text-white/80 text-[11px] font-semibold inline-flex items-center whitespace-nowrap transition cursor-pointer shadow-xs">🤝 Sale / Chốt đơn</button>
-						<button type="button" data-niche="Tài chính cá nhân, quản lý chi tiêu, thẻ tín dụng và đầu tư từ 0đ" class="shrink-0 h-7 px-3 rounded-full bg-white/90 dark:bg-[#0e1419] border border-[#e6e9ed] dark:border-white/10 hover:border-[#105aff] hover:text-[#105aff] dark:hover:text-[#709bff] text-[#1f2c33] dark:text-white/80 text-[11px] font-semibold inline-flex items-center whitespace-nowrap transition cursor-pointer shadow-xs">💰 Tài chính 0đ</button>
-						<button type="button" data-niche="Chủ shop kinh doanh nhỏ, F&B quán cafe, bán hàng online" class="shrink-0 h-7 px-3 rounded-full bg-white/90 dark:bg-[#0e1419] border border-[#e6e9ed] dark:border-white/10 hover:border-[#105aff] hover:text-[#105aff] dark:hover:text-[#709bff] text-[#1f2c33] dark:text-white/80 text-[11px] font-semibold inline-flex items-center whitespace-nowrap transition cursor-pointer shadow-xs">🏪 Chủ shop / F&amp;B</button>
-						<button type="button" data-niche="Tâm lý học hành vi, đọc vị giao tiếp và tình cảm tuổi trẻ" class="shrink-0 h-7 px-3 rounded-full bg-white/90 dark:bg-[#0e1419] border border-[#e6e9ed] dark:border-white/10 hover:border-[#105aff] hover:text-[#105aff] dark:hover:text-[#709bff] text-[#1f2c33] dark:text-white/80 text-[11px] font-semibold inline-flex items-center whitespace-nowrap transition cursor-pointer shadow-xs">🧠 Tâm lý học</button>
-					</div>
 				</div>
 
-				<!-- Quick Navigation Cards to All Xood Workspace Pages -->
-				<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-					<a href="tools.html" data-page-link="tools" class="xood-surface rounded-2xl p-4 flex items-start gap-3 card-hover group">
-						<div class="w-10 h-10 rounded-xl bg-[#fff0e8] dark:bg-[#2a1c12] text-[#ff5900] flex items-center justify-center shrink-0">
-							<i class="fa-solid fa-toolbox"></i>
-						</div>
+				<!-- Brand Bible Visual Reference Sheet (Native 3:2 ratio, max 1024px, click to zoom) -->
+				<div class="xood-surface rounded-3xl p-4 sm:p-6 space-y-3">
+					<div class="flex items-center justify-between gap-2 flex-wrap">
 						<div class="min-w-0">
-							<h3 class="text-sm font-extrabold text-[#0c1b21] dark:text-white group-hover:text-[#ff5900] transition-colors">AI Tools Hub</h3>
-							<p class="text-xs text-[#5a666c] dark:text-white/60 mt-0.5">Tạo Hook 3s, tách nhịp 2D, duyệt chính sách &amp; SEO Caption</p>
+							<h3 class="text-sm sm:text-base font-black text-[#181412] dark:text-[#facc15]">🎨 Bảng Chuẩn Thương Hiệu &amp; Quy Trình 10 Điểm</h3>
+							<p class="text-xs text-[#574e47] dark:text-[#d6c6ac]">Bấm vào ảnh để phóng to xem chi tiết bảng màu, prompt mẫu và nhịp kịch bản 45 giây.</p>
 						</div>
-					</a>
-					<a href="builder.html" data-page-link="builder" class="xood-surface rounded-2xl p-4 flex items-start gap-3 card-hover group">
-						<div class="w-10 h-10 rounded-xl bg-[#0c1b21] text-[#709bff] flex items-center justify-center shrink-0">
-							<i class="fa-solid fa-diagram-project"></i>
-						</div>
-						<div class="min-w-0">
-							<h3 class="text-sm font-extrabold text-[#0c1b21] dark:text-white group-hover:text-[#105aff] transition-colors">Workflow Node Builder</h3>
-							<p class="text-xs text-[#5a666c] dark:text-white/60 mt-0.5">Kéo-thả sơ đồ Node &amp; chạy Pipeline sản xuất tự động</p>
-						</div>
-					</a>
-					<a href="studio.html" data-page-link="studio" class="xood-surface rounded-2xl p-4 flex items-start gap-3 card-hover group">
-						<div class="w-10 h-10 rounded-xl bg-[#eef4ff] dark:bg-[#18233d] text-[#105aff] dark:text-[#709bff] flex items-center justify-center shrink-0">
-							<i class="fa-solid fa-film"></i>
-						</div>
-						<div class="min-w-0">
-							<h3 class="text-sm font-extrabold text-[#0c1b21] dark:text-white group-hover:text-[#105aff] transition-colors">Studio Video 2D</h3>
-							<p class="text-xs text-[#5a666c] dark:text-white/60 mt-0.5">Dựng hoạt hình 2D đa lớp &amp; khớp giọng đọc từng giây</p>
-						</div>
-					</a>
-					<a href="video-editor.html" data-page-link="video-editor" class="xood-surface rounded-2xl p-4 flex items-start gap-3 card-hover group">
-						<div class="w-10 h-10 rounded-xl bg-[#fff0e8] dark:bg-[#2a1c12] text-[#ff5900] flex items-center justify-center shrink-0">
-							<i class="fa-solid fa-scissors"></i>
-						</div>
-						<div class="min-w-0">
-							<h3 class="text-sm font-extrabold text-[#0c1b21] dark:text-white group-hover:text-[#ff5900] transition-colors">Timeline Video Editor</h3>
-							<p class="text-xs text-[#5a666c] dark:text-white/60 mt-0.5">Chỉnh từng Clip cảnh, thời lượng &amp; xuất MP4 đa track</p>
-						</div>
-					</a>
-					<a href="library.html" data-page-link="library" class="xood-surface rounded-2xl p-4 flex items-start gap-3 card-hover group">
-						<div class="w-10 h-10 rounded-xl bg-[#dcfce7] dark:bg-emerald-500/20 text-[#16a34a] dark:text-emerald-300 flex items-center justify-center shrink-0">
-							<i class="fa-solid fa-book-open"></i>
-						</div>
-						<div class="min-w-0">
-							<h3 class="text-sm font-extrabold text-[#0c1b21] dark:text-white group-hover:text-[#16a34a] transition-colors">Thư viện &amp; Assets</h3>
-							<p class="text-xs text-[#5a666c] dark:text-white/60 mt-0.5">Kho kịch bản, phong cách 2D/3D &amp; dự án đã dựng gần đây</p>
-						</div>
-					</a>
-					<a href="trends.html" data-page-link="trends" class="xood-surface rounded-2xl p-4 flex items-start gap-3 card-hover group">
-						<div class="w-10 h-10 rounded-xl bg-[#eef4ff] dark:bg-[#18233d] text-[#105aff] dark:text-[#709bff] flex items-center justify-center shrink-0">
-							<i class="fa-solid fa-satellite-dish"></i>
-						</div>
-						<div class="min-w-0">
-							<h3 class="text-sm font-extrabold text-[#0c1b21] dark:text-white group-hover:text-[#105aff] transition-colors">Radar Tin Hot</h3>
-							<p class="text-xs text-[#5a666c] dark:text-white/60 mt-0.5">Quét xu hướng báo chí &amp; Google Search mỗi ngày</p>
-						</div>
-					</a>
+						<button type="button" data-lightbox-img="assets/brand/brand-bible-sheet.jpg" data-lightbox-title="Brand Bible & Quy Trình Kênh Chuyện Gì Cũng Kể" class="h-9 px-3.5 rounded-xl xood-btn-ink text-xs font-extrabold cursor-pointer shrink-0">
+							<i class="fa-solid fa-magnifying-glass-plus mr-1.5"></i>Phóng To Xem Rõ
+						</button>
+					</div>
+					<button type="button" data-lightbox-img="assets/brand/brand-bible-sheet.jpg" data-lightbox-title="Brand Bible & Quy Trình Kênh Chuyện Gì Cũng Kể" class="block w-full max-w-[1024px] mx-auto aspect-[3/2] rounded-2xl overflow-hidden border-2 border-[#e2cfa9] dark:border-[#facc15]/30 shadow-md hover:border-[#ff5a1f] transition cursor-zoom-in bg-[#fffaf0]">
+						<img src="assets/brand/brand-bible-sheet.jpg" alt="Bảng Chuẩn Thương Hiệu Chuyện Gì Cũng Kể" width="1024" height="682" loading="lazy" class="w-full h-full object-contain block" />
+					</button>
 				</div>
 
-				<!-- Recent AI Scripts Preview -->
-				<div class="space-y-3">
-					<div class="flex items-center justify-between gap-2">
-						<h3 class="text-sm sm:text-base font-extrabold text-[#0c1b21] dark:text-white flex items-center gap-2">
-							<span class="w-2 h-2 rounded-full bg-[#105aff]"></span>
-							<span>Kịch bản AI tạo gần đây</span>
-						</h3>
-						<a href="library.html" class="text-xs font-bold text-[#105aff] dark:text-[#709bff] hover:underline inline-flex items-center gap-1">
-							<span>Xem tất cả trong Kho Kịch Bản</span>
-							<i class="fa-solid fa-arrow-right text-[10px]"></i>
-						</a>
-					</div>
-					<div id="home-recent-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-stretch"></div>
+				<!-- Saved Projects Grid -->
+				<div class="xood-surface rounded-3xl p-4 sm:p-6 space-y-3">
+					<h3 class="text-sm font-black text-[#1c1917] dark:text-[#fffdf8]">🗂️ Dự Án Đã Tạo Gần Đây</h3>
+					<div id="br-projects-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
 				</div>
 			</section>
 		</main>
+
+		<!-- Responsive Image Lightbox Modal -->
+		<div id="brand-lightbox-modal" class="hidden fixed inset-0 z-50 bg-[#181412]/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
+			<div class="relative w-full max-w-5xl xood-surface rounded-3xl p-3 sm:p-4 space-y-3 shadow-2xl border-2 border-[#facc15]">
+				<div class="flex items-center justify-between gap-2 px-1">
+					<span id="brand-lightbox-title" class="text-xs sm:text-sm font-black text-[#181412] dark:text-[#facc15] truncate"></span>
+					<button type="button" id="btn-brand-lightbox-close" class="w-8 h-8 rounded-full xood-btn-ink text-xs font-black cursor-pointer shrink-0">✕</button>
+				</div>
+				<div class="w-full max-h-[80vh] overflow-auto rounded-2xl bg-[#181412]/5 dark:bg-black/40 flex items-center justify-center">
+					<img id="brand-lightbox-img" src="" alt="" class="max-w-full max-h-[76vh] w-auto h-auto object-contain rounded-xl block" />
+				</div>
+			</div>
+		</div>
+
+		<div id="toast-container" class="fixed bottom-4 right-3 left-3 sm:left-auto sm:right-4 sm:max-w-sm z-50 flex flex-col gap-2 pointer-events-none"></div>
 	</body>
 </html>

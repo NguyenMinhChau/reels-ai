@@ -1,0 +1,18 @@
+{
+  "name": "chuyen-gi-cung-ke-studio",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Local Studio Server & Voicebox/Explainer-Video bridge for Chuyện Gì Cũng Kể",
+  "scripts": {
+    "start": "node scripts/local-studio-server.mjs",
+    "voicebox": "bash scripts/start-voicebox.sh",
+    "setup:local": "bash scripts/setup-local-engines.sh",
+    "check": "for f in js/*.js js/services/*.js js/ui/*.js api/*.mjs scripts/*.mjs; do node --check \"$f\" || exit 1; done"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "devDependencies": {
+    "ffmpeg-static": "^5.3.0"
+  }
+}

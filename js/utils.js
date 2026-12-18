@@ -14,6 +14,20 @@
         "'": '&#39;'
     };
 
+    function sanitizeHttpUrl(rawUrl, fallback = '') {
+        const trimmed = String(rawUrl || '').trim();
+        if (!trimmed) return fallback;
+        try {
+            const parsed = new URL(trimmed);
+            if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+                return fallback;
+            }
+            return parsed.href.replace(/\/+$/, '');
+        } catch (_) {
+            return fallback;
+        }
+    }
+
     function escapeHtml(str) {
         if (str === null || str === undefined) return '';
         return String(str).replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch]);
@@ -114,6 +128,41 @@
         return new Date(shifted.getTime() - shifted.getTimezoneOffset() * 60000)
             .toISOString()
             .slice(0, 16);
+    }
+
+    function toLocalDateTimeInput(d) {
+        return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    }
+
+    function buildWeeklyScheduleSlots(startIso, count, { slots = ['11:30', '20:00'], restDay = 0 } = {}) {
+        const total = Math.max(0, parseInt(count, 10) || 0);
+        if (total === 0) return [];
+        const base = startIso ? new Date(startIso) : new Date(Date.now() + 86400000);
+        const cursorDay = Number.isNaN(base.getTime()) ? new Date(Date.now() + 86400000) : new Date(base.getTime());
+        cursorDay.setHours(0, 0, 0, 0);
+
+        const cleanSlots = Array.isArray(slots) && slots.length > 0 ? slots : ['11:30', '20:00'];
+        const results = [];
+        let guard = 0;
+
+        while (results.length < total && guard < 365) {
+            guard++;
+            if (restDay >= 0 && cursorDay.getDay() === restDay) {
+                cursorDay.setDate(cursorDay.getDate() + 1);
+                continue;
+            }
+            for (const hhmm of cleanSlots) {
+                if (results.length >= total) break;
+                const [hh, mm] = String(hhmm).split(':').map((n) => parseInt(n, 10) || 0);
+                const slotDate = new Date(cursorDay.getTime());
+                slotDate.setHours(hh, mm, 0, 0);
+                if (slotDate.getTime() >= (Number.isNaN(base.getTime()) ? Date.now() : base.getTime() - 60000)) {
+                    results.push(toLocalDateTimeInput(slotDate));
+                }
+            }
+            cursorDay.setDate(cursorDay.getDate() + 1);
+        }
+        return results;
     }
 
     async function copyToClipboard(text) {
@@ -262,6 +311,7 @@
 
     App.utils = {
         escapeHtml,
+        sanitizeHttpUrl,
         debounce,
         hashString,
         safeStorage,
@@ -270,6 +320,7 @@
         formatDateTimeVN,
         getDefaultTomorrowSchedule,
         addDaysToSchedule,
+        buildWeeklyScheduleSlots,
         copyToClipboard,
         cleanNarrationText,
         splitScriptIntoFiveScenes,

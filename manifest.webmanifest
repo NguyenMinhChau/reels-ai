@@ -1,0 +1,19 @@
+{
+  "name": "Chuyện Gì Cũng Kể — Reels AI Studio",
+  "short_name": "Reels Studio",
+  "description": "Xưởng 6 bước tạo Reels, Story, Video dài, Post Image & Post Text chuẩn đa nền tảng.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#fdf6e9",
+  "theme_color": "#181412",
+  "icons": [
+    {
+      "src": "/assets/brand/logo-round.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ]
+}

@@ -110,12 +110,16 @@
                 try {
                     const gltfMod = await import('three/addons/loaders/GLTFLoader.js');
                     GLTFLoaderCls = gltfMod.GLTFLoader;
-                } catch (_) {}
+                } catch (gltfErr) {
+                    console.debug('GLTFLoader optional import skipped:', gltfErr?.message || gltfErr);
+                }
                 try {
                     const vrmMod = await import('@pixiv/three-vrm');
                     VRMLoaderPluginCls = vrmMod.VRMLoaderPlugin;
                     VRMUtilsObj = vrmMod.VRMUtils;
-                } catch (_) {}
+                } catch (vrmErr) {
+                    console.debug('Three-VRM optional import skipped:', vrmErr?.message || vrmErr);
+                }
 
                 glCanvas = global.document.createElement('canvas');
                 glCanvas.width = W;
@@ -169,6 +173,7 @@
                 loadErrorMsg = err?.message || 'Không thể khởi tạo WebGL / Three.js.';
                 console.warn('3D Engine init skipped:', loadErrorMsg);
                 renderer = null;
+                initPromise = null;
                 return false;
             }
         })();
@@ -786,7 +791,7 @@
 
         try {
             renderer.render(threeScene, camera);
-            targetCtx.drawImage(glCanvas, 0, 0, W, H);
+            targetCtx.drawImage(glCanvas, 0, 0, activeLogicalW, activeLogicalH);
             return true;
         } catch (renderErr) {
             if (/tainted|security/i.test(String(renderErr?.message || renderErr))) {
@@ -794,9 +799,10 @@
                 if (holoMesh) holoMesh.visible = false;
                 try {
                     renderer.render(threeScene, camera);
-                    targetCtx.drawImage(glCanvas, 0, 0, W, H);
+                    targetCtx.drawImage(glCanvas, 0, 0, activeLogicalW, activeLogicalH);
                     return true;
-                } catch (_) {
+                } catch (fallbackErr) {
+                    console.debug('Stage3D fallback render failed:', fallbackErr?.message || fallbackErr);
                     return false;
                 }
             }
@@ -846,17 +852,53 @@
         loadedVrmName = '';
     }
 
+    let activeRenderW = W;
+    let activeRenderH = H;
+    let activeLogicalW = W;
+    let activeLogicalH = H;
+
+    function setLogicalViewport(w = W, h = H) {
+        activeLogicalW = Math.max(270, Math.round(Number(w) || W));
+        activeLogicalH = Math.max(270, Math.round(Number(h) || H));
+        if (camera) {
+            camera.aspect = activeLogicalW / activeLogicalH;
+            camera.updateProjectionMatrix();
+        }
+    }
+
+    function setRenderResolution(w = W, h = H) {
+        const nextW = Math.max(270, Math.round(Number(w) || W));
+        const nextH = Math.max(270, Math.round(Number(h) || H));
+        activeRenderW = nextW;
+        activeRenderH = nextH;
+        if (glCanvas) {
+            glCanvas.width = nextW;
+            glCanvas.height = nextH;
+        }
+        if (renderer) {
+            renderer.setSize(nextW, nextH, false);
+        }
+        if (camera) {
+            camera.aspect = nextW / nextH;
+            camera.updateProjectionMatrix();
+        }
+    }
+
     function getStatus() {
         return {
             ready: Boolean(renderer),
             hasVrm: Boolean(loadedVrm),
             vrmName: loadedVrmName,
+            renderWidth: activeRenderW,
+            renderHeight: activeRenderH,
             error: loadErrorMsg
         };
     }
 
     App.stage3d = {
         ensureReady,
+        setLogicalViewport,
+        setRenderResolution,
         resolveSceneWorld3d,
         renderSceneFrame,
         loadVrmFromFile,

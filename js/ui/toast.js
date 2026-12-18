@@ -19,12 +19,12 @@
         const toast = document.createElement('div');
         const bgClass =
             type === 'success'
-                ? 'bg-[#0c1b21] dark:bg-[#161d24] text-white border border-white/15'
+                ? 'bg-[#1c1917] dark:bg-[#1e1a16] text-[#fffdf8] border border-[#facc15]/40'
                 : type === 'error'
                     ? 'bg-[#dc2626] text-white border border-rose-500/60'
                     : type === 'warning'
-                        ? 'bg-[#ff5900] text-white border border-[#ff7a33]'
-                        : 'bg-[#105aff] text-white border border-[#4079ff]';
+                        ? 'bg-[#ea580c] text-white border border-[#fb923c]'
+                        : 'bg-[#facc15] text-[#1c1917] border border-[#1c1917]';
 
         const iconClass =
             type === 'success'
