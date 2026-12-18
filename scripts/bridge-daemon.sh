@@ -66,8 +66,7 @@ ensure_tunnel_bg() {
   : > "$TUNNEL_LOG"
   rm -f "$TUNNEL_URL_FILE"
   echo "⏳ Đang mở Cloudflare HTTPS Tunnel chạy ngầm..."
-  nohup "$CLOUDFLARED_BIN" tunnel --url http://127.0.0.1:4173 </dev/null >"$TUNNEL_LOG" 2>&1 &
-  echo $! > "$TUNNEL_PID_FILE"
+  python3 -c "import subprocess, sys; p = subprocess.Popen(sys.argv[1:], stdin=subprocess.DEVNULL, stdout=open('$TUNNEL_LOG', 'ab'), stderr=subprocess.STDOUT, start_new_session=True, close_fds=True); print(p.pid)" "$CLOUDFLARED_BIN" tunnel --url http://127.0.0.1:4173 > "$TUNNEL_PID_FILE"
 
   for _ in $(seq 1 35); do
     if grep -qE "https://[a-z0-9-]+\.trycloudflare\.com" "$TUNNEL_LOG" 2>/dev/null; then
