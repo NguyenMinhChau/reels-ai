@@ -10,7 +10,7 @@
     'use strict';
 
     const App = (global.ReelsStudio = global.ReelsStudio || {});
-    const { cleanNarrationText, formatTimeMMSS, hashString } = App.utils;
+    const { cleanNarrationText, formatTimeMMSS, hashString, alignWordTimingsToWords } = App.utils;
 
     const ASPECT_RATIOS = {
         '9:16': { key: '9:16', w: 540, h: 960, label: '9:16 Dọc (TikTok / Reels / Shorts)', safeBottom: 175 },
@@ -855,16 +855,29 @@
     }
 
     // Precompute subtitle chunks & wrapped lines once per scene build!
-    function precomputeSceneSubtitles(text, isMotion = false) {
+    function precomputeSceneSubtitles(text, isMotion = false, wordTimings = null, sceneDuration = 0, speechRate = 1.0) {
         const fullSubText = cleanNarrationText(text);
         const allWords = fullSubText.split(/\s+/).filter(Boolean);
         const chunkSize = 5; // Snappy 5-word Reels captions for fast reading retention
         const rawChunks = [];
+        const chunkWordSlices = [];
 
         for (let i = 0; i < allWords.length; i += chunkSize) {
-            rawChunks.push(allWords.slice(i, i + chunkSize).join(' '));
+            const sl = allWords.slice(i, i + chunkSize);
+            rawChunks.push(sl.join(' '));
+            chunkWordSlices.push({ startWordIdx: i, endWordIdx: i + sl.length - 1, count: sl.length });
         }
-        if (rawChunks.length === 0) rawChunks.push(fullSubText || '...');
+        if (rawChunks.length === 0) {
+            rawChunks.push(fullSubText || '...');
+            chunkWordSlices.push({ startWordIdx: 0, endWordIdx: 0, count: 1 });
+        }
+
+        const safeDur = Math.max(0.2, Number(sceneDuration) || 2.5);
+        const alignedWords =
+            allWords.length > 0 && Array.isArray(wordTimings) && wordTimings.length > 0 && typeof alignWordTimingsToWords === 'function'
+                ? alignWordTimingsToWords(allWords, wordTimings, safeDur, speechRate)
+                : null;
+        const isExactTiming = Boolean(alignedWords && alignedWords.length === allWords.length);
 
         const measureCtx = ctx || document.createElement('canvas').getContext('2d');
         const ratioSpec = getAspectRatioSpec(activeAspectRatio);
@@ -875,9 +888,29 @@
         let accW = 0;
 
         return rawChunks.map((chunkText, cIdx) => {
-            const startRatio = accW / totalW;
+            let startRatio = accW / totalW;
             accW += weights[cIdx];
-            const endRatio = accW / totalW;
+            let endRatio = accW / totalW;
+
+            let wordRatios = null;
+            if (isExactTiming) {
+                const sl = chunkWordSlices[cIdx];
+                const firstW = alignedWords[sl.startWordIdx];
+                const lastW = alignedWords[sl.endWordIdx];
+                if (firstW && lastW) {
+                    startRatio = Math.max(0, Math.min(0.99, firstW.startSec / safeDur));
+                    endRatio = Math.max(startRatio + 0.02, Math.min(1, lastW.endSec / safeDur));
+                    wordRatios = [];
+                    for (let wi = sl.startWordIdx; wi <= sl.endWordIdx; wi++) {
+                        const aw = alignedWords[wi];
+                        wordRatios.push({
+                            startRatio: aw ? aw.startSec / safeDur : startRatio,
+                            endRatio: aw ? aw.endSec / safeDur : endRatio
+                        });
+                    }
+                }
+            }
+
             const fontSize = isMotion ? (chunkText.length > 26 ? 24 : 27) : chunkText.length > 26 ? 27 : 31;
             const lineHeight = fontSize + 10;
             measureCtx.font = `900 ${fontSize}px Inter, sans-serif`;
@@ -891,7 +924,9 @@
                 lines,
                 startY,
                 startRatio,
-                endRatio
+                endRatio,
+                isExactTiming,
+                wordRatios
             };
         });
     }
@@ -999,12 +1034,16 @@
 
         studioScenes = (scenes || []).map((scene) => {
             const dur = Number.isFinite(scene.duration) ? scene.duration : 2.0;
+            const rate = Number(scene.playbackRate || scene.speechRate || 1.0) || 1.0;
             const analysis = computeAudioEnvelope(scene.audioBuffer, dur);
             return {
                 ...scene,
                 precomputedChunks: precomputeSceneSubtitles(
                     scene.text,
-                    scene.visualStyle === 'motion' || scene.visualStyle === 'ui-motion' || scene.visualStyle === 'ai-svg'
+                    scene.visualStyle === 'motion' || scene.visualStyle === 'ui-motion' || scene.visualStyle === 'ai-svg',
+                    scene.wordTimings || null,
+                    dur,
+                    rate
                 ),
                 audioEnvelope: analysis.env,
                 audioVisemes: analysis.visemes
@@ -1161,20 +1200,37 @@
         return drawMediaElementWithMotion(img, progress, motionType, alpha, null);
     }
 
-    function computeVideoTargetTime(videoEl, sceneProgress, sceneDur) {
+    function computeVideoPlaybackPlan(videoEl, sceneProgress, sceneDur) {
         const vDur = Number.isFinite(videoEl?.duration) && videoEl.duration > 0.2 ? videoEl.duration : Math.max(1, sceneDur || 3);
         const safeDur = Math.max(0.2, sceneDur || 3);
         const p = Math.max(0, Math.min(1, sceneProgress || 0));
+        const maxClipPos = Math.max(0.05, vDur - 0.04);
+
         if (safeDur <= vDur) {
-            return Math.min(vDur - 0.03, p * safeDur);
+            return { targetTime: Math.min(maxClipPos, p * safeDur), desiredRate: 1.0, reverseLeg: false };
         }
-        // If narration is up to 2.2x longer than Flow clip, gently slow down forward playback to fit 1.0x -> 0.45x cleanly without ugly reverse ping-pong!
-        if (safeDur <= vDur * 2.2) {
-            return Math.min(vDur - 0.03, p * (vDur - 0.03));
+        // Within 18% overrun, gentle 0.85x-1.0x retiming stays smooth with zero jump or ping-pong
+        if (safeDur <= vDur * 1.18) {
+            return {
+                targetTime: Math.min(maxClipPos, p * maxClipPos),
+                desiredRate: Math.max(0.85, Math.min(1.0, vDur / safeDur)),
+                reverseLeg: false
+            };
         }
-        // For much longer narration, wrap forward smoothly
+        // For longer voiceover, smooth ping-pong forward/reverse keeps 1.0x motion fluidity with zero hard cuts
         const rawTime = p * safeDur;
-        return Math.max(0, Math.min(vDur - 0.03, rawTime % vDur));
+        const cycle = Math.floor(rawTime / maxClipPos);
+        const phase = rawTime - cycle * maxClipPos;
+        const reverseLeg = cycle % 2 === 1;
+        return {
+            targetTime: Math.max(0, Math.min(maxClipPos, reverseLeg ? maxClipPos - phase : phase)),
+            desiredRate: 1.0,
+            reverseLeg
+        };
+    }
+
+    function computeVideoTargetTime(videoEl, sceneProgress, sceneDur) {
+        return computeVideoPlaybackPlan(videoEl, sceneProgress, sceneDur).targetTime;
     }
 
     function pauseAllSceneVideos(exceptVideoEl = null) {
@@ -1193,11 +1249,8 @@
 
     function syncVideoToSceneProgress(videoEl, sceneProgress, sceneDur) {
         if (!videoEl || typeof videoEl.readyState !== 'number' || videoEl.readyState < 1) return;
-        const targetTime = computeVideoTargetTime(videoEl, sceneProgress, sceneDur);
-        const vDur = Number.isFinite(videoEl.duration) && videoEl.duration > 0.2 ? videoEl.duration : Math.max(1, sceneDur || 3);
-        const safeDur = Math.max(0.2, sceneDur || 3);
-        const desiredRate = safeDur > vDur && safeDur <= vDur * 2.2 ? Math.max(0.45, Math.min(1.0, vDur / safeDur)) : 1.0;
-        if (isPlaying && !isRecording) {
+        const { targetTime, desiredRate, reverseLeg } = computeVideoPlaybackPlan(videoEl, sceneProgress, sceneDur);
+        if (isPlaying && !isRecording && !reverseLeg) {
             pauseAllSceneVideos(videoEl);
             if (Math.abs((videoEl.playbackRate || 1) - desiredRate) > 0.03) {
                 try {
@@ -1222,7 +1275,7 @@
                 videoEl.pause();
             } catch (_) {}
         }
-        if (Math.abs((videoEl.currentTime || 0) - targetTime) > 0.05) {
+        if (Math.abs((videoEl.currentTime || 0) - targetTime) > (reverseLeg && isPlaying ? 0.025 : 0.05)) {
             try {
                 videoEl.currentTime = targetTime;
             } catch (_) {}
@@ -1954,10 +2007,13 @@
                 ctx.restore();
             }
 
-            // Precomputed dynamic subtitles weighted by spoken word length & punctuation pauses
+            // Precomputed dynamic subtitles weighted by exact WordBoundary timings (or spoken word length fallback)
             const chunks = currentScene.precomputedChunks;
             if (chunks && chunks.length > 0) {
-                const speechNorm = Math.min(0.9999, Math.max(0, sceneProgress / 0.94));
+                const exactMode = Boolean(chunks[0]?.isExactTiming);
+                const speechNorm = exactMode
+                    ? Math.min(0.9999, Math.max(0, sceneProgress))
+                    : Math.min(0.9999, Math.max(0, sceneProgress / 0.94));
                 let chunkIdx = chunks.findIndex((c) => typeof c.endRatio === 'number' && speechNorm < c.endRatio);
                 if (chunkIdx < 0) {
                     chunkIdx = typeof chunks[0].endRatio === 'number'
@@ -2000,23 +2056,37 @@
                 ctx.strokeStyle = isCleanSubtitle || subStyle === 'brand-yellow' ? '#1c1917' : 'rgba(0, 0, 0, 0.95)';
                 ctx.lineWidth = subStyle === 'brand-yellow' ? 8 : isCleanSubtitle ? 8 : 7;
 
-                // Kinetic word-group highlight within chunk
+                // Kinetic word-group highlight within chunk (using exact WordBoundary ratios when present)
+                let globalLineWordOffset = 0;
+                const chunkTotalWords = chunk.lines.reduce((acc, ln) => acc + ln.split(/\s+/).filter(Boolean).length, 0);
+                let exactActiveFlatIdx = -1;
+                if (exactMode && Array.isArray(chunk.wordRatios) && chunk.wordRatios.length > 0) {
+                    exactActiveFlatIdx = chunk.wordRatios.findIndex((wr) => speechNorm >= wr.startRatio && speechNorm <= wr.endRatio);
+                    if (exactActiveFlatIdx < 0) {
+                        const upcoming = chunk.wordRatios.findIndex((wr) => speechNorm < wr.startRatio);
+                        exactActiveFlatIdx = upcoming >= 0 ? Math.max(0, upcoming - 1) : chunk.wordRatios.length - 1;
+                    }
+                }
+                const fallbackFlatActiveIdx = Math.min(Math.max(0, chunkTotalWords - 1), Math.floor(chunkLocalProgress * Math.max(1, chunkTotalWords)));
+                const targetFlatWordIdx = exactActiveFlatIdx >= 0 ? exactActiveFlatIdx : fallbackFlatActiveIdx;
+
                 chunk.lines.forEach((line, i) => {
                     const ly = chunk.startY + i * chunk.lineHeight;
                     if (subStyle === 'brand-yellow') {
                         const words = line.split(/\s+/).filter(Boolean);
-                        const activeWordIdx = Math.min(words.length - 1, Math.floor(chunkLocalProgress * words.length));
                         const lineW = ctx.measureText(line).width;
                         let cursorX = centerX - lineW / 2;
                         ctx.textAlign = 'left';
                         words.forEach((w, wi) => {
+                            const flatIdx = globalLineWordOffset + wi;
                             const piece = wi < words.length - 1 ? `${w} ` : w;
                             const pw = ctx.measureText(piece).width;
                             ctx.strokeText(piece, cursorX, ly);
-                            ctx.fillStyle = wi === activeWordIdx ? brandHighlightHex : '#ffffff';
+                            ctx.fillStyle = flatIdx === targetFlatWordIdx ? brandHighlightHex : '#ffffff';
                             ctx.fillText(piece, cursorX, ly);
                             cursorX += pw;
                         });
+                        globalLineWordOffset += words.length;
                         ctx.textAlign = 'center';
                     } else {
                         ctx.strokeText(line, centerX, ly);

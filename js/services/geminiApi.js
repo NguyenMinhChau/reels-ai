@@ -363,10 +363,11 @@
     async function fetchGeminiWithRetry(model, payload, { signal, apiKeyOverride, timeoutMs, retryOnTimeout = true } = {}) {
         const apiKey = apiKeyOverride !== undefined ? String(apiKeyOverride).trim() : getApiKey();
         const proxyUrl = getProxyUrl();
-        if (!apiKey && !proxyUrl) {
+        const viaSameOrigin = shouldUseSameOriginProxy(apiKey);
+        if (!apiKey && !proxyUrl && !viaSameOrigin) {
             throw new ApiError('INVALID_API_KEY', 'Bạn chưa nhập Gemini API Key hoặc Proxy URL. Hãy bấm "Cài API Key" để thiết lập.');
         }
-        const url = buildGeminiUrl(`models/${model}:generateContent`);
+        const url = buildGeminiUrl(`models/${model}:generateContent`, apiKey);
         const effectiveTimeout = Number(timeoutMs) || API_POLICY.REQUEST_TIMEOUT_MS || 22000;
 
         return scheduleTask(async () => {
@@ -381,7 +382,7 @@
                         url,
                         {
                             method: 'POST',
-                            headers: buildGeminiHeaders(apiKey),
+                            headers: buildGeminiHeaders(apiKey, {}, Boolean(proxyUrl || viaSameOrigin)),
                             body: JSON.stringify(payload)
                         },
                         effectiveTimeout,
@@ -419,7 +420,9 @@
                     const isKeyErr = status === 401 || status === 403 || /api.?key/i.test(errDetail);
                     const code = isKeyErr ? 'INVALID_API_KEY' : 'BAD_REQUEST';
                     const friendly = isKeyErr
-                        ? 'API Key chưa được cấu hình hoặc không hợp lệ.'
+                        ? (viaSameOrigin
+                            ? 'Chưa cài GEMINI_API_KEY trên Vercel (hoặc nhập Gemini API Key trong tab Brand Kit & Key).'
+                            : 'API Key chưa được cấu hình hoặc không hợp lệ.')
                         : errDetail || `Yêu cầu không hợp lệ (HTTP ${status}).`;
                     throw new ApiError(code, friendly, status);
                 }
@@ -505,8 +508,9 @@
     async function discoverAvailableTextModels(apiKey, { signal, forceRefresh = false, tier = 'fast' } = {}) {
         const cleanKey = String(apiKey || '').trim();
         const proxyUrl = getProxyUrl();
-        if (!cleanKey && !proxyUrl) return [];
-        const keyHash = hashString(`${cleanKey}|${proxyUrl}|${tier}`);
+        const viaSameOrigin = shouldUseSameOriginProxy(cleanKey);
+        if (!cleanKey && !proxyUrl && !viaSameOrigin) return [];
+        const keyHash = hashString(`${cleanKey}|${proxyUrl || (viaSameOrigin ? 'vercel' : '')}|${tier}`);
         if (!forceRefresh && caches.modelsByKey.has(keyHash)) {
             return caches.modelsByKey.get(keyHash);
         }
@@ -526,8 +530,9 @@
             }
         }
         try {
-            const url = buildGeminiUrl('models?pageSize=100');
-            const headers = cleanKey ? { 'x-goog-api-key': cleanKey } : {};
+            const url = buildGeminiUrl('models?pageSize=100', cleanKey);
+            const headers = buildGeminiHeaders(cleanKey, {}, Boolean(proxyUrl || viaSameOrigin));
+            delete headers['Content-Type'];
             const res = await fetchWithTimeout(
                 url,
                 {
@@ -589,11 +594,12 @@
         const preferred = st.textModel || 'auto';
         const activeKey = apiKeyOverride !== undefined ? String(apiKeyOverride).trim() : getApiKey();
         const proxyUrl = getProxyUrl();
+        const viaSameOrigin = shouldUseSameOriginProxy(activeKey);
         const openAiKey = getOpenAiKey();
 
         const forceOpenAi =
             apiKeyOverride === undefined &&
-            (aiProvider === 'openai' || /^gpt-/i.test(preferred) || (aiProvider === 'auto' && !activeKey && !proxyUrl && Boolean(openAiKey)));
+            (aiProvider === 'openai' || /^gpt-/i.test(preferred) || (aiProvider === 'auto' && !activeKey && !proxyUrl && !viaSameOrigin && Boolean(openAiKey)));
 
         if (forceOpenAi) {
             const gptModel = /^gpt-/i.test(preferred) ? preferred : 'gpt-4o-mini';
@@ -606,10 +612,10 @@
             return gptRes;
         }
 
-        if (!activeKey && !proxyUrl) {
+        if (!activeKey && !proxyUrl && !viaSameOrigin) {
             throw new ApiError('INVALID_API_KEY', 'Bạn chưa nhập Gemini API Key, Proxy URL hoặc OpenAI API Key. Hãy cài Key trong tab "Brand Kit & Key" hoặc dùng nút "Prompt ChatGPT Free".');
         }
-        const cacheKey = hashString(`${activeKey}|${proxyUrl}|${tier}`);
+        const cacheKey = hashString(`${activeKey}|${proxyUrl || (viaSameOrigin ? 'vercel' : '')}|${tier}`);
         let cachedDiscovered = caches.modelsByKey.get(cacheKey) || [];
         if (cachedDiscovered.length === 0) {
             cachedDiscovered = await discoverAvailableTextModels(activeKey, { signal, tier }).catch(() => []);
@@ -723,7 +729,8 @@
     async function testApiKey(candidateKey) {
         const clean = String(candidateKey || '').trim();
         const proxyUrl = getProxyUrl();
-        if (!clean && !proxyUrl) throw new ApiError('MISSING_API_KEY', 'Vui lòng nhập API Key hoặc cấu hình Backend Proxy URL');
+        const viaSameOrigin = shouldUseSameOriginProxy(clean);
+        if (!clean && !proxyUrl && !viaSameOrigin) throw new ApiError('MISSING_API_KEY', 'Vui lòng nhập API Key hoặc cấu hình Backend Proxy URL');
 
         const discoveredModels = await discoverAvailableTextModels(clean, { forceRefresh: true });
         const payload = {
@@ -1019,31 +1026,30 @@ ${specs}`;
                 .join('\n');
 
             const ratioLabelVi = ratioInfo.key === '16:9' ? 'khung hình ngang 16:9' : ratioInfo.key === '4:5' ? 'khung hình dọc 4:5' : ratioInfo.key === '1:1' ? 'khung hình vuông 1:1' : 'khung hình dọc 9:16';
-            const prompt = `Bạn là Đạo Diễn Video AI chuyên viết Prompt TIẾNG VIỆT chuẩn cho Google Flow (Veo 3.1 Text-to-Video, ${ratioLabelVi}, 1080p, phiên ${creativeSeed}) để tạo video có lời thoại/âm thanh tiếng Việt tự nhiên.
+            const prompt = `Bạn là Đạo Diễn Hình Ảnh & Video AI chuyên viết Prompt TIẾNG VIỆT chuẩn cho Google Flow (Nano Banana Keyframe + Veo 3.1 Image-to-Video, ${ratioLabelVi}, 1080p, phiên ${creativeSeed}) để ghép khớp 100% với giọng thuyết minh tiếng Việt thu riêng.
 Tiêu đề video: "${title}"
 Gu nội dung: "${tone}"
-${bibleNote ? `Hồ sơ nhất quán nhân vật & bối cảnh (BẮT BUỘC lồng ghép vào các cảnh liên quan để đồng nhất tạo hình & ánh sáng): "${bibleNote}"` : 'Giữ bối cảnh Việt Nam chân thực, gần gũi và tông màu đồng nhất xuyên suốt các cảnh.'}
-${prevBatchTailPrompt ? `Điểm nối thị giác từ cảnh trước (giữ nguyên tạo hình nhân vật & màu sắc): "${prevBatchTailPrompt.slice(0, 180)}"` : ''}
+${bibleNote ? `Hồ sơ nhất quán nhân vật & bối cảnh (BẮT BUỘC giữ nguyên tạo hình, trang phục, tông màu ánh sáng xuyên suốt mọi cảnh): "${bibleNote}"` : 'Giữ bối cảnh Việt Nam đời thực chân thực, ánh sáng tự nhiên và tông màu điện ảnh đồng nhất xuyên suốt các cảnh.'}
+${prevBatchTailPrompt ? `Điểm nối thị giác từ cảnh trước (giữ nguyên nhân vật & ánh sáng): "${prevBatchTailPrompt.slice(0, 180)}"` : ''}
 
-Hãy viết ĐÚNG ${slice.length} Prompt Google Flow Veo 3.1 BẰNG TIẾNG VIỆT (mỗi câu lời thoại 1 prompt tương ứng).
-QUY TẮC BẮT BUỘC CHO MỖI PROMPT:
-1. Viết hoàn toàn BẰNG TIẾNG VIỆT CÓ DẤU, giàu hình ảnh điện ảnh (45–85 từ/prompt), nêu rõ: chủ thể + hành động cụ thể + bối cảnh đời thực Việt Nam + ánh sáng + chuyển động máy quay (ví dụ: đẩy máy chậm vào cận cảnh, quay cầm tay góc trung, góc nhìn qua vai, bám theo chuyển động, xóa phông nông) + "phong cách điện ảnh chân thực, độ phân giải 1080p, ${ratioLabelVi}".
-2. Gắn đúng tình huống và cảm xúc từ câu thoại tương ứng, đồng thời chèn chỉ dẫn âm thanh tiếng Việt cuối câu nếu cảnh có thoại: \`Lời thoại tiếng Việt rõ ràng, tự nhiên: "..."\` để Google Flow phát âm/khớp khẩu hình tiếng Việt chuẩn xác.
-3. Nêu rõ ở cuối prompt: "Không chữ phụ đề, không watermark, không chia khung hình".
-4. Chuyển động vật lý mượt mà, gói gọn trong 1 cú máy liên tục 5–8 giây (không nhảy cảnh giật cục).
+Hãy viết ĐÚNG ${slice.length} bộ Prompt cho Google Flow BẰNG TIẾNG VIỆT (mỗi cảnh lời thoại tương ứng 1 bộ):
+QUY TẮC BẮT BUỘC:
+1. "keyframePrompt" (40–65 từ): Prompt tạo ẢNH TĨNH GỐC (Nano Banana) khóa khuôn mặt, trang phục, đạo cụ, bối cảnh Việt Nam thật như ảnh chụp 35mm f/1.8, ánh sáng điện ảnh, ${ratioLabelVi}. Ghi rõ: "Ảnh chụp chân thực như thật, không chữ, không watermark".
+2. "veoPrompt" (45–80 từ): Prompt Image-to-Video (chuyển động từ ảnh keyframe trên trong 5–6 giây): mô tả chuyển động tự nhiên của nhân vật (ánh mắt, cử chỉ tay, biểu cảm khớp đúng cảm xúc câu thoại), chuyển động máy quay mượt (đẩy máy chậm, bám theo, lia nhẹ) + chỉ dẫn âm thanh môi trường (tiếng mưa/tiếng bàn phím/không gian quán cà phê). TUYỆT ĐỐI KHÔNG viết lời thoại nhân vật nói trong Veo (ghi rõ: "Không lời thoại, không khẩu hình nói đè, chỉ chuyển động tự nhiên và âm thanh môi trường, không chữ phụ đề, không watermark").
 
-Danh sách các cảnh lời thoại:
+Danh sách các cảnh lời thoại (lời đọc ~5-6 giây/cảnh):
 ${numberedLines}
 
 Trả về MẢNG JSON gồm ĐÚNG ${slice.length} object theo thứ tự:
-- veoPrompt: Prompt TIẾNG VIỆT hoàn chỉnh để copy dán thẳng vào Google Flow tạo video tiếng Việt.
-- cameraMove: Gợi ý góc máy ngắn 2–5 từ tiếng Việt (VD: "Đẩy máy cận cảnh", "Cầm tay góc trung", "Bám theo nhân vật").
-- durationHint: Thời lượng clip khuyến nghị ("5s" hoặc "8s").`;
+- keyframePrompt: Prompt tạo ảnh gốc Nano Banana.
+- veoPrompt: Prompt chuyển động Veo 3.1 Image-to-Video (không lời thoại).
+- cameraMove: Gợi ý góc máy 2–5 từ tiếng Việt.
+- durationHint: Thời lượng clip khuyến nghị ("5s", "6s" hoặc "8s").`;
 
             const payload = {
                 contents: [{ parts: [{ text: prompt }] }],
                 generationConfig: {
-                    temperature: 0.88,
+                    temperature: 0.85,
                     topP: 0.94,
                     responseMimeType: 'application/json',
                     responseSchema: {
@@ -1051,11 +1057,12 @@ Trả về MẢNG JSON gồm ĐÚNG ${slice.length} object theo thứ tự:
                         items: {
                             type: 'OBJECT',
                             properties: {
+                                keyframePrompt: { type: 'STRING' },
                                 veoPrompt: { type: 'STRING' },
                                 cameraMove: { type: 'STRING' },
                                 durationHint: { type: 'STRING' }
                             },
-                            required: ['veoPrompt', 'cameraMove', 'durationHint']
+                            required: ['keyframePrompt', 'veoPrompt', 'cameraMove', 'durationHint']
                         }
                     }
                 }
@@ -1071,16 +1078,18 @@ Trả về MẢNG JSON gồm ĐÚNG ${slice.length} object theo thứ tự:
             for (let i = 0; i < slice.length; i++) {
                 const item = parsed[i];
                 const veoPrompt = String(item?.veoPrompt || '').trim();
+                const keyframePrompt = String(item?.keyframePrompt || '').trim();
                 if (!veoPrompt) {
                     throw new ApiError('INVALID_JSON', `AI chưa trả về đủ prompt Google Flow ở cảnh ${start + i + 1}. Vui lòng thử lại.`);
                 }
                 results[start + i] = {
+                    keyframePrompt,
                     veoPrompt,
                     cameraMove: String(item.cameraMove || '').trim().slice(0, 28),
                     durationHint: String(item.durationHint || '').trim().slice(0, 8)
                 };
             }
-            prevBatchTailPrompt = results[start + slice.length - 1]?.veoPrompt || prevBatchTailPrompt;
+            prevBatchTailPrompt = results[start + slice.length - 1]?.keyframePrompt || results[start + slice.length - 1]?.veoPrompt || prevBatchTailPrompt;
         }
 
         return results;
@@ -1621,13 +1630,16 @@ Hãy tự do sáng tạo phân cảnh ĐÚNG ${batchBeats.length} cảnh (mỗi 
     async function callGeminiInteractions(interBody, { signal, apiKeyOverride, timeoutMs = 45000, maxNetworkRetries = 1, retryOnTimeout = false } = {}) {
         const apiKey = apiKeyOverride !== undefined ? String(apiKeyOverride).trim() : getApiKey();
         const proxyUrl = getProxyUrl();
-        if (!apiKey && !proxyUrl) {
+        const viaSameOrigin = shouldUseSameOriginProxy(apiKey);
+        if (!apiKey && !proxyUrl && !viaSameOrigin) {
             throw new ApiError('INVALID_API_KEY', 'Bạn chưa nhập Gemini API Key hoặc Proxy URL.');
         }
-        const interUrl = proxyUrl ? buildGeminiUrl('interactions') : (GEMINI_INTERACTIONS_URL || 'https://generativelanguage.googleapis.com/v1beta/interactions');
+        const interUrl = (proxyUrl || viaSameOrigin)
+            ? buildGeminiUrl('interactions', apiKey)
+            : (GEMINI_INTERACTIONS_URL || 'https://generativelanguage.googleapis.com/v1beta/interactions');
         const effectiveTimeout = Number(timeoutMs) || 45000;
         // Omit deprecated Api-Revision custom header so browser CORS preflight never rejects it
-        const headers = buildGeminiHeaders(apiKey);
+        const headers = buildGeminiHeaders(apiKey, {}, Boolean(proxyUrl || viaSameOrigin));
 
         const res = await scheduleTask(async () => {
             for (let attempt = 0; attempt <= maxNetworkRetries; attempt++) {
@@ -1670,7 +1682,13 @@ Hãy tự do sáng tạo phân cảnh ĐÚNG ${batchBeats.length} cảnh (mỗi 
         const errJson = await readJsonWithTimeout(res, 6000).catch(() => ({}));
         const errMsg = errJson?.error?.message || `Interactions HTTP ${res.status}`;
         if (res.status === 401 || res.status === 403 || /api.?key/i.test(errMsg)) {
-            throw new ApiError('INVALID_API_KEY', errMsg || 'API Key không hợp lệ.', res.status);
+            throw new ApiError(
+                'INVALID_API_KEY',
+                viaSameOrigin
+                    ? 'Chưa cài GEMINI_API_KEY trên Vercel (hoặc nhập Gemini API Key trong tab Brand Kit & Key).'
+                    : (errMsg || 'API Key không hợp lệ.'),
+                res.status
+            );
         }
         if (res.status === 429 && /limit:\s*0|PerDay|daily|billing/i.test(errMsg)) {
             throw new ApiError('QUOTA_EXHAUSTED', `${errMsg} (Model này yêu cầu Claim $10/tháng AI Pro & bật Billing Tier 1 trong Google AI Studio).`, 429);
@@ -1684,10 +1702,13 @@ Hãy tự do sáng tạo phân cảnh ĐÚNG ${batchBeats.length} cảnh (mỗi 
     async function fetchExtendedVoices({ signal } = {}) {
         const apiKey = getApiKey();
         const proxyUrl = getProxyUrl();
-        if (!apiKey && !proxyUrl) return [];
+        const viaSameOrigin = shouldUseSameOriginProxy(apiKey);
+        if (!apiKey && !proxyUrl && !viaSameOrigin) return [];
         try {
-            const url = buildGeminiUrl('voices');
-            const res = await fetchWithTimeout(url, { method: 'GET', headers: apiKey ? { 'x-goog-api-key': apiKey } : {} }, 10000, signal);
+            const url = buildGeminiUrl('voices', apiKey);
+            const headers = buildGeminiHeaders(apiKey, {}, Boolean(proxyUrl || viaSameOrigin));
+            delete headers['Content-Type'];
+            const res = await fetchWithTimeout(url, { method: 'GET', headers }, 10000, signal);
             if (!res.ok) return [];
             const data = await readJsonWithTimeout(res, 8000);
             return Array.isArray(data?.voices) ? data.voices : [];
@@ -3156,9 +3177,10 @@ Trả về JSON object có đúng các trường:
         const parsedSec = parseInt(String(durationTarget || '').replace(/[^\d]/g, ''), 10);
         const targetSec = Number.isFinite(parsedSec) && parsedSec > 0 ? parsedSec : defaultSec;
         const minScenes = format === 'long-video' ? 8 : format === 'story' && targetSec <= 20 ? 3 : 3;
-        const effScenes = Math.max(minScenes, Math.min(36, parseInt(sceneCount, 10) || (targetSec <= 20 ? 3 : 5)));
+        const defaultAutoScenes = targetSec <= 20 ? 3 : targetSec <= 60 ? Math.max(4, Math.round(targetSec / 6)) : 12;
+        const effScenes = Math.max(minScenes, Math.min(36, parseInt(sceneCount, 10) || defaultAutoScenes));
         const targetTotalWords = Math.max(24, Math.round(targetSec * 2.6));
-        const wordsPerScene = Math.max(14, Math.min(48, Math.round(targetTotalWords / effScenes)));
+        const wordsPerScene = Math.max(12, Math.min(48, Math.round(targetTotalWords / effScenes)));
         return { targetSec, effScenes, targetTotalWords, wordsPerScene };
     }
 
@@ -3169,7 +3191,7 @@ Trả về JSON object có đúng các trường:
         tone = 'comedy-45s',
         aspectRatio = '9:16',
         durationTarget = '45s',
-        sceneCount = 5,
+        sceneCount = 7,
         consistencyBible = ''
     } = {}) {
         const cleanTopic = String(topic || '').trim();
@@ -3184,7 +3206,7 @@ Trả về JSON object có đúng các trường:
         const isLongVideo = format === 'long-video';
         const activeChannel = App.brandKit?.getActiveProfile?.()?.channelName || 'Creator Studio';
         const budget = computeScriptWordBudget(format, durationTarget, sceneCount);
-        const durWordRule = `ĐÚNG ${budget.effScenes} cảnh thoại trong mảng "scenes", mỗi cảnh dài ${budget.wordsPerScene}–${budget.wordsPerScene + 6} từ tiếng Việt (TỔNG LỜI THOẠI BẮT BUỘC ĐẠT ~${budget.targetTotalWords} từ để đọc đủ thời lượng ~${budget.targetSec} giây — tuyệt đối KHÔNG viết ngắn hơn).`;
+        const durWordRule = `ĐÚNG ${budget.effScenes} cảnh thoại trong mảng "scenes", mỗi cảnh dài ${budget.wordsPerScene}–${budget.wordsPerScene + 5} từ tiếng Việt (TỔNG LỜI THOẠI ĐẠT ~${budget.targetTotalWords} từ để khớp ~${budget.targetSec} giây, mỗi cảnh ~5–6 giây vừa khít 1 clip Veo/Flow).`;
 
         const formatSpec = {
             reels: `REELS / SHORTS (${budget.targetSec}s, ${ratioInfo.key}): ${durWordRule} Cấu trúc kịch bản viral mạng xã hội: Cảnh 1 là Lời chào nhanh + Hook 3 giây đầu gây tò mò; các cảnh giữa triển khai tình huống đời thường, dẫn chứng & cao trào; cảnh cuối là Punchline + Câu hỏi kéo bình luận + CTA Follow kênh "${activeChannel}" + Lời tạm biệt.`,
@@ -3202,7 +3224,7 @@ Trả về JSON object có đúng các trường:
                 ? `đúng ${Math.max(5, Math.min(8, sceneCount || 6))} prompt ảnh TIẾNG VIỆT chi tiết trong "slides[].visualPrompt" (và lặp lại vào "visualPrompts") chuẩn ${ratioInfo.orientation}, không chữ trên ảnh`
                 : isImagePost
                     ? `đúng 1 prompt ảnh TIẾNG VIỆT cực chất chuẩn ${ratioInfo.orientation}, không chữ trên ảnh`
-                    : `ĐÚNG ${budget.effScenes} phần tử tương ứng 1-1 với từng cảnh trong "scenes", viết HOÀN TOÀN BẰNG TIẾNG VIỆT có dấu chuẩn Google Flow Veo 3.1 (${ratioInfo.orientation}, điện ảnh 1080p, nêu rõ bối cảnh Việt Nam, hành động, góc máy, và ghi rõ không chữ phụ đề trên màn hình)`;
+                    : `ĐÚNG ${budget.effScenes} phần tử tương ứng 1-1 với từng cảnh trong "scenes", viết HOÀN TOÀN BẰNG TIẾNG VIỆT có dấu chuẩn Google Flow Veo 3.1 (${ratioInfo.orientation}, chân thực như ảnh/phim 1080p, nêu rõ bối cảnh Việt Nam, hành động khớp lời thoại, góc máy, KHÔNG lời thoại nói trong clip để khỏi đè giọng TTS, không chữ phụ đề trên màn hình)`;
 
         const prompt = `Bạn là Tổng Đạo Diễn kiêm Social Content Strategist cho kênh "${activeChannel}".
 Chủ đề / Yêu cầu: "${cleanTopic}" (Chuyên mục: ${pillar})
@@ -3425,6 +3447,8 @@ Trả JSON: { "scenes": [...], "visualPrompts": [...] }`;
 
     App.geminiApi = {
         ApiError,
+        hasGeminiAuth,
+        isRemoteHttpOrigin,
         testApiKey,
         testOpenAiKey,
         buildChatGptPromptText,

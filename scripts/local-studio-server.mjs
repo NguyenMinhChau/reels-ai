@@ -365,19 +365,44 @@ const server = http.createServer(async (req, res) => {
             const text = String(payload?.text || '').trim().slice(0, 2500);
             if (!text) return sendJson(res, 400, { error: 'Thiếu nội dung lời thoại.' });
             const voice = ALLOWED_VI_VOICES.has(payload?.voice) ? payload.voice : 'vi-VN-HoaiMyNeural';
+            const wantJson = String(payload?.format || '').toLowerCase() === 'json';
             const ffmpegInfo = await checkFfmpeg();
             const ffmpegBin = ffmpegInfo.installed ? ffmpegInfo.path : 'ffmpeg';
             const tmpOut = path.join(os.tmpdir(), `reels-vitts-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.mp3`);
+            const tmpMeta = `${tmpOut}.json`;
             const pyCode = [
-                'import asyncio, os, subprocess, sys, edge_tts',
-                'async def try_edge(txt, v, out_p):',
-                '    c = edge_tts.Communicate(txt, v)',
-                '    await asyncio.wait_for(c.save(out_p), timeout=8.0)',
+                'import asyncio, inspect, json, os, subprocess, sys, edge_tts',
+                'async def try_edge(txt, v, out_p, meta_p):',
+                '    kwargs = {}',
+                '    try:',
+                '        if "boundary" in inspect.signature(edge_tts.Communicate.__init__).parameters:',
+                '            kwargs["boundary"] = "WordBoundary"',
+                '    except Exception:',
+                '        pass',
+                '    c = edge_tts.Communicate(txt, v, **kwargs)',
+                '    timings = []',
+                '    async def _run():',
+                '        with open(out_p, "wb") as f:',
+                '            async for chunk in c.stream():',
+                '                ct = chunk.get("type")',
+                '                if ct == "audio" and chunk.get("data"):',
+                '                    f.write(chunk["data"])',
+                '                elif ct == "WordBoundary":',
+                '                    wt = str(chunk.get("text") or "").strip()',
+                '                    off = int(chunk.get("offset") or 0)',
+                '                    dur = int(chunk.get("duration") or 0)',
+                '                    if wt:',
+                '                        s = round(off / 10_000_000.0, 3)',
+                '                        e = round((off + max(dur, 500_000)) / 10_000_000.0, 3)',
+                '                        timings.append({"text": wt, "startSec": s, "endSec": max(s + 0.05, e)})',
+                '    await asyncio.wait_for(_run(), timeout=12.0)',
+                '    with open(meta_p, "w", encoding="utf-8") as mf:',
+                '        json.dump(timings, mf)',
                 'async def main():',
-                '    txt, v, out_p, ff = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]',
+                '    txt, v, out_p, meta_p, ff = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]',
                 '    for _ in range(2):',
                 '        try:',
-                '            await try_edge(txt, v, out_p)',
+                '            await try_edge(txt, v, out_p, meta_p)',
                 '            if os.path.exists(out_p) and os.path.getsize(out_p) > 128:',
                 '                return',
                 '        except Exception:',
@@ -391,13 +416,28 @@ const server = http.createServer(async (req, res) => {
                 'asyncio.run(main())'
             ].join('\n');
             await new Promise((resolve, reject) => {
-                execFile(VOICEBOX_PYTHON, ['-c', pyCode, text, voice, tmpOut, ffmpegBin], { timeout: 25000 }, (err, _stdout, stderr) => {
+                execFile(VOICEBOX_PYTHON, ['-c', pyCode, text, voice, tmpOut, tmpMeta, ffmpegBin], { timeout: 25000 }, (err, _stdout, stderr) => {
                     if (err) return reject(new Error(stderr || err.message));
                     resolve();
                 });
             });
             const audioBuf = fs.readFileSync(tmpOut);
+            let wordTimings = [];
+            try {
+                if (fs.existsSync(tmpMeta)) {
+                    wordTimings = JSON.parse(fs.readFileSync(tmpMeta, 'utf8'));
+                    fs.unlinkSync(tmpMeta);
+                }
+            } catch (_) {}
             try { fs.unlinkSync(tmpOut); } catch (_) {}
+            if (wantJson) {
+                return sendJson(res, 200, {
+                    audioBase64: audioBuf.toString('base64'),
+                    mimeType: 'audio/mpeg',
+                    voice,
+                    wordTimings: Array.isArray(wordTimings) ? wordTimings : []
+                });
+            }
             res.writeHead(200, {
                 'Content-Type': 'audio/mpeg',
                 'Cache-Control': 'no-store'

@@ -102,14 +102,33 @@
         if (!clean) return null;
         const bridgeBase = getStudioBridgeBase();
         const voice = role === 'male' || role === 'cat' ? 'vi-VN-NamMinhNeural' : 'vi-VN-HoaiMyNeural';
-        const cacheKey = `vi-local:${voice}:${hashString(clean)}`;
+        const cacheKey = `vi-local-wb:${voice}:${hashString(clean)}`;
+        const decodeCachedRecord = async (rec) => {
+            if (!rec) return null;
+            if (rec instanceof ArrayBuffer) {
+                const audioBuffer = await decodeEncodedAudio(rec, audioCtx);
+                return audioBuffer ? { audioBuffer, wordTimings: [] } : null;
+            }
+            if (rec?.buffer && rec.buffer.byteLength > 64) {
+                const audioBuffer = await decodeEncodedAudio(rec.buffer, audioCtx);
+                return audioBuffer
+                    ? { audioBuffer, wordTimings: Array.isArray(rec.wordTimings) ? rec.wordTimings : [] }
+                    : null;
+            }
+            return null;
+        };
+
         if (audioCache.has(cacheKey)) {
-            return decodeEncodedAudio(audioCache.get(cacheKey), audioCtx);
+            const hit = await decodeCachedRecord(audioCache.get(cacheKey));
+            if (hit) return hit;
         }
         const idbRaw = await App.idbCache?.get?.(cacheKey).catch(() => null);
-        if (idbRaw && idbRaw.byteLength > 64) {
-            audioCache.set(cacheKey, idbRaw);
-            return decodeEncodedAudio(idbRaw, audioCtx);
+        if (idbRaw) {
+            const hit = await decodeCachedRecord(idbRaw);
+            if (hit) {
+                audioCache.set(cacheKey, idbRaw);
+                return hit;
+            }
         }
 
         // On deployed hosts (e.g. Vercel), use same-origin serverless /api/local/vi-tts first;
@@ -132,7 +151,7 @@
                     {
                         method: 'POST',
                         headers: cand.headers,
-                        body: JSON.stringify({ text: clean, voice })
+                        body: JSON.stringify({ text: clean, voice, format: 'json' })
                     },
                     30000,
                     signal
@@ -154,13 +173,28 @@
             const errJson = await res.json().catch(() => ({}));
             throw new Error(errJson?.error || `Tiếng Việt Local HTTP ${res.status}`);
         }
-        const arrBuf = await res.arrayBuffer();
+        const ctype = String(res.headers?.get?.('content-type') || '').toLowerCase();
+        let arrBuf = null;
+        let wordTimings = [];
+        if (ctype.includes('application/json')) {
+            const payload = await res.json();
+            const b64 = String(payload?.audioBase64 || '').trim();
+            if (!b64) throw new Error('Tiếng Việt Local trả về audio rỗng.');
+            arrBuf = App.utils?.base64ToArrayBuffer
+                ? App.utils.base64ToArrayBuffer(b64)
+                : Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer;
+            wordTimings = Array.isArray(payload?.wordTimings) ? payload.wordTimings : [];
+        } else {
+            arrBuf = await res.arrayBuffer();
+        }
         if (!arrBuf || arrBuf.byteLength < 64) {
             throw new Error('Tiếng Việt Local trả về audio rỗng.');
         }
-        audioCache.set(cacheKey, arrBuf);
-        App.idbCache?.set?.(cacheKey, arrBuf).catch(() => {});
-        return decodeEncodedAudio(arrBuf, audioCtx);
+        const cacheRec = { buffer: arrBuf, wordTimings };
+        audioCache.set(cacheKey, cacheRec);
+        App.idbCache?.set?.(cacheKey, cacheRec).catch(() => {});
+        const audioBuffer = await decodeEncodedAudio(arrBuf, audioCtx);
+        return audioBuffer ? { audioBuffer, wordTimings } : null;
     }
 
     function buildVoiceboxOfflineError(base) {
@@ -353,6 +387,7 @@
     } = {}) {
         const total = beats.length;
         const buffers = new Array(total).fill(null);
+        const wordTimings = new Array(total).fill(null);
         const hasReal = new Array(total).fill(false);
         const spokenTexts = new Array(total).fill('');
         let lastError = '';
@@ -396,6 +431,7 @@
         if (pendingIndices.length === 0) {
             return {
                 buffers,
+                wordTimings,
                 hasReal,
                 spokenTexts,
                 isSingleVoiceStream: true,
@@ -408,14 +444,16 @@
                 if (signal && signal.aborted) throw new DOMException('Aborted', 'AbortError');
                 const idx = pendingIndices[k];
                 try {
-                    const buf = await fetchViLocalAudio({
+                    const res = await fetchViLocalAudio({
                         text: resolved[idx].text,
                         role: resolved[idx].role,
                         audioCtx,
                         signal
                     });
+                    const buf = res?.audioBuffer || (res instanceof AudioBuffer ? res : null);
                     if (buf) {
                         buffers[idx] = buf;
+                        wordTimings[idx] = Array.isArray(res?.wordTimings) ? res.wordTimings : null;
                         hasReal[idx] = true;
                     }
                 } catch (viErr) {
@@ -424,12 +462,12 @@
                 }
                 if (onProgress) onProgress(k + 1, pendingIndices.length);
             }
-            return { buffers, hasReal, spokenTexts, errorReason: lastError };
+            return { buffers, wordTimings, hasReal, spokenTexts, errorReason: lastError };
         }
 
         // Native Gemini 3.8 Multi-Speaker TTS fast path when multiple roles share REST TTS
         const uniqueVoices = new Set(pendingIndices.map((i) => resolved[i].voiceId));
-        const hasAuth = Boolean(App.store?.getState?.().apiKey?.trim() || App.store?.getState?.().proxyUrl?.trim());
+        const hasAuth = Boolean(App.geminiApi?.hasGeminiAuth?.() || App.store?.getState?.().apiKey?.trim() || App.store?.getState?.().proxyUrl?.trim());
         const totalChars = pendingIndices.reduce((s, i) => s + resolved[i].text.length, 0);
         if (
             !useVoicebox &&
@@ -648,7 +686,7 @@
 
         // Fill any missing beats via single REST fallback (only for Gemini, never overwrite Voicebox mode silently)
         if (!useVoicebox) {
-            const hasCloudAuth = Boolean(App.store?.getState?.().apiKey?.trim() || App.store?.getState?.().proxyUrl?.trim());
+            const hasCloudAuth = Boolean(App.geminiApi?.hasGeminiAuth?.() || App.store?.getState?.().apiKey?.trim() || App.store?.getState?.().proxyUrl?.trim());
             for (let i = 0; i < total; i++) {
                 if (hasReal[i] || !hasCloudAuth) continue;
                 try {
@@ -677,6 +715,7 @@
 
         return {
             buffers,
+            wordTimings,
             hasReal,
             spokenTexts,
             isSingleVoiceStream: runs.length === 1,

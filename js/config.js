@@ -148,7 +148,7 @@
                 minSec: 15,
                 maxSec: 60,
                 recommendedSec: 45,
-                defaultScenes: 5,
+                defaultScenes: 7,
                 wordsPerSec: 2.6,
                 badge: '9:16 • 15-60s'
             },

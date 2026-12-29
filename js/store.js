@@ -357,10 +357,15 @@
         saveRecentProject(project) {
             if (!project || !project.title) return null;
             const cleanTitle = String(project.title).trim();
+            const projId = project.id || `proj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
             const entry = {
-                id: project.id || `proj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                id: projId,
                 title: cleanTitle,
-                scenes: Array.isArray(project.scenes) ? project.scenes.filter(Boolean).slice(0, 16) : [],
+                format: project.format || 'reels',
+                aspectRatio: project.aspectRatio || '9:16',
+                scenes: Array.isArray(project.scenes) ? project.scenes.filter(Boolean).slice(0, 40) : [],
+                visualPrompts: Array.isArray(project.visualPrompts) ? project.visualPrompts.slice(0, 40) : [],
+                keyframePrompts: Array.isArray(project.keyframePrompts) ? project.keyframePrompts.slice(0, 40) : [],
                 visualStyle: project.visualStyle || 'ai-layered-2d',
                 voice: project.voice || 'Aoede',
                 bgm: project.bgm || 'upbeat',
@@ -368,7 +373,9 @@
                 duration: Number(project.duration) || 0,
                 updatedAt: new Date().toISOString()
             };
-            const filtered = state.recentProjects.filter((p) => p.title.toLowerCase() !== cleanTitle.toLowerCase());
+            const filtered = state.recentProjects.filter(
+                (p) => p.id !== projId && p.title.toLowerCase() !== cleanTitle.toLowerCase()
+            );
             state.recentProjects = [entry, ...filtered].slice(0, 20);
             safeStorage.set(STORAGE_KEYS.RECENT_PROJECTS, state.recentProjects);
             notify('projects');
