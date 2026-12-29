@@ -213,7 +213,7 @@
             if (rawLines.length >= 3) {
                 midLines.push(line);
             } else {
-                const sentences = line.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
+                const sentences = line.replace(/([.!?])\s+/g, '$1\n').split('\n').map((s) => s.trim()).filter(Boolean);
                 midLines.push(...(sentences.length > 0 ? sentences : [line]));
             }
         });
@@ -242,7 +242,8 @@
 
         // Split on natural Vietnamese pauses first
         let parts = cleaned
-            .split(/(?<=[,.;:!?—–])\s+|(?:\s+[—–-]\s+)/)
+            .replace(/([,.;:!?—–])\s+|\s+[—–-]\s+/g, '$1\n')
+            .split('\n')
             .map((p) => p.trim())
             .filter(Boolean);
 

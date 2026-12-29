@@ -205,23 +205,46 @@
         return (App.store.getState().proxyUrl || '').trim().replace(/\/+$/, '');
     }
 
-    function hasGeminiAuth(apiKeyOverride) {
-        const key = apiKeyOverride !== undefined ? String(apiKeyOverride).trim() : getApiKey();
-        return Boolean(key || getProxyUrl());
+    function isRemoteHttpOrigin() {
+        try {
+            const proto = String(global.location?.protocol || '').toLowerCase();
+            const host = String(global.location?.hostname || '').toLowerCase();
+            if (proto !== 'http:' && proto !== 'https:') return false;
+            return Boolean(host && host !== 'localhost' && host !== '127.0.0.1' && host !== '::1' && host !== '[::1]' && host !== '0.0.0.0');
+        } catch (_) {
+            return false;
+        }
     }
 
-    function buildGeminiUrl(subPath) {
+    function shouldUseSameOriginProxy(apiKeyOverride) {
+        const key = apiKeyOverride !== undefined ? String(apiKeyOverride || '').trim() : getApiKey();
+        return !key && !getProxyUrl() && isRemoteHttpOrigin();
+    }
+
+    function hasGeminiAuth(apiKeyOverride) {
+        const key = apiKeyOverride !== undefined ? String(apiKeyOverride || '').trim() : getApiKey();
+        return Boolean(key || getProxyUrl() || shouldUseSameOriginProxy(key));
+    }
+
+    function buildGeminiUrl(subPath, apiKeyOverride) {
         const cleanSub = String(subPath || '').replace(/^\/+/, '');
         const proxy = getProxyUrl();
         if (proxy) {
             return `${proxy}/v1beta/${cleanSub}`;
         }
+        if (shouldUseSameOriginProxy(apiKeyOverride)) {
+            return `/v1beta/${cleanSub}`;
+        }
         return `https://generativelanguage.googleapis.com/v1beta/${cleanSub}`;
     }
 
-    function buildGeminiHeaders(apiKey, extra = {}) {
+    function buildGeminiHeaders(apiKey, extra = {}, allowProxy = false) {
         const headers = { 'Content-Type': 'application/json', ...extra };
         if (apiKey) headers['x-goog-api-key'] = apiKey;
+        if (allowProxy) {
+            const pin = String(App.store?.getState?.()?.studioBridgeToken || '').trim();
+            if (pin) headers['x-studio-token'] = pin;
+        }
         return headers;
     }
 
