@@ -309,6 +309,70 @@
         });
     }
 
+    function alignWordTimingsToWords(words, wordTimings, sceneDur, rate = 1) {
+        const list = Array.isArray(words) ? words : [];
+        const safeDur = Math.max(0.2, Number(sceneDur) || 2.5);
+        const safeRate = Math.max(0.5, Number(rate) || 1.0);
+        if (list.length === 0) return [];
+        if (!Array.isArray(wordTimings) || wordTimings.length === 0) return null;
+
+        const norm = (s) =>
+            String(s || '')
+                .toLowerCase()
+                .replace(/[^\p{L}\p{N}]+/gu, '')
+                .trim();
+
+        const timings = wordTimings
+            .map((t) => ({
+                norm: norm(t?.text),
+                start: Math.max(0, Math.min(safeDur, (Number(t?.startSec) || 0) / safeRate)),
+                end: Math.max(0, Math.min(safeDur, (Number(t?.endSec) || 0) / safeRate))
+            }))
+            .filter((t) => t.end >= t.start);
+
+        if (timings.length === 0) return null;
+
+        const aligned = new Array(list.length).fill(null);
+        let wtIdx = 0;
+        for (let i = 0; i < list.length && wtIdx < timings.length; i++) {
+            const wNorm = norm(list[i]);
+            if (!wNorm) continue;
+            let matchedAt = -1;
+            const limit = Math.min(timings.length, wtIdx + 4);
+            for (let j = wtIdx; j < limit; j++) {
+                if (timings[j].norm === wNorm || (wNorm.length >= 2 && timings[j].norm && (timings[j].norm.includes(wNorm) || wNorm.includes(timings[j].norm)))) {
+                    matchedAt = j;
+                    break;
+                }
+            }
+            if (matchedAt >= 0) {
+                aligned[i] = { startSec: timings[matchedAt].start, endSec: Math.max(timings[matchedAt].start + 0.05, timings[matchedAt].end) };
+                wtIdx = matchedAt + 1;
+            }
+        }
+
+        // Fill any gaps smoothly by interpolating between matched neighbors
+        let matchedCount = aligned.filter(Boolean).length;
+        if (matchedCount === 0) return null;
+
+        for (let i = 0; i < aligned.length; i++) {
+            if (aligned[i]) continue;
+            let prevIdx = i - 1;
+            while (prevIdx >= 0 && !aligned[prevIdx]) prevIdx--;
+            let nextIdx = i + 1;
+            while (nextIdx < aligned.length && !aligned[nextIdx]) nextIdx++;
+
+            const t0 = prevIdx >= 0 ? aligned[prevIdx].endSec : 0;
+            const t1 = nextIdx < aligned.length ? aligned[nextIdx].startSec : Math.min(safeDur, timings[timings.length - 1].end);
+            const spanCount = (nextIdx < aligned.length ? nextIdx : aligned.length) - (prevIdx >= 0 ? prevIdx + 1 : 0);
+            const slotIdx = i - (prevIdx >= 0 ? prevIdx + 1 : 0);
+            const step = Math.max(0.04, (t1 - t0) / Math.max(1, spanCount));
+            const s = Math.min(safeDur - 0.04, t0 + slotIdx * step);
+            aligned[i] = { startSec: s, endSec: Math.min(safeDur, s + step) };
+        }
+        return aligned;
+    }
+
     App.utils = {
         escapeHtml,
         sanitizeHttpUrl,
@@ -326,6 +390,7 @@
         splitScriptIntoFiveScenes,
         splitScriptIntoScenes,
         splitTextIntoVisualBeats,
+        alignWordTimingsToWords,
         base64ToArrayBuffer,
         sleep
     };

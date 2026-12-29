@@ -44,6 +44,8 @@
     let currentSlideIdx = 0;
     let currentThumbnailHeadline = '';
     let currentThumbnailPrompt = '';
+    let currentProjectId = `proj_${Date.now().toString(36)}`;
+    const DRAFT_STORAGE_KEY = 'reels_studio_active_draft_v1';
 
     // Strictly AI-generated or user-entered scenes (no prefilled mock scripts)
     let sceneRows = [];
@@ -54,6 +56,70 @@
     let promptAbortCtrl = null;
     let initialized = false;
     let scrubberSeeking = false;
+
+    function ensureProjectId() {
+        if (!currentProjectId) currentProjectId = `proj_${Date.now().toString(36)}`;
+        return currentProjectId;
+    }
+
+    function draftAssetKey(projId, kind, idx) {
+        return `draft_${kind}:${projId}:${idx}`;
+    }
+
+    async function saveSlotAssetToIdb(kind, idx, fileOrBlob, meta = {}) {
+        if (!fileOrBlob || !App.idbCache?.set) return;
+        const projId = ensureProjectId();
+        try {
+            const buffer = fileOrBlob instanceof ArrayBuffer
+                ? fileOrBlob
+                : typeof fileOrBlob.arrayBuffer === 'function'
+                    ? await fileOrBlob.arrayBuffer()
+                    : null;
+            if (!buffer || buffer.byteLength === 0) return;
+            await App.idbCache.set(draftAssetKey(projId, kind, idx), {
+                buffer,
+                mimeType: meta.mimeType || fileOrBlob.type || (kind === 'audio' ? 'audio/wav' : 'video/mp4'),
+                name: meta.name || fileOrBlob.name || `${kind}-${idx + 1}`,
+                isVideo: Boolean(meta.isVideo)
+            });
+        } catch (err) {
+            console.debug('Skip IDB slot save:', err?.message || err);
+        }
+    }
+
+    function removeSlotAssetFromIdb(kind, idx) {
+        const projId = ensureProjectId();
+        App.idbCache?.set?.(draftAssetKey(projId, kind, idx), { deleted: true }).catch(() => {});
+    }
+
+    function persistActiveDraft() {
+        try {
+            const payload = {
+                id: ensureProjectId(),
+                title: currentTitle,
+                headline: currentHeadline,
+                subheadline: currentSubheadline,
+                badgeText: currentBadgeText,
+                postText: currentPostText,
+                hashtags: currentHashtags,
+                format: currentFormat,
+                aspectRatio: currentAspectRatio,
+                visualStyle: document.getElementById('st-visual-style')?.value || '',
+                ttsEngine: document.getElementById('st-tts-engine')?.value || 'vi-local',
+                scenes: sceneRows.map((r) => ({
+                    text: String(r?.text || ''),
+                    voiceRole: r?.voiceRole || 'narrator',
+                    keyframePrompt: String(r?.keyframePrompt || ''),
+                    visualPrompt: String(r?.visualPrompt || ''),
+                    duration: Number(r?.duration) || 5.0
+                })),
+                updatedAt: Date.now()
+            };
+            App.utils?.safeStorage?.set?.(DRAFT_STORAGE_KEY, payload);
+        } catch (_) {}
+    }
+
+    const debouncedPersistDraft = debounce(persistActiveDraft, 400);
 
     function revokeSlotMediaUrl(slot) {
         if (slot?.url && String(slot.url).startsWith('blob:')) {
@@ -116,7 +182,7 @@
         const rawTarget = document.getElementById('st-target-duration')?.value || 'auto';
         const customSec = parseInt(rawTarget, 10);
         if (Number.isFinite(customSec) && customSec > 0) {
-            const secPerScene = customSec <= 60 ? 8 : customSec <= 180 ? 10 : customSec <= 360 ? 14 : 17;
+            const secPerScene = customSec <= 60 ? 6 : customSec <= 180 ? 10 : customSec <= 360 ? 14 : 17;
             return {
                 recommendedSec: customSec,
                 minSec: Math.max(5, Math.round(customSec * 0.72)),
@@ -128,7 +194,7 @@
             recommendedSec: fmt.recommendedSec || 45,
             minSec: fmt.minSec || 15,
             maxSec: fmt.maxSec || 60,
-            sceneCount: fmt.defaultScenes || 5
+            sceneCount: fmt.defaultScenes || 7
         };
     }
 
@@ -375,22 +441,27 @@
         return /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(String(str || ''));
     }
 
+    function buildVietnameseKeyframePrompt(row, idx) {
+        const rawKf = String(row?.keyframePrompt || '').trim();
+        if (rawKf) return rawKf;
+        const spokenLine = String(row?.text || '').replace(/^\[[^\]]+\]\s*[:\-–]?\s*/, '').trim();
+        const ratioLabel = currentAspectRatio === '16:9' ? 'khung hình ngang 16:9' : currentAspectRatio === '4:5' ? 'khung hình dọc 4:5' : currentAspectRatio === '1:1' ? 'khung hình vuông 1:1' : 'khung hình dọc 9:16';
+        const bible = document.getElementById('st-brand-bible')?.value.trim() || App.brandKit?.getCharacterBible?.() || '';
+        const bibleVi = bible && hasVietnameseText(bible) ? `Nhân vật & ánh sáng đồng nhất: ${bible}. ` : '';
+        return `Ảnh chụp chân thực như thật (35mm f/1.8) cảnh đời thường Việt Nam minh họa tình huống: "${spokenLine || currentTitle || `Cảnh ${idx + 1}`}". ${bibleVi}Ánh sáng tự nhiên điện ảnh, ${ratioLabel}, không chữ trên ảnh, không watermark.`;
+    }
+
     function buildVietnameseFlowPrompt(row, idx) {
         const rawVisual = String(row?.visualPrompt || '').trim();
         const spokenLine = String(row?.text || '').replace(/^\[[^\]]+\]\s*[:\-–]?\s*/, '').trim();
         const ratioLabel = currentAspectRatio === '16:9' ? 'khung hình ngang 16:9' : currentAspectRatio === '4:5' ? 'khung hình dọc 4:5' : currentAspectRatio === '1:1' ? 'khung hình vuông 1:1' : 'khung hình dọc 9:16';
-        // Reuse existing prompt directly when it is already written in Vietnamese
         if (rawVisual && hasVietnameseText(rawVisual)) {
-            if (spokenLine && !rawVisual.includes(spokenLine.slice(0, 18))) {
-                return `${rawVisual} Lời thoại tiếng Việt tự nhiên: "${spokenLine}".`;
-            }
             return rawVisual;
         }
         const bible = document.getElementById('st-brand-bible')?.value.trim() || App.brandKit?.getCharacterBible?.() || '';
-        const visualHint = rawVisual && hasVietnameseText(rawVisual) ? rawVisual : `Bối cảnh đời thực Việt Nam sinh động minh họa cho tình huống: "${spokenLine || currentTitle || `Cảnh ${idx + 1}`}"`;
-        const voiceCue = spokenLine ? `Nhân vật nói lời thoại tiếng Việt rõ ràng, biểu cảm tự nhiên: "${spokenLine}". ` : '';
+        const visualHint = `Chuyển động tự nhiên từ ảnh keyframe trong bối cảnh đời thực Việt Nam minh họa tình huống: "${spokenLine || currentTitle || `Cảnh ${idx + 1}`}"`;
         const bibleVi = bible && hasVietnameseText(bible) ? `Phong cách đồng nhất: ${bible}. ` : '';
-        return `${visualHint}. ${bibleVi}${voiceCue}Quay điện ảnh 1080p, ${ratioLabel}, ánh sáng chân thực, chuyển động mượt mà, không chữ phụ đề trên màn hình, không watermark.`;
+        return `${visualHint}. ${bibleVi}Đẩy máy mượt mà, biểu cảm sống động, chỉ có âm thanh môi trường tự nhiên, KHÔNG lời thoại nói trong clip, quay 1080p ${ratioLabel}, không chữ phụ đề, không watermark.`;
     }
 
     function renderVisualMediaSlots() {
@@ -417,7 +488,8 @@
                     <span class="text-[11px] font-mono font-extrabold text-[#1c1917] dark:text-[#facc15]">CẢNH ${idx + 1}</span>
                     <span class="text-[10px] font-bold text-[#57534e] dark:text-[#f5e6d3]/75">${mediaStatus}${audioStatus}</span>
                 </div>
-                <textarea rows="2" data-flow-prompt-idx="${idx}" placeholder="Prompt tiếng Việt cho Google Flow (Veo 3.1 / Imagen)..." class="w-full px-2.5 py-1.5 rounded-lg border border-[#d6c9b2] dark:border-white/20 bg-[#fdf6e9] dark:bg-[#12100e] text-[11px] font-mono text-[#1c1917] dark:text-[#fffdf8] focus:outline-none focus:border-[#ea580c]">${escapeHtml(row.visualPrompt || '')}</textarea>
+                ${row.keyframePrompt ? `<textarea rows="2" data-keyframe-prompt-idx="${idx}" placeholder="Prompt Ảnh Gốc (Nano Banana)..." class="w-full px-2.5 py-1.5 rounded-lg border border-[#facc15]/60 bg-[#fffdf0] dark:bg-[#1a1610] text-[10px] font-mono text-[#1c1917] dark:text-[#fde047] focus:outline-none focus:border-[#ea580c]">${escapeHtml(row.keyframePrompt)}</textarea>` : ''}
+                <textarea rows="2" data-flow-prompt-idx="${idx}" placeholder="Prompt Chuyển Động Google Flow (Veo 3.1 Image-to-Video)..." class="w-full px-2.5 py-1.5 rounded-lg border border-[#d6c9b2] dark:border-white/20 bg-[#fdf6e9] dark:bg-[#12100e] text-[11px] font-mono text-[#1c1917] dark:text-[#fffdf8] focus:outline-none focus:border-[#ea580c]">${escapeHtml(row.visualPrompt || '')}</textarea>
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <div class="flex flex-wrap items-center gap-1.5">
                         <label class="h-7 px-2.5 rounded-lg bg-[#fff8dc] dark:bg-[#3a2f14] border border-[#facc15] text-[10px] font-bold text-[#1c1917] dark:text-[#fde047] inline-flex items-center gap-1 cursor-pointer">
@@ -429,8 +501,9 @@
                             <input type="file" accept="audio/*" data-slot-audio="${idx}" class="hidden" />
                         </label>
                     </div>
-                    <div class="flex items-center gap-1">
-                        <button type="button" data-slot-copy="${idx}" class="h-7 px-2 rounded-lg bg-[#fdf6e9] dark:bg-[#161310] text-[#1c1917] dark:text-[#f5e6d3] border border-[#d6c6ac] dark:border-white/20 text-[10px] font-bold hover:bg-[#fff8dc] dark:hover:bg-[#28221d] cursor-pointer">Copy Prompt</button>
+                    <div class="flex flex-wrap items-center gap-1">
+                        <button type="button" data-slot-copy-keyframe="${idx}" class="h-7 px-2 rounded-lg bg-[#fff8dc] dark:bg-[#3a2f14] text-[#1c1917] dark:text-[#fde047] border border-[#facc15]/70 text-[10px] font-bold hover:brightness-95 cursor-pointer">Copy Ảnh</button>
+                        <button type="button" data-slot-copy="${idx}" class="h-7 px-2 rounded-lg bg-[#fdf6e9] dark:bg-[#161310] text-[#1c1917] dark:text-[#f5e6d3] border border-[#d6c6ac] dark:border-white/20 text-[10px] font-bold hover:bg-[#fff8dc] dark:hover:bg-[#28221d] cursor-pointer">Copy Motion</button>
                         ${slot.imageObj || slot.videoEl ? `<button type="button" data-slot-clear="${idx}" class="h-7 px-2 rounded-lg text-[10px] font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer">Gỡ Hình</button>` : ''}
                         ${slot.audioBuffer ? `<button type="button" data-slot-clear-audio="${idx}" class="h-7 px-2 rounded-lg text-[10px] font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer">Gỡ Giọng</button>` : ''}
                     </div>
@@ -561,12 +634,13 @@
         return { empty: false, isJson: false, title: '', headline: '', subheadline: '', badgeText: '', postText: '', hashtags: '', visualPrompts: [], lines, hasStructuredFields: false };
     }
 
-    async function loadVisualFileIntoSlot(file, idx) {
+    async function loadVisualFileIntoSlot(file, idx, { skipPersist = false } = {}) {
         if (!file || !sceneRows[idx]) return;
         const existing = flowSlots[idx] || {};
         revokeSlotMediaUrl(existing);
         const url = URL.createObjectURL(file);
-        if (file.type.startsWith('video/')) {
+        const isVid = String(file.type || '').startsWith('video/');
+        if (isVid) {
             const vid = document.createElement('video');
             vid.preload = 'auto';
             vid.muted = true;
@@ -603,6 +677,10 @@
         } else {
             const img = await App.mediaEngine.loadImageFromUrl(url);
             flowSlots[idx] = { ...existing, imageObj: img, videoEl: null, url };
+        }
+        if (!skipPersist) {
+            saveSlotAssetToIdb('media', idx, file, { mimeType: file.type, name: file.name, isVideo: isVid });
+            persistActiveDraft();
         }
     }
 
@@ -642,16 +720,77 @@
             const img = await App.mediaEngine.loadImageFromUrl(dataUrl);
             flowSlots[idx] = { ...existing, imageObj: img, videoEl: null, url: '' };
         }
+        try {
+            const blob = await fetch(dataUrl).then((r) => r.blob());
+            await saveSlotAssetToIdb('media', idx, blob, { mimeType: blob.type, name: `scene-${idx + 1}`, isVideo });
+            persistActiveDraft();
+        } catch (_) {}
     }
 
-    async function loadAudioFileIntoSlot(file, idx, audioCtx) {
+    async function loadAudioFileIntoSlot(file, idx, audioCtx, { skipPersist = false } = {}) {
         if (!file || !sceneRows[idx]) return;
-        const buf = await audioCtx.decodeAudioData(await file.arrayBuffer());
+        const rawBuf = await file.arrayBuffer();
+        const buf = await audioCtx.decodeAudioData(rawBuf.slice(0));
         const trimmed = App.mediaEngine?.trimAudioSilence
             ? App.mediaEngine.trimAudioSilence(buf, audioCtx)
             : buf;
         const existing = flowSlots[idx] || {};
         flowSlots[idx] = { ...existing, audioBuffer: trimmed, audioName: file.name };
+        if (!skipPersist) {
+            saveSlotAssetToIdb('audio', idx, rawBuf, { mimeType: file.type || 'audio/wav', name: file.name });
+            persistActiveDraft();
+        }
+    }
+
+    async function restoreSlotAssetsForProject(projId, count) {
+        if (!projId || !count || !App.idbCache?.get) return 0;
+        let restored = 0;
+        let offlineCtx = null;
+        const getDecodeCtx = () => {
+            if (offlineCtx) return offlineCtx;
+            const OfflineCtor = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+            if (OfflineCtor) {
+                offlineCtx = new OfflineCtor(1, 44100, 44100);
+                return offlineCtx;
+            }
+            const AudioCtor = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtor) {
+                offlineCtx = new AudioCtor();
+                return offlineCtx;
+            }
+            return null;
+        };
+
+        for (let i = 0; i < count; i++) {
+            const mediaRec = await App.idbCache.get(draftAssetKey(projId, 'media', i)).catch(() => null);
+            if (mediaRec && !mediaRec.deleted && mediaRec.buffer && sceneRows[i]) {
+                try {
+                    const file = new File([mediaRec.buffer], mediaRec.name || `scene-${i + 1}`, {
+                        type: mediaRec.mimeType || (mediaRec.isVideo ? 'video/mp4' : 'image/png')
+                    });
+                    await loadVisualFileIntoSlot(file, i, { skipPersist: true });
+                    restored++;
+                } catch (_) {}
+            }
+            const audioRec = await App.idbCache.get(draftAssetKey(projId, 'audio', i)).catch(() => null);
+            if (audioRec && !audioRec.deleted && audioRec.buffer && sceneRows[i]) {
+                try {
+                    const ctxD = getDecodeCtx();
+                    if (ctxD) {
+                        const file = new File([audioRec.buffer], audioRec.name || `voice-${i + 1}.wav`, {
+                            type: audioRec.mimeType || 'audio/wav'
+                        });
+                        await loadAudioFileIntoSlot(file, i, ctxD, { skipPersist: true });
+                        restored++;
+                    }
+                } catch (_) {}
+            }
+        }
+        if (restored > 0) {
+            renderVisualMediaSlots();
+            redrawStagePreview();
+        }
+        return restored;
     }
 
     function renderTimelineSceneChips() {
@@ -777,6 +916,7 @@
                 signal: abortCtrl.signal
             });
 
+            currentProjectId = `proj_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
             currentTitle = pack.title || topic;
             currentHeadline = pack.headline || currentTitle;
             currentSubheadline = pack.subheadline || '';
@@ -828,13 +968,14 @@
                     return {
                         text: line,
                         voiceRole,
+                        keyframePrompt: '',
                         visualPrompt: pack.visualPrompts?.[i] || '',
                         duration: estDur
                     };
                 });
             } else if (pack.visualPrompts?.[0]) {
                 clearAllFlowSlots();
-                if (!sceneRows[0]) sceneRows[0] = { text: currentHeadline, voiceRole: 'narrator', visualPrompt: '', duration: 4 };
+                if (!sceneRows[0]) sceneRows[0] = { text: currentHeadline, voiceRole: 'narrator', keyframePrompt: '', visualPrompt: '', duration: 4 };
                 sceneRows[0].visualPrompt = pack.visualPrompts[0];
             }
 
@@ -843,6 +984,7 @@
             renderVisualMediaSlots();
             renderTimelineSceneChips();
             redrawStagePreview();
+            persistActiveDraft();
             const sourceNote = pack.sources?.length ? ` (đã kiểm chứng ${pack.sources.length} nguồn Google)` : '';
             setStudioProgress(100, `Đã tạo xong gói ${fmt.label}: "${currentTitle}"${sourceNote}!`, 'done');
             setStep(2, { scroll: true });
@@ -1167,12 +1309,16 @@
                 signal: promptAbortCtrl.signal
             });
             items.forEach((it, idx) => {
-                if (sceneRows[idx]) sceneRows[idx].visualPrompt = it?.veoPrompt || sceneRows[idx].visualPrompt;
+                if (sceneRows[idx]) {
+                    if (it?.keyframePrompt) sceneRows[idx].keyframePrompt = it.keyframePrompt;
+                    if (it?.veoPrompt) sceneRows[idx].visualPrompt = it.veoPrompt;
+                }
             });
             renderVisualMediaSlots();
+            persistActiveDraft();
             const adv = document.getElementById('st-advanced-visual-details');
             if (adv) adv.open = true;
-            App.toast.show(`Đã sinh ${items.length} Prompt Google Flow chuẩn ${currentAspectRatio}!`);
+            App.toast.show(`Đã sinh ${items.length} bộ Prompt Ảnh gốc + Motion Google Flow chuẩn ${currentAspectRatio}!`);
         } catch (err) {
             if (err.name !== 'AbortError') App.toast.show(err.message || 'Không sinh được prompt Flow.', 'warning');
         } finally {
@@ -1205,6 +1351,7 @@
             sceneRows.push({
                 text: `Bạn đã từng gặp tình huống này chưa? Hãy bình luận bên dưới, thả tim và bấm Follow ${channelName} để đón xem video mới nhé. Tạm biệt và hẹn gặp lại!`,
                 voiceRole: sceneRows[sceneRows.length - 1]?.voiceRole || 'narrator',
+                keyframePrompt: '',
                 visualPrompt: '',
                 duration: 4.5
             });
@@ -1215,6 +1362,7 @@
             renderSceneRowsDOM();
             renderVisualMediaSlots();
             renderTimelineSceneChips();
+            persistActiveDraft();
         }
     }
 
@@ -1241,7 +1389,7 @@
         abortCtrl = new AbortController();
         const signal = abortCtrl.signal;
 
-        const ttsEngine = document.getElementById('st-tts-engine')?.value || 'live-4';
+        const ttsEngine = document.getElementById('st-tts-engine')?.value || 'vi-local';
         const defaultVoice = document.getElementById('st-voice')?.value || 'Aoede';
         const visualStyle = document.getElementById('st-visual-style')?.value || 'ai-layered-2d';
         const subStyle = document.getElementById('st-subtitles')?.value || 'brand-yellow';
@@ -1256,16 +1404,16 @@
                 if (flow2OptBox) flow2OptBox.classList.remove('hidden');
                 setStep(3, { scroll: true });
                 setStudioProgress(0, 'Chưa có clip Google Flow — hãy chọn 1 trong 2 Option ngay ở Mục 3.', 'error');
-                App.toast.show('Chọn 1 trong 2 Option ở Mục 3: Mở Google Flow lấy clip HOẶC 1-click đổi sang Hoạt hình 2D AI!', 'warning', { duration: 5500 });
+                App.toast.show('Chọn 1 trong 2 Option ở Mục 3: Mở Google Flow lấy clip HOẶC 1-click dựng luôn Explainer Pro ($0)!', 'warning', { duration: 5500 });
                 return;
             }
 
             const allUploadedAudioReady = sceneRows.every((_, idx) => Boolean(flowSlots[idx]?.audioBuffer));
             const needsCloudKey = !allUploadedAudioReady && ttsEngine !== 'voicebox' && ttsEngine !== 'vi-local';
-            const hasCloudKey = Boolean(App.store.getState().apiKey?.trim() || App.store.getState().proxyUrl?.trim());
+            const hasCloudKey = Boolean(App.geminiApi?.hasGeminiAuth?.() || App.store.getState().apiKey?.trim() || App.store.getState().proxyUrl?.trim());
             if (needsCloudKey && !hasCloudKey) {
-                setStudioProgress(0, 'Chưa nhập Gemini API Key — hãy chọn Voicebox Local, tải file giọng .WAV từ Voicebox hoặc cài Gemini Key.', 'error');
-                App.toast.show('Hãy chọn "Voicebox Local", tải file giọng .WAV từ Voicebox ở Mục 3, hoặc nhập Gemini Key.', 'warning', {
+                setStudioProgress(0, 'Chưa có Gemini API Key — hãy chọn Tiếng Việt Vercel ($0), tải file giọng .WAV hoặc cài Gemini Key.', 'error');
+                App.toast.show('Hãy chọn "Tiếng Việt Vercel ($0)", tải file giọng .WAV ở Mục 3, hoặc nhập Gemini Key.', 'warning', {
                     actionLabel: 'Cài Key',
                     onAction: () => App.spaRouter?.navigate?.('brand')
                 });
@@ -1286,9 +1434,9 @@
                 : defaultVoice;
 
             setStudioProgress(20, allUploadedAudioReady
-                ? 'Đang khớp giọng đọc .WAV từ Voicebox vào từng cảnh...'
+                ? 'Đang khớp giọng đọc riêng vào từng cảnh...'
                 : ttsEngine === 'vi-local'
-                    ? 'Đang tổng hợp giọng Tiếng Việt Neural Local ($0)...'
+                    ? 'Đang tổng hợp giọng Tiếng Việt Neural ($0) + WordBoundary...'
                     : ttsEngine === 'voicebox'
                         ? 'Đang gọi Voicebox Local AI tổng hợp giọng đọc...'
                         : 'Đang gọi AI tổng hợp giọng đọc thật (ưu tiên cache IndexedDB)...');
@@ -1308,6 +1456,7 @@
                 }
             });
             const buffers = ttsRes.buffers || [];
+            const wordTimingsList = Array.isArray(ttsRes.wordTimings) ? ttsRes.wordTimings : [];
             const hasRealFlags = Array.isArray(ttsRes.hasReal) ? ttsRes.hasReal : buffers.map(Boolean);
             const spokenTexts = ttsRes.spokenTexts || sceneRows.map((r) => r.text);
             const lastTtsErr = ttsRes.errorReason || '';
@@ -1326,7 +1475,7 @@
                 );
             }
 
-            setStudioProgress(65, 'Đang đồng bộ hình ảnh 2D / Flow khớp từng giây giọng nói...');
+            setStudioProgress(65, 'Đang đồng bộ hình ảnh / Flow khớp từng mili-giây giọng nói...');
             const channelName = String(App.brandKit?.getActiveProfile?.()?.channelName || 'Chuyện Gì Cũng Kể').trim();
             const cueHistory = { recentLayouts: [], recentBackdrops: [], recentProps: [], prevCast: '', isLastScene: false };
             const builtScenes = sceneRows.map((row, idx) => {
@@ -1362,6 +1511,7 @@
                     voiceRole: row.voiceRole,
                     duration: dur,
                     audioBuffer: buf,
+                    wordTimings: wordTimingsList[idx] || null,
                     playbackRate: speedRate,
                     speechRate: speedRate,
                     visualStyle: slot.videoEl || slot.imageObj ? 'photo' : visualStyle,
@@ -1380,12 +1530,13 @@
             });
 
             const hasAnyTextAuth = Boolean(
+                App.geminiApi?.hasGeminiAuth?.() ||
                 App.store.getState().apiKey?.trim() ||
                 App.store.getState().proxyUrl?.trim() ||
                 App.store.getState().openaiKey?.trim()
             );
 
-            if (visualStyle === 'ai-cartoon' && (App.store.getState().apiKey?.trim() || App.store.getState().proxyUrl?.trim())) {
+            if (visualStyle === 'ai-cartoon' && hasCloudKey) {
                 const needPrompts = builtScenes.some((sc, idx) => !flowSlots[idx]?.imageObj && !sc.visualPrompt);
                 if (needPrompts && App.geminiApi?.generateCartoonVisualPrompts) {
                     setStudioProgress(72, 'Đang viết prompt hoạt hình Nano Banana...');
@@ -1479,16 +1630,22 @@
 
             App.mediaEngine.setScenes(builtScenes, currentTitle || texts[0]);
 
-            // Save draft to recentProjects
+            // Save draft to recentProjects & active draft
             App.store.saveRecentProject({
+                id: ensureProjectId(),
                 title: currentTitle || texts[0],
+                format: currentFormat,
+                aspectRatio: currentAspectRatio,
                 scenes: sceneRows.map((r) => r.text),
+                visualPrompts: sceneRows.map((r) => r.visualPrompt || ''),
+                keyframePrompts: sceneRows.map((r) => r.keyframePrompt || ''),
                 visualStyle,
                 voice: defaultVoice,
                 bgm: bgmStyle,
                 hashtags: currentHashtags,
                 duration: Math.round(App.mediaEngine.getTotalDuration())
             });
+            persistActiveDraft();
 
             renderTimelineSceneChips();
             setStudioProgress(100, `Hoàn tất ${realCount}/${sceneRows.length} cảnh với 100% giọng & hình ảnh AI! Thời lượng ${formatTimeMMSS(App.mediaEngine.getTotalDuration())}.`, 'done');
@@ -1735,7 +1892,7 @@
         App.toast.show(`Đã đưa "${currentTitle}" vào Lịch 2×6 lúc ${nextSlot.replace('T', ' ')}!`);
     }
 
-    function openPayloadFromStore(payload = {}) {
+    function openPayloadFromStore(payload = {}, { skipPersist = false, targetStep = 2 } = {}) {
         App.mediaEngine.stopPlayback?.({ resetToZero: true });
         App.mediaEngine.setScenes?.([], '');
         clearAllFlowSlots();
@@ -1745,31 +1902,50 @@
         currentSlideIdx = 0;
         renderHooksBox();
 
+        currentProjectId = payload.id || `proj_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
         if (payload.title) currentTitle = payload.title;
         if (payload.headline) currentHeadline = payload.headline;
         else currentHeadline = currentTitle;
-        currentSubheadline = payload.cta || '';
-        currentPostText = payload.body || '';
+        currentSubheadline = payload.subheadline ?? payload.cta ?? '';
+        if (payload.badgeText) currentBadgeText = payload.badgeText;
+        currentPostText = payload.postText ?? payload.body ?? '';
         if (payload.hashtags) currentHashtags = payload.hashtags;
         if (payload.format && CONTENT_FORMATS[payload.format]) {
             applyContentFormat(payload.format);
         } else if (payload.aspectRatio) {
             applyAspectRatioAndStage(payload.aspectRatio, { redraw: false });
         }
+        const vsEl = document.getElementById('st-visual-style');
+        if (vsEl && payload.visualStyle) vsEl.value = payload.visualStyle;
+        const ttsEl = document.getElementById('st-tts-engine');
+        if (ttsEl && payload.ttsEngine) ttsEl.value = payload.ttsEngine;
+
         if (Array.isArray(payload.scenes) && payload.scenes.length > 0) {
-            sceneRows = payload.scenes.map((t) => ({
-                text: String(t || '').trim(),
-                voiceRole: /\[Mèo\]/i.test(t) ? 'cat' : 'narrator',
-                visualPrompt: '',
-                duration: 4.5
-            }));
+            sceneRows = payload.scenes.map((item, idx) => {
+                const isObj = item && typeof item === 'object';
+                const t = isObj ? String(item.text || '').trim() : String(item || '').trim();
+                const inferredRole = /\[Mèo\]/i.test(t) ? 'cat' : /\[Nam\]/i.test(t) ? 'male' : /\[Nữ\]/i.test(t) ? 'female' : 'narrator';
+                return {
+                    text: t,
+                    voiceRole: (isObj && item.voiceRole) || inferredRole,
+                    keyframePrompt: (isObj && item.keyframePrompt) || payload.keyframePrompts?.[idx] || '',
+                    visualPrompt: (isObj && item.visualPrompt) || payload.visualPrompts?.[idx] || '',
+                    duration: (isObj && Number(item.duration)) || 5.0
+                };
+            });
             renderSceneRowsDOM();
             renderVisualMediaSlots();
+            renderTimelineSceneChips();
+            restoreSlotAssetsForProject(currentProjectId, sceneRows.length).then((cnt) => {
+                if (cnt > 0) {
+                    App.toast.show(`Đã khôi phục ${cnt} file media/giọng đã nạp từ bộ nhớ máy!`, 'info');
+                }
+            });
         }
         const titleEl = document.getElementById('st-title-input');
         if (titleEl) titleEl.value = currentTitle;
         const topicEl = document.getElementById('st-topic-input');
-        if (topicEl) topicEl.value = currentTitle;
+        if (topicEl && currentTitle) topicEl.value = currentTitle;
         const headEl = document.getElementById('st-headline-input');
         if (headEl) headEl.value = currentHeadline;
         const subEl = document.getElementById('st-subheadline-input');
@@ -1779,7 +1955,8 @@
         const capEl = document.getElementById('st-social-caption');
         if (capEl) capEl.value = [currentPostText, currentHashtags].filter(Boolean).join('\n\n');
 
-        setStep(2);
+        if (!skipPersist) persistActiveDraft();
+        setStep(targetStep, { scroll: targetStep !== 1 });
         redrawStagePreview();
         App.spaRouter?.navigate?.('studio');
     }
@@ -1833,6 +2010,12 @@
         const providerSel = document.getElementById('st-ai-provider');
         if (providerSel) providerSel.value = App.store.getState().aiProvider || 'auto';
         setStep(1, { scroll: false });
+
+        // Restore active weekly draft + uploaded IndexedDB clips/audio if present on reload
+        const savedDraft = App.utils?.safeStorage?.get?.(DRAFT_STORAGE_KEY, null);
+        if (savedDraft && (savedDraft.title || (Array.isArray(savedDraft.scenes) && savedDraft.scenes.length > 0))) {
+            openPayloadFromStore(savedDraft, { skipPersist: true, targetStep: 1 });
+        }
 
         App.brandKit?.subscribe?.((prof) => {
             renderPersonaSelector();
@@ -2050,6 +2233,7 @@
         document.getElementById('st-title-input')?.addEventListener('input', (e) => {
             currentTitle = e.target.value;
             debouncedPostRedraw();
+            debouncedPersistDraft();
         });
         document.getElementById('st-headline-input')?.addEventListener('input', (e) => {
             currentHeadline = e.target.value;
@@ -2057,6 +2241,7 @@
                 currentSlides[currentSlideIdx].headline = currentHeadline;
             }
             debouncedPostRedraw();
+            debouncedPersistDraft();
         });
         document.getElementById('st-subheadline-input')?.addEventListener('input', (e) => {
             currentSubheadline = e.target.value;
@@ -2064,6 +2249,7 @@
                 currentSlides[currentSlideIdx].subheadline = currentSubheadline;
             }
             debouncedPostRedraw();
+            debouncedPersistDraft();
         });
         document.getElementById('st-post-text-input')?.addEventListener('input', (e) => {
             currentPostText = e.target.value;
@@ -2072,6 +2258,7 @@
                 debouncedPostRedraw();
             }
             debouncedMeterUpdate();
+            debouncedPersistDraft();
         });
 
         document.getElementById('st-scenes-list')?.addEventListener('input', (e) => {
@@ -2080,12 +2267,14 @@
             const idx = Number(ta.dataset.sceneText);
             if (sceneRows[idx]) sceneRows[idx].text = ta.value;
             debouncedMeterUpdate();
+            debouncedPersistDraft();
         });
         document.getElementById('st-scenes-list')?.addEventListener('change', (e) => {
             const sel = e.target.closest('select[data-scene-role]');
             if (!sel) return;
             const idx = Number(sel.dataset.sceneRole);
             if (sceneRows[idx]) sceneRows[idx].voiceRole = sel.value;
+            debouncedPersistDraft();
         });
         document.getElementById('st-scenes-list')?.addEventListener('click', (e) => {
             const rm = e.target.closest('button[data-remove-scene]');
@@ -2099,6 +2288,7 @@
             renderVisualMediaSlots();
             renderTimelineSceneChips();
             redrawStagePreview();
+            persistActiveDraft();
         });
         document.getElementById('btn-st-open-paste')?.addEventListener('click', () => {
             const box = document.getElementById('st-paste-script-box');
@@ -2123,6 +2313,7 @@
                 App.toast.show('Không tách được cảnh nào từ nội dung vừa dán — hãy kiểm tra lại JSON hoặc mỗi dòng 1 câu thoại.', 'warning');
                 return;
             }
+            currentProjectId = `proj_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
             if (parsed.title) {
                 currentTitle = parsed.title;
                 const titleIn = document.getElementById('st-title-input');
@@ -2153,26 +2344,24 @@
             }
 
             if (parsed.lines.length > 0) {
+                clearAllFlowSlots();
                 sceneRows = parsed.lines.slice(0, MAX_SCENES).map((line, i) => {
                     const m = line.match(/^\[([^\]]+)\]/);
                     let voiceRole = 'narrator';
                     if (m && /mèo/i.test(m[1])) voiceRole = 'cat';
                     else if (m && /nam/i.test(m[1])) voiceRole = 'male';
                     else if (m && /nữ/i.test(m[1])) voiceRole = 'female';
-                    if (visualStyle === 'explainer-pro' && motionCue && App.explainerTemplates?.pickLayoutForScene && !slot.videoEl && !slot.imageObj) {
-                    motionCue.layout = App.explainerTemplates.pickLayoutForScene(sceneText, idx);
-                }
-
-                return {
+                    return {
                         text: line,
                         voiceRole,
+                        keyframePrompt: '',
                         visualPrompt: parsed.visualPrompts?.[i] || '',
-                        duration: 4.0
+                        duration: 5.0
                     };
                 });
                 flowSlots = new Array(sceneRows.length).fill(null).map(() => ({}));
             } else if (parsed.visualPrompts?.[0]) {
-                if (!sceneRows[0]) sceneRows[0] = { text: currentHeadline, voiceRole: 'cat', visualPrompt: '', duration: 4.0 };
+                if (!sceneRows[0]) sceneRows[0] = { text: currentHeadline, voiceRole: 'cat', keyframePrompt: '', visualPrompt: '', duration: 5.0 };
                 sceneRows[0].visualPrompt = parsed.visualPrompts[0];
             }
 
@@ -2181,6 +2370,7 @@
             renderTimelineSceneChips();
             updateDurationMeterUI();
             redrawStagePreview();
+            persistActiveDraft();
             document.getElementById('st-paste-script-box')?.classList.add('hidden');
             const summaryMsg = parsed.lines.length > 0
                 ? `Đã nạp ${sceneRows.length} cảnh${parsed.visualPrompts?.filter(Boolean).length ? ' + Prompt Google Flow' : ''} từ ChatGPT!`
@@ -2189,17 +2379,18 @@
         });
         document.getElementById('btn-st-add-scene')?.addEventListener('click', () => {
             if (sceneRows.length >= MAX_SCENES) return App.toast.show(`Tối đa ${MAX_SCENES} cảnh.`, 'warning');
-            sceneRows.push({ text: '', voiceRole: 'cat', visualPrompt: '', duration: 4.0 });
+            sceneRows.push({ text: '', voiceRole: 'cat', keyframePrompt: '', visualPrompt: '', duration: 5.0 });
             flowSlots.push({});
             renderSceneRowsDOM();
             renderVisualMediaSlots();
             renderTimelineSceneChips();
+            persistActiveDraft();
         });
         document.getElementById('btn-st-safety-check')?.addEventListener('click', async () => {
             const texts = sceneRows.map((r) => r.text).filter(Boolean);
             const rawCombined = `${texts.join(' ')} ${currentPostText}`.trim();
             const localReport = App.geminiApi.quickLocalPolicyScan?.(rawCombined);
-            const hasAuth = Boolean(App.store.getState().apiKey?.trim() || App.store.getState().proxyUrl?.trim() || App.store.getState().openaiKey?.trim());
+            const hasAuth = Boolean(App.geminiApi?.hasGeminiAuth?.() || App.store.getState().apiKey?.trim() || App.store.getState().proxyUrl?.trim() || App.store.getState().openaiKey?.trim());
             const box = document.getElementById('st-audit-box');
             if (!hasAuth || texts.length === 0) {
                 if (localReport?.flags?.length) {
@@ -2253,6 +2444,7 @@
                 });
                 renderSceneRowsDOM();
                 renderTimelineSceneChips();
+                persistActiveDraft();
                 box.classList.add('hidden');
                 App.toast.show('Đã áp dụng kịch bản an toàn chính sách & chuẩn fact-check!');
             }
@@ -2303,12 +2495,33 @@
             }
         });
         document.getElementById('st-visual-slots-list')?.addEventListener('input', (e) => {
+            const kfTa = e.target.closest('textarea[data-keyframe-prompt-idx]');
+            if (kfTa) {
+                const idx = Number(kfTa.dataset.keyframePromptIdx);
+                if (sceneRows[idx]) sceneRows[idx].keyframePrompt = kfTa.value;
+                debouncedPersistDraft();
+                return;
+            }
             const ta = e.target.closest('textarea[data-flow-prompt-idx]');
             if (!ta) return;
             const idx = Number(ta.dataset.flowPromptIdx);
             if (sceneRows[idx]) sceneRows[idx].visualPrompt = ta.value;
+            debouncedPersistDraft();
         });
         document.getElementById('st-visual-slots-list')?.addEventListener('click', async (e) => {
+            const cpKf = e.target.closest('button[data-slot-copy-keyframe]');
+            if (cpKf) {
+                const idx = Number(cpKf.dataset.slotCopyKeyframe);
+                const kfPrompt = buildVietnameseKeyframePrompt(sceneRows[idx], idx);
+                if (sceneRows[idx] && !sceneRows[idx].keyframePrompt) {
+                    sceneRows[idx].keyframePrompt = kfPrompt;
+                    renderVisualMediaSlots();
+                    persistActiveDraft();
+                }
+                await copyToClipboard(kfPrompt);
+                App.toast.show(`Đã copy Prompt Ảnh Gốc (Nano Banana) Cảnh ${idx + 1}!`);
+                return;
+            }
             const cp = e.target.closest('button[data-slot-copy]');
             if (cp) {
                 const idx = Number(cp.dataset.slotCopy);
@@ -2316,9 +2529,10 @@
                 if (sceneRows[idx] && (!sceneRows[idx].visualPrompt || !hasVietnameseText(sceneRows[idx].visualPrompt))) {
                     sceneRows[idx].visualPrompt = viPrompt;
                     renderVisualMediaSlots();
+                    persistActiveDraft();
                 }
                 await copyToClipboard(viPrompt);
-                App.toast.show(`Đã copy Prompt tiếng Việt Cảnh ${idx + 1}!`);
+                App.toast.show(`Đã copy Prompt Motion (Image-to-Video) Cảnh ${idx + 1}!`);
                 return;
             }
             const clr = e.target.closest('button[data-slot-clear]');
@@ -2326,6 +2540,7 @@
                 const idx = Number(clr.dataset.slotClear);
                 revokeSlotMediaUrl(flowSlots[idx]);
                 flowSlots[idx] = { ...(flowSlots[idx] || {}), imageObj: null, videoEl: null, url: '' };
+                removeSlotAssetFromIdb('media', idx);
                 renderVisualMediaSlots();
                 return;
             }
@@ -2333,6 +2548,7 @@
             if (clrAud) {
                 const idx = Number(clrAud.dataset.slotClearAudio);
                 flowSlots[idx] = { ...(flowSlots[idx] || {}), audioBuffer: null, audioName: '' };
+                removeSlotAssetFromIdb('audio', idx);
                 renderVisualMediaSlots();
             }
         });
@@ -2367,7 +2583,7 @@
             const files = Array.from(e.target.files || []).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
             if (files.length === 0) return;
             if (sceneRows.length === 0) {
-                files.forEach((_, idx) => sceneRows.push({ text: `Cảnh ${idx + 1}`, voiceRole: 'cat', visualPrompt: '', duration: 4.0 }));
+                files.forEach((_, idx) => sceneRows.push({ text: `Cảnh ${idx + 1}`, voiceRole: 'cat', keyframePrompt: '', visualPrompt: '', duration: 5.0 }));
                 renderSceneRowsDOM();
             }
             let loaded = 0;
@@ -2383,13 +2599,14 @@
             renderVisualMediaSlots();
             const adv = document.getElementById('st-advanced-visual-details');
             if (adv) adv.open = true;
-            App.toast.show(`Đã nạp ${loaded}/${files.length} clip/ảnh từ Google Flow vào Cảnh 1–${loaded}!`);
+            App.toast.show(`Đã nạp & lưu ${loaded}/${files.length} clip/ảnh từ Google Flow vào Cảnh 1–${loaded}!`);
         });
 
         document.getElementById('st-visual-style')?.addEventListener('change', (e) => {
             if (e.target.value !== 'google-flow') {
                 document.getElementById('st-flow-2options-box')?.classList.add('hidden');
             }
+            debouncedPersistDraft();
         });
         document.getElementById('btn-st-opt-open-flow')?.addEventListener('click', async () => {
             if (sceneRows.length === 0) {
@@ -2401,26 +2618,35 @@
             let updatedAny = false;
             const promptsText = sceneRows
                 .map((r, i) => {
+                    const kfPrompt = buildVietnameseKeyframePrompt(r, i);
                     const viPrompt = buildVietnameseFlowPrompt(r, i);
+                    if (!r.keyframePrompt) {
+                        r.keyframePrompt = kfPrompt;
+                        updatedAny = true;
+                    }
                     if (!r.visualPrompt || !hasVietnameseText(r.visualPrompt)) {
                         r.visualPrompt = viPrompt;
                         updatedAny = true;
                     }
-                    return `Cảnh ${i + 1}: ${viPrompt}`;
+                    return `Cảnh ${i + 1}:\n- Ảnh gốc (Nano Banana): ${kfPrompt}\n- Chuyển động (Veo I2V): ${viPrompt}`;
                 })
                 .filter(Boolean)
                 .join('\n\n');
-            if (updatedAny) renderVisualMediaSlots();
+            if (updatedAny) {
+                renderVisualMediaSlots();
+                persistActiveDraft();
+            }
             if (promptsText) await copyToClipboard(promptsText);
             if (typeof window.open === 'function') {
                 window.open('https://labs.google/fx/tools/flow', '_blank', 'noopener,noreferrer');
             }
-            App.toast.show('Đã copy Prompt TIẾNG VIỆT (có lời thoại & bối cảnh) và mở Google Flow! Tạo clip xong quay lại bấm "Tải nhiều Clip/Ảnh Flow".', 'info', { duration: 6000 });
+            App.toast.show('Đã copy Prompt Ảnh Gốc + Motion Google Flow ($0) và mở tab mới! Tạo clip xong quay lại nạp vào từng cảnh (được tự lưu trên máy).', 'info', { duration: 6500 });
         });
         document.getElementById('btn-st-opt-switch-2d')?.addEventListener('click', () => {
             const vsSel = document.getElementById('st-visual-style');
-            if (vsSel) vsSel.value = 'ai-layered-2d';
+            if (vsSel) vsSel.value = 'explainer-pro';
             document.getElementById('st-flow-2options-box')?.classList.add('hidden');
+            persistActiveDraft();
             handleBuildVideo();
         });
 

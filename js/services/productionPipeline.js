@@ -7,7 +7,60 @@
     'use strict';
 
     const App = (global.ReelsStudio = global.ReelsStudio || {});
-    const { cleanNarrationText } = App.utils;
+    const { cleanNarrationText, alignWordTimingsToWords } = App.utils;
+
+    /**
+     * Build standard UTF-8 .SRT subtitles aligned with scene durations and 5-word Reels chunks
+     * so creators can import directly into CapCut, Premiere, or TikTok/YouTube Studio.
+     */
+    function buildSrtFromScenes(scenes = []) {
+        if (!Array.isArray(scenes) || scenes.length === 0) return '';
+        const lines = [];
+        let cursor = 0;
+        let idx = 1;
+
+        scenes.forEach((sc) => {
+            const dur = Math.max(0.5, Number(sc?.duration) || 2.5);
+            const rawText = cleanNarrationText(sc?.text || '');
+            const words = rawText.split(/\s+/).filter(Boolean);
+            if (words.length === 0) {
+                cursor += dur;
+                return;
+            }
+            const chunkSize = 5;
+            const rate = Number(sc?.playbackRate || sc?.speechRate || 1.0) || 1.0;
+            const alignedWords = typeof alignWordTimingsToWords === 'function'
+                ? alignWordTimingsToWords(words, sc?.wordTimings, dur, rate)
+                : null;
+
+            const chunks = [];
+            for (let i = 0; i < words.length; i += chunkSize) {
+                const slice = words.slice(i, i + chunkSize);
+                const endIdx = Math.min(words.length - 1, i + slice.length - 1);
+                if (alignedWords && alignedWords[i] && alignedWords[endIdx]) {
+                    chunks.push({
+                        text: slice.join(' '),
+                        startOffset: alignedWords[i].startSec,
+                        endOffset: Math.max(alignedWords[i].startSec + 0.15, alignedWords[endIdx].endSec)
+                    });
+                } else {
+                    chunks.push({ text: slice.join(' '), startOffset: null, endOffset: null });
+                }
+            }
+
+            const activeSpan = dur * 0.94;
+            const chunkDur = activeSpan / Math.max(1, chunks.length);
+            chunks.forEach((ch, cIdx) => {
+                const start = cursor + (ch.startOffset !== null ? ch.startOffset : cIdx * chunkDur);
+                const end = cursor + (ch.endOffset !== null ? ch.endOffset : Math.max(0.15, (cIdx + 1) * chunkDur - 0.02));
+                lines.push(`${idx}\n${formatSrtTime(start)} --> ${formatSrtTime(Math.max(start + 0.12, end))}\n${ch.text}\n`);
+                idx++;
+            });
+            cursor += dur;
+        });
+
+        return lines.join('\n');
+    }
 
     /**
      * Hydrate raw SVG/dataUrl specs returned by geminiApi.generateLayeredAiScenes
@@ -85,42 +138,7 @@
         return `${p2(hrs)}:${p2(mins)}:${p2(secs)},${p3(ms)}`;
     }
 
-    /**
-     * Build standard UTF-8 .SRT subtitles aligned with scene durations and 5-word Reels chunks
-     * so creators can import directly into CapCut, Premiere, or TikTok/YouTube Studio.
-     */
-    function buildSrtFromScenes(scenes = []) {
-        if (!Array.isArray(scenes) || scenes.length === 0) return '';
-        const lines = [];
-        let cursor = 0;
-        let idx = 1;
 
-        scenes.forEach((sc) => {
-            const dur = Math.max(0.5, Number(sc?.duration) || 2.5);
-            const rawText = cleanNarrationText(sc?.text || '');
-            const words = rawText.split(/\s+/).filter(Boolean);
-            if (words.length === 0) {
-                cursor += dur;
-                return;
-            }
-            const chunkSize = 6;
-            const chunks = [];
-            for (let i = 0; i < words.length; i += chunkSize) {
-                chunks.push(words.slice(i, i + chunkSize).join(' '));
-            }
-            const activeSpan = dur * 0.94;
-            const chunkDur = activeSpan / Math.max(1, chunks.length);
-            chunks.forEach((chunkText, cIdx) => {
-                const start = cursor + cIdx * chunkDur;
-                const end = Math.max(start + 0.15, cursor + (cIdx + 1) * chunkDur - 0.02);
-                lines.push(`${idx}\n${formatSrtTime(start)} --> ${formatSrtTime(end)}\n${chunkText}\n`);
-                idx++;
-            });
-            cursor += dur;
-        });
-
-        return lines.join('\n');
-    }
 
     function downloadTextFile(filename, content, mimeType = 'text/plain;charset=utf-8') {
         const blob = new Blob([content], { type: mimeType });

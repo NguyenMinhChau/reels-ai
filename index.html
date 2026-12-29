@@ -432,10 +432,10 @@
 									</div>
 									<div class="flex flex-wrap gap-2">
 										<a href="https://labs.google/fx/tools/flow" target="_blank" rel="noopener noreferrer" class="h-9 px-3 rounded-xl bg-white dark:bg-[#12100e] border border-[#d6c9b2] dark:border-white/20 text-[11px] font-extrabold text-[#1c1917] dark:text-[#facc15] inline-flex items-center gap-1.5 hover:border-[#facc15]">
-											<i class="fa-solid fa-arrow-up-right-from-square"></i><span>Mở Google Flow</span>
+											<i class="fa-solid fa-arrow-up-right-from-square"></i><span>Mở Google Flow ($0 · 50cr/ngày)</span>
 										</a>
-										<button type="button" id="btn-st-gen-omni" class="h-9 px-3 rounded-xl xood-btn-primary text-[11px] font-black inline-flex items-center gap-1.5 cursor-pointer" title="Tạo clip video trực tiếp qua Gemini Omni 1.2 Flash API (Paid Tier)">
-											<i class="fa-solid fa-video"></i><span>AI Tạo Clip (Omni 1.2)</span>
+										<button type="button" id="btn-st-gen-omni" class="h-9 px-3 rounded-xl xood-btn-primary text-[11px] font-black inline-flex items-center gap-1.5 cursor-pointer" title="Tạo clip video trực tiếp qua Gemini Omni 1.2 Flash API (Yêu cầu Paid Tier)">
+											<i class="fa-solid fa-video"></i><span>AI Tạo Clip (Omni • Paid API)</span>
 										</button>
 										<label class="h-9 px-3 rounded-xl xood-btn-ink text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer">
 											<i class="fa-solid fa-film"></i><span>Tải nhiều Clip/Ảnh Flow</span>
@@ -446,10 +446,10 @@
 											<input type="file" id="st-upload-batch-audio" multiple accept="audio/*" class="hidden" />
 										</label>
 										<button type="button" id="btn-st-sync-local-renders" class="h-9 px-3 rounded-xl bg-white dark:bg-[#12100e] border border-[#d6c9b2] dark:border-white/20 text-[11px] font-bold text-[#1c1917] dark:text-[#facc15] inline-flex items-center gap-1.5 cursor-pointer hover:border-[#facc15]" title="Xuất brief & nạp video từ renders/ hoặc kiểm tra Voicebox qua Local Studio Server (npm start)">
-											<i class="fa-solid fa-plug text-[#ea580c]"></i><span>Cầu Nối Local</span>
+											<i class="fa-solid fa-plug text-[#ea580c]"></i><span>Cầu Nối Local (PC)</span>
 										</button>
-										<button type="button" id="btn-st-render-github-explainer" class="h-9 px-3 rounded-xl xood-btn-ink text-[11px] font-black inline-flex items-center gap-1.5 cursor-pointer" title="Render MP4 Three.js ACES-Filmic + Giọng Việt + -14 LUFS bằng engine doorlessai/explainer-video gốc trên máy">
-											<i class="fa-solid fa-clapperboard text-[#facc15]"></i><span>Render 3D GitHub (.MP4)</span>
+										<button type="button" id="btn-st-render-github-explainer" class="h-9 px-3 rounded-xl xood-btn-ink text-[11px] font-black inline-flex items-center gap-1.5 cursor-pointer" title="Render MP4 Three.js ACES-Filmic + Giọng Việt + -14 LUFS qua Local Studio Server trên PC/Mac">
+											<i class="fa-solid fa-clapperboard text-[#facc15]"></i><span>Render 3D PC (.MP4)</span>
 										</button>
 									</div>
 								</div>
@@ -457,14 +457,14 @@
 								<!-- 2-Option Selector shown when Google Flow Clips selected with 0 uploaded media -->
 								<div id="st-flow-2options-box" class="hidden p-3.5 rounded-2xl bg-[#fff4e6] dark:bg-[#2c1910] border-2 border-[#ea580c] space-y-2.5">
 									<div class="text-xs font-black text-[#c2410c] dark:text-[#fdba74]">
-										⚠️ Chưa có clip Google Flow — chọn nhanh 1 trong 2 hướng sau:
+										⚠️ Chưa có clip Google Flow — chọn nhanh 1 trong 2 hướng $0 sau:
 									</div>
 									<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
 										<button type="button" id="btn-st-opt-open-flow" class="h-10 px-3 rounded-xl xood-btn-ink text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer">
-											<i class="fa-solid fa-film"></i><span>1. Mở Google Flow + Copy Prompt</span>
+											<i class="fa-solid fa-film"></i><span>1. Mở Google Flow ($0) + Copy Prompt</span>
 										</button>
 										<button type="button" id="btn-st-opt-switch-2d" class="h-10 px-3 rounded-xl xood-btn-primary text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer">
-											<i class="fa-solid fa-wand-magic-sparkles"></i><span>2. Đổi sang Hoạt hình 2D AI &amp; Dựng luôn</span>
+											<i class="fa-solid fa-wand-magic-sparkles"></i><span>2. Dựng Luôn Explainer Pro ($0)</span>
 										</button>
 									</div>
 								</div>
@@ -473,9 +473,9 @@
 									<div class="min-w-0">
 										<label for="st-tts-engine" class="text-[11px] font-bold text-[#57534e] dark:text-[#d6c6ac] block mb-1">Engine Giọng Nói</label>
 										<select id="st-tts-engine" class="w-full h-10 px-2.5 rounded-xl border border-[#d6c9b2] dark:border-white/20 bg-white dark:bg-[#12100e] text-[#1c1917] dark:text-[#fffdf8] text-xs font-bold">
-											<option value="live-4" selected>⚡ Gemini 4 Live (WebSocket)</option>
-											<option value="vi-local">🇻🇳 Tiếng Việt Local (Edge Neural $0)</option>
-											<option value="voicebox">🖥️ Voicebox Local (Anh/Đa ngôn ngữ $0)</option>
+											<option value="vi-local" selected>🇻🇳 Tiếng Việt Vercel (Edge Neural $0)</option>
+											<option value="live-4">⚡ Gemini 4 Live (Cần API Key trực tiếp)</option>
+											<option value="voicebox">🖥️ Voicebox Local (PC/Bridge $0)</option>
 											<option value="tts-lite">🎙️ Gemini 3.8 TTS Flash-Lite</option>
 											<option value="tts-pro">🌟 Gemini 3.8 Flash TTS</option>
 										</select>
@@ -521,7 +521,7 @@
 											<option value="none">🔇 Chỉ Giọng Đọc</option>
 										</select>
 										<button type="button" id="btn-st-preview-bgm" class="h-9 px-3 rounded-xl bg-[#fff8dc] dark:bg-[#3a2f14] border border-[#facc15] text-xs font-bold text-[#1c1917] dark:text-[#fde047] cursor-pointer">Nghe Thử</button>
-										<button type="button" id="btn-st-gen-lyria" class="h-9 px-3 rounded-xl xood-btn-ink text-xs font-extrabold cursor-pointer" title="Tạo nhạc nền bản quyền sạch bằng Lyria 4 / Lyria 3 Clip (Paid Tier)">✨ Nhạc AI Lyria</button>
+										<button type="button" id="btn-st-gen-lyria" class="h-9 px-3 rounded-xl xood-btn-ink text-xs font-extrabold cursor-pointer" title="Tạo nhạc nền bản quyền sạch bằng Lyria 4 / Lyria 3 Clip (Yêu cầu Paid Tier)">✨ Nhạc AI Lyria (Paid)</button>
 										<label class="h-9 px-3 rounded-xl border border-[#d6c6ac] dark:border-white/20 bg-white dark:bg-[#1e1a16] text-xs font-bold text-[#1c1917] dark:text-[#fffdf8] inline-flex items-center cursor-pointer">
 											+ Tải MP3/WAV
 											<input type="file" id="st-upload-bgm" accept="audio/*" class="hidden" />

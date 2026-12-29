@@ -39,13 +39,16 @@
 
     function updateHeaderStatus() {
         const st = App.store.getState();
-        const hasKey = Boolean(st.apiKey?.trim() || st.proxyUrl?.trim());
+        const hasClientKey = Boolean(st.apiKey?.trim() || st.proxyUrl?.trim());
+        const hasVercelProxy = !hasClientKey && Boolean(App.geminiApi?.isRemoteHttpOrigin?.());
         const badge = document.getElementById('spa-api-badge');
         if (badge) {
-            badge.className = hasKey
+            const isReady = hasClientKey || hasVercelProxy;
+            badge.className = isReady
                 ? 'h-8 px-3 rounded-full bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-300 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1.5 cursor-pointer'
                 : 'h-8 px-3 rounded-full bg-[#fff4e6] dark:bg-[#2a1c12] border border-[#fdba74] text-[11px] font-bold text-[#ea580c] inline-flex items-center gap-1.5 cursor-pointer';
-            badge.innerHTML = `<span class="w-2 h-2 rounded-full ${hasKey ? 'bg-emerald-500' : 'bg-[#ea580c]'}"></span><span>${hasKey ? 'API Key OK' : 'Cài API Key'}</span>`;
+            const label = hasClientKey ? 'API Key OK' : hasVercelProxy ? 'Vercel $0 Ready' : 'Cài API Key';
+            badge.innerHTML = `<span class="w-2 h-2 rounded-full ${isReady ? 'bg-emerald-500' : 'bg-[#ea580c]'}"></span><span>${label}</span>`;
         }
 
         const viewPct = Math.min(100, Math.round(((st.userGoals?.views || 0) / GOAL_TARGETS.VIEWS) * 100));

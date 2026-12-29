@@ -1,7 +1,10 @@
 from http.server import BaseHTTPRequestHandler
 import asyncio
+import base64
+import inspect
 import io
 import json
+import re
 import edge_tts
 
 ALLOWED_VI_VOICES = {
@@ -9,21 +12,55 @@ ALLOWED_VI_VOICES = {
     'vi-VN-NamMinhNeural',
 }
 
+RATE_RX = re.compile(r'^[+-]\d{1,2}%$')
 
-async def synth_vi_mp3(text: str, voice: str) -> bytes:
+
+def create_communicate(text: str, voice: str, rate: str):
+    kwargs = {}
+    try:
+        sig = inspect.signature(edge_tts.Communicate.__init__)
+        if 'boundary' in sig.parameters:
+            kwargs['boundary'] = 'WordBoundary'
+        if 'rate' in sig.parameters and rate and rate != '+0%':
+            kwargs['rate'] = rate
+    except Exception:
+        kwargs['boundary'] = 'WordBoundary'
+    try:
+        return edge_tts.Communicate(text, voice, **kwargs)
+    except TypeError:
+        return edge_tts.Communicate(text, voice)
+
+
+async def synth_vi_tts(text: str, voice: str, rate: str = '+0%'):
     last_err = None
     for attempt in range(2):
         try:
-            comm = edge_tts.Communicate(text, voice)
+            comm = create_communicate(text, voice, rate)
             buf = io.BytesIO()
+            word_timings = []
+
             async def _collect():
                 async for chunk in comm.stream():
-                    if chunk.get('type') == 'audio' and chunk.get('data'):
+                    ctype = chunk.get('type')
+                    if ctype == 'audio' and chunk.get('data'):
                         buf.write(chunk['data'])
-            await asyncio.wait_for(_collect(), timeout=12.0)
+                    elif ctype == 'WordBoundary':
+                        w_text = str(chunk.get('text') or '').strip()
+                        offset_ticks = int(chunk.get('offset') or 0)
+                        dur_ticks = int(chunk.get('duration') or 0)
+                        if w_text:
+                            start_sec = round(offset_ticks / 10_000_000.0, 3)
+                            end_sec = round((offset_ticks + max(dur_ticks, 500_000)) / 10_000_000.0, 3)
+                            word_timings.append({
+                                'text': w_text,
+                                'startSec': start_sec,
+                                'endSec': max(start_sec + 0.05, end_sec)
+                            })
+
+            await asyncio.wait_for(_collect(), timeout=14.0)
             data = buf.getvalue()
             if len(data) >= 64:
-                return data
+                return data, word_timings
         except Exception as exc:
             last_err = exc
             if attempt == 0:
@@ -51,10 +88,21 @@ class handler(BaseHTTPRequestHandler):
             voice = payload.get('voice')
             if voice not in ALLOWED_VI_VOICES:
                 voice = 'vi-VN-HoaiMyNeural'
+            raw_rate = str(payload.get('rate') or '+0%').strip()
+            rate = raw_rate if RATE_RX.match(raw_rate) else '+0%'
+            want_json = str(payload.get('format') or '').lower() == 'json'
 
-            audio_bytes = asyncio.run(synth_vi_mp3(text, voice))
+            audio_bytes, word_timings = asyncio.run(synth_vi_tts(text, voice, rate))
             if len(audio_bytes) < 64:
                 return self._send_json(502, {'error': 'Edge TTS trả về âm thanh rỗng.'})
+
+            if want_json:
+                return self._send_json(200, {
+                    'audioBase64': base64.b64encode(audio_bytes).decode('ascii'),
+                    'mimeType': 'audio/mpeg',
+                    'voice': voice,
+                    'wordTimings': word_timings
+                })
 
             self.send_response(200)
             self.send_header('Content-Type', 'audio/mpeg')
