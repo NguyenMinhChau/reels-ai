@@ -1,11 +1,13 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "version": 2,
-  "installCommand": "true",
-  "buildCommand": "",
+  "framework": "vite",
+  "installCommand": "npm install",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
   "functions": {
     "api/**/*.py": {
-      "excludeFiles": "{assets/**,js/**,css/**,renders/**,scripts/**,.agents/**}"
+      "excludeFiles": "{public/**,src/**,dist/**,.agents/**,node_modules/**}"
     }
   },
   "rewrites": [

@@ -2,31 +2,57 @@ from http.server import BaseHTTPRequestHandler
 import asyncio
 import io
 import json
+import re
 import edge_tts
 
-ALLOWED_VI_VOICES = {
+ALLOWED_VOICES = {
     'vi-VN-HoaiMyNeural',
     'vi-VN-NamMinhNeural',
+    'en-US-AriaNeural',
+    'en-US-GuyNeural',
 }
 
 
-async def synth_vi_mp3(text: str, voice: str) -> bytes:
+def clamp_rate(raw_rate) -> str:
+    try:
+        val = float(raw_rate)
+    except Exception:
+        return '+0%'
+    pct = max(-35, min(50, round((val - 1.0) * 100)))
+    return f'+{pct}%' if pct >= 0 else f'{pct}%'
+
+
+def clamp_pitch(raw_pitch) -> str:
+    if isinstance(raw_pitch, str) and re.match(r'^[+-]?\d{1,2}Hz$', raw_pitch.strip()):
+        return raw_pitch.strip()
+    try:
+        hz = max(-20, min(20, int(raw_pitch)))
+        return f'+{hz}Hz' if hz >= 0 else f'{hz}Hz'
+    except Exception:
+        return '+0Hz'
+
+
+async def synth_mp3(text: str, voice: str, rate: str, pitch: str) -> bytes:
     last_err = None
-    for attempt in range(2):
+    # Keep exact voice, rate, and pitch across retries so narration never shifts mid-video
+    attempts = [(voice, rate, pitch), (voice, rate, pitch)]
+    for idx, (v, r, p) in enumerate(attempts):
         try:
-            comm = edge_tts.Communicate(text, voice)
+            comm = edge_tts.Communicate(text, v, rate=r, pitch=p)
             buf = io.BytesIO()
+
             async def _collect():
                 async for chunk in comm.stream():
                     if chunk.get('type') == 'audio' and chunk.get('data'):
                         buf.write(chunk['data'])
+
             await asyncio.wait_for(_collect(), timeout=12.0)
             data = buf.getvalue()
             if len(data) >= 64:
                 return data
         except Exception as exc:
             last_err = exc
-            if attempt == 0:
+            if idx < len(attempts) - 1:
                 await asyncio.sleep(0.35)
     raise last_err or RuntimeError('Edge TTS returned empty audio')
 
@@ -49,10 +75,12 @@ class handler(BaseHTTPRequestHandler):
             if not text:
                 return self._send_json(400, {'error': 'Thiếu nội dung lời thoại.'})
             voice = payload.get('voice')
-            if voice not in ALLOWED_VI_VOICES:
+            if voice not in ALLOWED_VOICES:
                 voice = 'vi-VN-HoaiMyNeural'
+            rate = clamp_rate(payload.get('rate', 1.0))
+            pitch = clamp_pitch(payload.get('pitch', 0))
 
-            audio_bytes = asyncio.run(synth_vi_mp3(text, voice))
+            audio_bytes = asyncio.run(synth_mp3(text, voice, rate, pitch))
             if len(audio_bytes) < 64:
                 return self._send_json(502, {'error': 'Edge TTS trả về âm thanh rỗng.'})
 

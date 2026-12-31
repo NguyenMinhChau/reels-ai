@@ -1,22 +1,41 @@
 {
-  "name": "chuyen-gi-cung-ke-studio",
-  "version": "2.0.0",
+  "name": "reelflow-studio",
+  "version": "3.0.0",
   "private": true,
-  "description": "Local Studio Server & Voicebox/Explainer-Video bridge for Chuyện Gì Cũng Kể",
+  "type": "module",
+  "description": "All-in-One Social Video Creation Studio (Open Generative AI + VoiceStudio + OpenSEO + Cap + OpenWhispr)",
   "scripts": {
-    "start": "node scripts/local-studio-server.mjs",
-    "tunnel": "bash scripts/start-tunnel.sh",
-    "bridge:start": "bash scripts/bridge-daemon.sh start",
-    "bridge:status": "bash scripts/bridge-daemon.sh status",
-    "bridge:stop": "bash scripts/bridge-daemon.sh stop",
-    "voicebox": "bash scripts/start-voicebox.sh",
-    "setup:local": "bash scripts/setup-local-engines.sh",
-    "check": "for f in js/*.js js/services/*.js js/ui/*.js api/*.mjs scripts/*.mjs; do node --check \"$f\" || exit 1; done"
+    "start": "vite",
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@radix-ui/react-dialog": "^1.1.15",
+    "@radix-ui/react-select": "^2.2.6",
+    "@radix-ui/react-slider": "^1.3.6",
+    "@radix-ui/react-switch": "^1.2.6",
+    "@radix-ui/react-tabs": "^1.1.13",
+    "@radix-ui/react-tooltip": "^1.2.8",
+    "clsx": "^2.1.1",
+    "idb-keyval": "^6.2.2",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "tailwind-merge": "^3.3.0",
+    "zustand": "^5.0.5"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.7",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.4.1",
+    "tailwindcss": "^4.1.7",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
   },
   "engines": {
     "node": ">=20.0.0"
-  },
-  "devDependencies": {
-    "ffmpeg-static": "^5.3.0"
   }
 }

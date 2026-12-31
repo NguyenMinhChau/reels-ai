@@ -1,4 +1,8 @@
 node_modules/
+dist/
 renders/
 .vercel/
+.env
+.env.local
 .DS_Store
+tsconfig.tsbuildinfo
