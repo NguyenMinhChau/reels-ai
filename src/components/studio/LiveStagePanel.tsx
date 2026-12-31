@@ -34,7 +34,7 @@ import {
   exportSlidesZip,
   exportVideoRecording
 } from '@/services/exportEngine';
-import { generateSceneImage } from '@/services/aiClient';
+import { generateSceneArtworksBatch, generateSceneImage } from '@/services/aiClient';
 import { mediaRegistry } from '@/services/mediaRegistry';
 import {
   audioBufferToWavBlob,
@@ -479,13 +479,28 @@ export const LiveStagePanel: React.FC = () => {
       }
 
       let aiImagesAdded = 0;
-      let imageQuotaLimited = false;
-      const canGenImg = autoVisuals && Boolean(capabilities.geminiConfigured || geminiKey.trim());
+      let aiArtAdded = 0;
+      const canAi = autoVisuals && Boolean(capabilities.geminiConfigured || geminiKey.trim());
+      const missingArtworkScenes = scenes.filter((sc) => !sc.mediaUrl && !sc.aiArtwork);
+      if (canAi && missingArtworkScenes.length > 0) {
+        setProgressPct(66);
+        setProgressLabel(`AI đang vẽ hoạt cảnh khớp kịch bản (${missingArtworkScenes.length} cảnh)...`);
+        try {
+          const artMap = await generateSceneArtworksBatch(missingArtworkScenes, title);
+          for (const [id, art] of Object.entries(artMap)) {
+            updateScene(id, { aiArtwork: art });
+            aiArtAdded++;
+          }
+        } catch {
+          // Keep dynamic fallback illustrator if artwork batch skips
+        }
+      }
+
       const missingMedia = scenes.filter((sc) => !sc.mediaUrl);
-      if (canGenImg && missingMedia.length > 0) {
+      if (canAi && missingMedia.length > 0 && aiArtAdded === 0) {
         for (let m = 0; m < missingMedia.length; m++) {
           const sc = missingMedia[m];
-          setProgressPct(62 + Math.round(((m + 0.5) / missingMedia.length) * 35));
+          setProgressPct(75 + Math.round(((m + 0.5) / missingMedia.length) * 22));
           setProgressLabel(`Đang vẽ ảnh minh họa AI (${m + 1}/${missingMedia.length})...`);
           try {
             const prompt = sc.visualPrompt?.trim() || sc.text;
@@ -500,7 +515,6 @@ export const LiveStagePanel: React.FC = () => {
           } catch (imgErr) {
             const msg = imgErr instanceof Error ? imgErr.message : '';
             if (/429|quota|giới hạn|limit/i.test(msg)) {
-              imageQuotaLimited = true;
               break;
             }
           }
@@ -512,10 +526,10 @@ export const LiveStagePanel: React.FC = () => {
       bumpBuildVersion();
       showToast(
         aiImagesAdded > 0
-          ? `Đã dựng giọng đồng bộ & tự vẽ ${aiImagesAdded} ảnh minh họa AI!`
-          : imageQuotaLimited
-            ? 'Đã dựng xong giọng đọc & hoạt họa nhân vật khớp lời nói (ảnh AI Bitmap tạm chạm quota).'
-            : 'Đã dựng xong giọng đọc & hoạt họa nhân vật theo lời nói!',
+          ? `Đã dựng giọng đồng bộ & vẽ ${aiImagesAdded} ảnh minh họa AI!`
+          : aiArtAdded > 0
+            ? `Đã dựng giọng đồng bộ & AI thiết kế ${aiArtAdded} hoạt cảnh riêng theo từng câu thoại!`
+            : 'Đã dựng xong giọng đọc đồng bộ & hoạt họa theo lời nói!',
         'success'
       );
       setTimeout(() => startPlayback(0), 120);
@@ -532,18 +546,55 @@ export const LiveStagePanel: React.FC = () => {
     if (scenes.length === 0) return;
     unlockMobileAudioSync();
     stopAudio();
-    const hasAnyVoice = scenes.some((sc) => mediaRegistry.audioBuffers.has(sc.id));
-    if (!hasAnyVoice) {
-      showToast('Lưu ý: Bạn chưa bấm "Dựng Giọng & Video" nên video xuất ra chỉ có nhạc nền.', 'warning');
-    }
     setExporting(true);
     setBusyTask('exporting-video');
     setProgressPct(2);
-    setProgressLabel(`Đang kết xuất video ${exportQuality}...`);
+    setProgressLabel(`Đang chuẩn bị âm thanh & xuất video ${exportQuality}...`);
 
     try {
+      // Auto-synthesize voice before export if any scene is missing speech audio
+      const allVoiceReady = scenes.every((sc) => Boolean(sc.audioUrl) && mediaRegistry.audioBuffers.has(sc.id));
+      if (!allVoiceReady) {
+        if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+          audioCtxRef.current = new AudioContext();
+        }
+        const audioCtx = audioCtxRef.current;
+        await audioCtx.resume();
+        try {
+          const { engineUsed, results } = await synthesizeVideoVoiceBatch({
+            scenes,
+            preferredEngine: ttsEngine,
+            viVoice,
+            geminiVoice,
+            emotion: voiceEmotion,
+            rate: speechRate,
+            audioCtx,
+            onSceneProgress: (idx, total) => {
+              setProgressPct(2 + Math.round(((idx + 0.5) / Math.max(1, total)) * 20));
+              setProgressLabel(`Đang tổng hợp giọng trước khi xuất (${idx + 1}/${total})...`);
+            }
+          });
+          for (const item of results) {
+            mediaRegistry.audioBuffers.set(item.sceneId, item.buffer);
+            const dur = Math.round(item.buffer.duration * 100) / 100;
+            updateScene(item.sceneId, {
+              audioUrl: item.audioUrl,
+              audioDurationSec: dur,
+              durationSec: dur,
+              speechProgressLut: item.speechProgressLut
+            });
+          }
+          if (engineUsed !== ttsEngine) {
+            useStudioStore.setState({ ttsEngine: engineUsed });
+          }
+        } catch {
+          showToast('Chưa tổng hợp được giọng nói — video sẽ xuất kèm nhạc nền.', 'warning');
+        }
+      }
+
+      const freshScenes = useStudioStore.getState().scenes;
       const { blob, ext } = await exportVideoRecording({
-        scenes,
+        scenes: freshScenes,
         audioBuffers: mediaRegistry.audioBuffers,
         assets: mediaRegistry.assets,
         aspectRatio,

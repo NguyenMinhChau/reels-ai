@@ -33,6 +33,42 @@ export type ToneStyle = 'viral' | 'story' | 'comedy' | 'drama' | 'educational';
 
 export type CameraPreset = 'auto' | 'closeup' | 'wide-cinematic' | 'dolly-zoom' | 'golden-hour' | 'neon-night';
 
+export interface SceneArtworkElement {
+  kind: 'glow' | 'rect' | 'roundedRect' | 'circle' | 'ellipse' | 'polygon' | 'line' | 'character' | 'symbol' | 'badge';
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  r?: number;
+  rx?: number;
+  ry?: number;
+  x2?: number;
+  y2?: number;
+  points?: Array<[number, number]>;
+  color?: string;
+  color2?: string;
+  opacity?: number;
+  strokeWidth?: number;
+  text?: string;
+  scale?: number;
+  rotate?: number;
+  mood?: 'confident' | 'happy' | 'stressed' | 'surprised' | 'thinking' | 'celebrate';
+  pose?: 'standing' | 'pointing' | 'running' | 'cheering' | 'sitting';
+  isMale?: boolean;
+  shirtColor?: string;
+  hairColor?: string;
+  anim?: 'none' | 'bob' | 'float' | 'pulse' | 'sway' | 'spin' | 'slideLeft' | 'slideRight' | 'rise';
+  revealAt?: number;
+}
+
+export interface AiSceneArtwork {
+  bgTop: string;
+  bgBottom: string;
+  glow?: string;
+  ambiance?: 'none' | 'rain' | 'snow' | 'sparkles' | 'hearts' | 'speed' | 'leaves';
+  elements: SceneArtworkElement[];
+}
+
 export interface SceneItem {
   id: string;
   text: string;
@@ -44,6 +80,7 @@ export interface SceneItem {
   audioUrl?: string;
   audioDurationSec?: number;
   speechProgressLut?: number[];
+  aiArtwork?: AiSceneArtwork;
   motionType?: 'zoomIn' | 'zoomOut' | 'panLeft' | 'panRight';
 }
 

@@ -26,6 +26,7 @@ import { LiveStagePanel } from './LiveStagePanel';
 import { FORMAT_META, cn, getEffectiveSceneDuration } from '@/lib/utils';
 import {
   enhanceFullScriptPack,
+  generateSceneArtworksBatch,
   generateSceneImage,
   generateSceneVideoClip,
   generateScriptPack,
@@ -129,11 +130,15 @@ const SceneRowCard = memo<SceneCardProps>(
               </span>
             )}
 
-            {scene.mediaUrl && (
+            {scene.mediaUrl ? (
               <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 text-[10px] font-semibold">
                 {scene.mediaKind === 'video' ? '🎬 Clip AI' : '🖼️ Ảnh'}
               </span>
-            )}
+            ) : scene.aiArtwork ? (
+              <span className="px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-600 dark:text-violet-300 text-[10px] font-semibold">
+                🎨 Hoạt cảnh AI
+              </span>
+            ) : null}
           </div>
 
           <div className="flex items-center gap-1 flex-wrap">
@@ -204,7 +209,8 @@ const SceneRowCard = memo<SceneCardProps>(
               text: val,
               durationSec: Math.max(2.2, Math.round((wc / 2.6) * 10) / 10),
               audioUrl: undefined,
-              audioDurationSec: undefined
+              audioDurationSec: undefined,
+              aiArtwork: undefined
             });
           }}
           placeholder="Nhập lời thoại cảnh này..."
@@ -456,7 +462,8 @@ export const StudioWorkspace: React.FC = () => {
         visualPrompt: polished.visualPrompt,
         durationSec: polished.durationSec,
         audioUrl: undefined,
-        audioDurationSec: undefined
+        audioDurationSec: undefined,
+        aiArtwork: undefined
       });
       bumpBuildVersion();
       showToast(`Đã viết lại Cảnh ${index + 1} sắc nét & cuốn hút hơn!`, 'success');
@@ -525,30 +532,27 @@ export const StudioWorkspace: React.FC = () => {
     if (scenes.length === 0) return;
     setBatchGenerating(true);
     setBusyTask('generating-image');
-    let currentAnchor = anchorImageUrl;
-    let done = 0;
     try {
-      for (const sc of scenes) {
-        if (sc.mediaUrl) {
-          if (!currentAnchor && sc.mediaKind === 'image') currentAnchor = sc.mediaUrl;
-          continue;
-        }
-        setGeneratingSceneId(sc.id);
-        setGeneratingKind('image');
-        const scIdx = scenes.findIndex((x) => x.id === sc.id);
-        const dataUrl = await generateSceneImage(sc.visualPrompt.trim() || sc.text, aspectRatio, {
-          cameraPreset,
-          anchorImageUrl: currentAnchor,
-          sceneIndex: scIdx
-        });
-        await mediaRegistry.loadImageForKey(sc.id, dataUrl);
-        updateScene(sc.id, { mediaUrl: dataUrl, mediaKind: 'image' });
-        done++;
-        bumpBuildVersion();
+      // 1. Always generate bespoke AI-directed Canvas artworks matching exact script & dialogue ($0, ~2.7s)
+      const artMap = await generateSceneArtworksBatch(scenes, title);
+      let artCount = 0;
+      for (const [id, art] of Object.entries(artMap)) {
+        updateScene(id, { aiArtwork: art });
+        artCount++;
       }
-      showToast(`Đã vẽ đồng bộ ${done} ảnh AI giữ nhất quán nhân vật!`, 'success');
+      bumpBuildVersion();
+      if (artCount > 0) {
+        showToast(`AI đã thiết kế ${artCount} hoạt cảnh Canvas riêng khớp từng câu thoại!`, 'success');
+      } else {
+        showToast('AI chưa trả về hoạt cảnh mới.', 'warning');
+      }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Dừng vẽ hàng loạt.', 'warning');
+      const msg = err instanceof Error ? err.message : 'Chưa vẽ được hoạt cảnh AI.';
+      const isAuthErr = /401|403|api key|pin|chưa cấu hình/i.test(msg);
+      showToast(msg, 'warning', isAuthErr ? {
+        actionLabel: 'Kiểm tra AI',
+        onAction: () => setSettingsOpen(true)
+      } : undefined);
     } finally {
       setBatchGenerating(false);
       setGeneratingSceneId(null);
@@ -759,7 +763,7 @@ export const StudioWorkspace: React.FC = () => {
                   </Button>
                   <Button variant="outline" size="xs" loading={batchGenerating} onClick={handleBatchGenerateImages}>
                     <ImagePlus className="w-3.5 h-3.5 text-indigo-500" />
-                    <span>Vẽ AI Tất Cả</span>
+                    <span>Vẽ Hoạt Cảnh AI</span>
                   </Button>
                   <Button variant="outline" size="xs" onClick={() => setPasteOpen(true)}>
                     <ClipboardPaste className="w-3.5 h-3.5" />

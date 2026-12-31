@@ -1,4 +1,5 @@
-import type { SceneItem, VisualStyle } from '@/types/studio';
+import type { AiSceneArtwork, SceneArtworkElement, SceneItem, VisualStyle } from '@/types/studio';
+import { hashString } from '@/lib/utils';
 
 export type SceneSetting =
   | 'cafe'
@@ -890,11 +891,265 @@ function drawEverydayProp(
   ctx.restore();
 }
 
+function drawAmbianceParticles(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  ambiance: AiSceneArtwork['ambiance'],
+  t: number
+): void {
+  if (!ambiance || ambiance === 'none') return;
+  ctx.save();
+  if (ambiance === 'rain') {
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.45)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 24; i++) {
+      const rx = ((i * 67 + t * 140) % (W + 40)) - 20;
+      const ry = ((i * 89 + t * 520) % (H * 0.82));
+      ctx.beginPath();
+      ctx.moveTo(rx, ry);
+      ctx.lineTo(rx - 6, ry + 18);
+      ctx.stroke();
+    }
+  } else if (ambiance === 'speed') {
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 12; i++) {
+      const lx = ((i * 113 - t * 420) % W + W) % W;
+      const ly = H * (0.08 + ((i * 19) % 68) * 0.01);
+      ctx.beginPath();
+      ctx.moveTo(lx, ly);
+      ctx.lineTo(lx + 46, ly);
+      ctx.stroke();
+    }
+  } else if (ambiance === 'sparkles' || ambiance === 'snow') {
+    for (let i = 0; i < 18; i++) {
+      const px = ((i * 73 + Math.sin(t + i) * 18) % W + W) % W;
+      const py =
+        ambiance === 'snow'
+          ? ((i * 59 + t * 48) % (H * 0.8))
+          : H * (0.08 + ((i * 29) % 66) * 0.01) + Math.cos(t * 2 + i) * 8;
+      ctx.fillStyle = ambiance === 'snow' ? 'rgba(255,255,255,0.75)' : `rgba(253, 224, 71, ${0.35 + 0.5 * Math.abs(Math.sin(t * 3 + i))})`;
+      ctx.beginPath();
+      ctx.arc(px, py, ambiance === 'snow' ? 3 : 2 + (i % 3), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (ambiance === 'hearts' || ambiance === 'leaves') {
+    ctx.font = '18px "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const icon = ambiance === 'hearts' ? '❤️' : '🍃';
+    for (let i = 0; i < 8; i++) {
+      const px = ((i * 109 + Math.sin(t * 1.6 + i) * 20) % W + W) % W;
+      const py =
+        ambiance === 'hearts'
+          ? H * 0.78 - ((i * 77 + t * 42) % (H * 0.65))
+          : ((i * 77 + t * 48) % (H * 0.75));
+      ctx.globalAlpha = 0.75;
+      ctx.fillText(icon, px, py);
+    }
+  }
+  ctx.restore();
+}
+
+function renderAiSceneArtwork(params: {
+  ctx: CanvasRenderingContext2D;
+  W: number;
+  H: number;
+  artwork: AiSceneArtwork;
+  t: number;
+  spokenProgress: number;
+}): void {
+  const { ctx, W, H, artwork, t, spokenProgress } = params;
+
+  // 1. Custom AI backdrop gradient + ambient radial glow
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, artwork.bgTop || '#0f172a');
+  grad.addColorStop(1, artwork.bgBottom || '#1e1b4b');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  if (artwork.glow) {
+    const g = ctx.createRadialGradient(W * 0.5, H * 0.35, 10, W * 0.5, H * 0.35, W * 0.7);
+    g.addColorStop(0, `${artwork.glow}55`);
+    g.addColorStop(1, 'transparent');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  drawAmbianceParticles(ctx, W, H, artwork.ambiance, t);
+
+  const isSpeaking = spokenProgress > 0.02 && spokenProgress < 0.97;
+  const talkingIntensity = isSpeaking ? 0.35 + 0.65 * Math.abs(Math.sin(t * 15)) : 0.05;
+
+  // 2. Render every AI-composed element in exact layer order
+  const pxX = (v = 50) => (v / 100) * W;
+  const pxY = (v = 50) => (v / 100) * H;
+
+  for (let idx = 0; idx < artwork.elements.length; idx++) {
+    const el: SceneArtworkElement = artwork.elements[idx];
+    const revealAt = Math.max(0, Math.min(0.9, el.revealAt ?? 0));
+    const pop = el.revealAt && el.revealAt > 0
+      ? easeOutBack(Math.max(0, Math.min(1, (spokenProgress - revealAt) / 0.16 + 0.05)))
+      : 1;
+    if (pop <= 0.03) continue;
+
+    let dx = 0;
+    let dy = 0;
+    let sc = pop * (el.scale ?? 1);
+    let rot = (el.rotate ?? 0) * (Math.PI / 180);
+
+    switch (el.anim) {
+      case 'bob':
+        dy = Math.sin(t * 3.8 + idx) * 6;
+        break;
+      case 'float':
+        dy = Math.sin(t * 2.2 + idx) * 8;
+        dx = Math.cos(t * 1.7 + idx) * 5;
+        break;
+      case 'pulse':
+        sc *= 1 + 0.06 * Math.sin(t * 4.5 + idx);
+        break;
+      case 'sway':
+        rot += Math.sin(t * 2.6 + idx) * 0.1;
+        break;
+      case 'spin':
+        rot += t * 1.5;
+        break;
+      case 'slideLeft':
+        dx = (1 - Math.min(1, pop)) * 60;
+        break;
+      case 'slideRight':
+        dx = -(1 - Math.min(1, pop)) * 60;
+        break;
+      case 'rise':
+        dy = (1 - Math.min(1, pop)) * 45;
+        break;
+      default:
+        break;
+    }
+
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, (el.opacity ?? 1) * Math.min(1, pop + 0.25)));
+
+    if (el.kind === 'polygon' && Array.isArray(el.points) && el.points.length >= 3) {
+      ctx.fillStyle = el.color || '#334155';
+      ctx.beginPath();
+      el.points.forEach(([px, py], pi) => {
+        if (pi === 0) ctx.moveTo(pxX(px) + dx, pxY(py) + dy);
+        else ctx.lineTo(pxX(px) + dx, pxY(py) + dy);
+      });
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      continue;
+    }
+
+    if (el.kind === 'line') {
+      const pts = el.points;
+      ctx.strokeStyle = el.color || '#94a3b8';
+      ctx.lineWidth = el.strokeWidth ?? 3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      if (pts && pts.length >= 2) {
+        ctx.moveTo(pxX(pts[0][0]) + dx, pxY(pts[0][1]) + dy);
+        for (let pi = 1; pi < pts.length; pi++) ctx.lineTo(pxX(pts[pi][0]) + dx, pxY(pts[pi][1]) + dy);
+      } else {
+        ctx.moveTo(pxX(el.x ?? 10) + dx, pxY(el.y ?? 50) + dy);
+        ctx.lineTo(pxX(el.x2 ?? 90) + dx, pxY(el.y2 ?? 50) + dy);
+      }
+      ctx.stroke();
+      ctx.restore();
+      continue;
+    }
+
+    const cx = pxX(el.x ?? 50) + dx;
+    const cy = pxY(el.y ?? 50) + dy;
+    ctx.translate(cx, cy);
+    if (rot !== 0) ctx.rotate(rot);
+
+    if (el.kind === 'glow') {
+      const rad = Math.max(12, ((el.r ?? 30) / 100) * Math.min(W, H) * sc);
+      const rg = ctx.createRadialGradient(0, 0, 2, 0, 0, rad);
+      rg.addColorStop(0, el.color || '#6366f1');
+      rg.addColorStop(1, 'transparent');
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.arc(0, 0, rad, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (el.kind === 'circle') {
+      const rad = Math.max(4, ((el.r ?? 12) / 100) * Math.min(W, H) * sc);
+      ctx.fillStyle = el.color || '#facc15';
+      ctx.beginPath();
+      ctx.arc(0, 0, rad, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (el.kind === 'ellipse') {
+      const rx = Math.max(4, ((el.rx ?? el.w ?? 16) / 100) * W * sc);
+      const ry = Math.max(4, ((el.ry ?? el.h ?? 10) / 100) * H * sc);
+      ctx.fillStyle = el.color || '#38bdf8';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (el.kind === 'rect' || el.kind === 'roundedRect') {
+      const bw = ((el.w ?? 30) / 100) * W * sc;
+      const bh = ((el.h ?? 16) / 100) * H * sc;
+      ctx.fillStyle = el.color || '#1e293b';
+      if (el.kind === 'roundedRect') {
+        rrect(ctx, -bw / 2, -bh / 2, bw, bh, el.r ?? 14);
+        ctx.fill();
+      } else {
+        ctx.fillRect(-bw / 2, -bh / 2, bw, bh);
+      }
+    } else if (el.kind === 'character') {
+      const mappedMood: CharacterMood =
+        el.mood === 'happy' || el.mood === 'celebrate'
+          ? 'celebrate'
+          : el.mood === 'stressed'
+            ? 'stressed'
+            : el.mood === 'surprised'
+              ? 'surprised'
+              : 'confident';
+      drawPersonCharacter({
+        ctx,
+        x: 0,
+        y: 0,
+        scale: (Math.min(W, H) / 460) * sc,
+        isMale: Boolean(el.isMale),
+        mood: mappedMood,
+        t: t + idx * 0.4,
+        talkingIntensity: talkingIntensity * (el.pose === 'pointing' || el.mood === 'happy' ? 1 : 0.7),
+        shirtColor: el.shirtColor || el.color || '#6366f1',
+        hairColor: el.hairColor || '#18181b'
+      });
+    } else if (el.kind === 'symbol' && el.text) {
+      const fontPx = Math.round(Math.min(W, H) * 0.11 * sc);
+      ctx.font = `${fontPx}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.shadowColor = 'rgba(0,0,0,0.35)';
+      ctx.shadowBlur = 14;
+      ctx.fillText(el.text, 0, 0);
+    } else if (el.kind === 'badge' && el.text) {
+      ctx.scale(sc, sc);
+      ctx.font = `800 ${Math.round(Math.max(13, W * 0.036))}px "Be Vietnam Pro", sans-serif`;
+      const bw = Math.min(W * 0.78, ctx.measureText(el.text).width + 28);
+      ctx.fillStyle = el.color || 'rgba(255,255,255,0.95)';
+      rrect(ctx, -bw / 2, -20, bw, 40, 14);
+      ctx.fill();
+      ctx.fillStyle = el.color2 || '#09090b';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(el.text, 0, 1);
+    }
+
+    ctx.restore();
+  }
+}
+
 /**
- * Full-canvas illustrated storytelling engine combining:
- * 1. Contextual real-world backdrop (cafe, street, office, home, nature, shop, studio)
- * 2. Expressive talking character(s) synced to speech energy
- * 3. Everyday life objects matching spoken nouns + floating callout bubble
+ * Full-canvas illustrated storytelling engine:
+ * - Renders bespoke AI-directed Canvas composition (`scene.aiArtwork`) directly derived from script & dialogue when present
+ * - Falls back to varied dynamic life-scene compositions + matched everyday symbols when offline/unbuilt
  */
 export function drawIllustratedStoryScene(params: {
   ctx: CanvasRenderingContext2D;
@@ -910,8 +1165,23 @@ export function drawIllustratedStoryScene(params: {
   visualStyle: VisualStyle;
 }): void {
   const { ctx, W, H, scene, sceneIdx, totalScenes, currentTime, spokenProgress, palette, visualStyle } = params;
+
+  if (scene?.aiArtwork && scene.aiArtwork.elements?.length > 0) {
+    renderAiSceneArtwork({
+      ctx,
+      W,
+      H,
+      artwork: scene.aiArtwork,
+      t: currentTime,
+      spokenProgress
+    });
+    return;
+  }
+
   const isLight = visualStyle === 'minimal-swiss';
   const plan = analyzeIllustratedScene(scene, sceneIdx, totalScenes);
+  const textHash = parseInt(hashString(`${scene?.text || ''}:${sceneIdx}`), 36) || sceneIdx;
+  const layoutVariant = textHash % 3;
 
   // Determine live talking mouth intensity (high while voice is active 0.04..0.95)
   const isSpeaking = spokenProgress > 0.02 && spokenProgress < 0.97;
@@ -919,11 +1189,19 @@ export function drawIllustratedStoryScene(params: {
 
   // 1. Real-world stage environment backdrop
   drawLifeBackdrop(ctx, W, H, plan.setting, currentTime, palette, isLight);
+  if (/mưa|rain/.test((scene?.text || '').toLowerCase())) {
+    drawAmbianceParticles(ctx, W, H, 'rain', currentTime);
+  } else if (/tim|yêu|follow|cảm ơn/.test((scene?.text || '').toLowerCase())) {
+    drawAmbianceParticles(ctx, W, H, 'hearts', currentTime);
+  } else if (/nhanh|giây|tốc độ|lướt/.test((scene?.text || '').toLowerCase())) {
+    drawAmbianceParticles(ctx, W, H, 'speed', currentTime);
+  }
 
   const stageCy = H > W ? H * 0.50 : H * 0.52;
   const charScale = Math.min(W, H) / 480;
 
-  // 2. Character(s) staged prominently on screen
+  // 2. Character(s) staged dynamically with hash-varied position & facing
+  const charX = layoutVariant === 1 ? W * 0.68 : layoutVariant === 2 ? W * 0.5 : W * 0.30;
   if (plan.mood === 'dialogue') {
     drawPersonCharacter({
       ctx,
@@ -953,31 +1231,38 @@ export function drawIllustratedStoryScene(params: {
   } else {
     drawPersonCharacter({
       ctx,
-      x: W * 0.34,
+      x: charX,
       y: stageCy + 8,
-      scale: charScale * 1.15,
+      scale: charScale * (layoutVariant === 2 ? 1.05 : 1.15),
       isMale: plan.isMalePrimary,
       mood: plan.mood,
       t: currentTime,
       talkingIntensity,
       shirtColor: sceneIdx % 2 === 0 ? palette.accent : palette.accent2,
-      hairColor: '#18181b'
+      hairColor: '#18181b',
+      flipX: layoutVariant === 1
     });
   }
 
   // 3. Real everyday objects matching the words spoken, popping in smoothly
   const propSpots =
-    plan.mood === 'dialogue'
+    plan.mood === 'dialogue' || layoutVariant === 2
       ? [
           { x: W * 0.5, y: H * 0.26, sz: Math.min(W, H) * 0.14 },
           { x: W * 0.18, y: H * 0.28, sz: Math.min(W, H) * 0.11 },
           { x: W * 0.82, y: H * 0.28, sz: Math.min(W, H) * 0.11 }
         ]
-      : [
-          { x: W * 0.72, y: H * 0.34, sz: Math.min(W, H) * 0.16 },
-          { x: W * 0.78, y: H * 0.54, sz: Math.min(W, H) * 0.13 },
-          { x: W * 0.54, y: H * 0.22, sz: Math.min(W, H) * 0.12 }
-        ];
+      : layoutVariant === 1
+        ? [
+            { x: W * 0.28, y: H * 0.34, sz: Math.min(W, H) * 0.16 },
+            { x: W * 0.22, y: H * 0.54, sz: Math.min(W, H) * 0.13 },
+            { x: W * 0.48, y: H * 0.22, sz: Math.min(W, H) * 0.12 }
+          ]
+        : [
+            { x: W * 0.72, y: H * 0.34, sz: Math.min(W, H) * 0.16 },
+            { x: W * 0.78, y: H * 0.54, sz: Math.min(W, H) * 0.13 },
+            { x: W * 0.54, y: H * 0.22, sz: Math.min(W, H) * 0.12 }
+          ];
 
   plan.props.forEach((prop, idx) => {
     const triggerAt = idx * 0.22;

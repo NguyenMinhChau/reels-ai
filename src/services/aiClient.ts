@@ -1,5 +1,6 @@
 import { useStudioStore } from '@/store/useStudioStore';
 import type {
+  AiSceneArtwork,
   AspectRatio,
   CameraPreset,
   CarouselSlide,
@@ -7,6 +8,7 @@ import type {
   ContentFormat,
   KeywordOpportunity,
   PlatformCaptions,
+  SceneArtworkElement,
   SceneItem,
   ServerCapabilities,
   ToneStyle
@@ -14,6 +16,7 @@ import type {
 import { FORMAT_META } from '@/lib/utils';
 
 const GEMINI_TEXT_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'] as const;
+const GEMINI_FAST_ARTWORK_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash'] as const;
 const GEMINI_IMAGE_MODELS = ['gemini-nano-banana-2.1', 'gemini-3.1-flash-image'] as const;
 const GEMINI_VIDEO_MODEL = 'gemini-omni-1.2-flash';
 
@@ -165,35 +168,38 @@ function parseDataUrl(dataUrl: string): { mimeType: string; base64: string } | n
 
 async function callStructuredAi<T>(
   prompt: string,
-  opts?: { signal?: AbortSignal; useSearch?: boolean }
+  opts?: { signal?: AbortSignal; useSearch?: boolean; fastFirst?: boolean }
 ): Promise<T> {
   const { aiProvider, geminiKey, openaiKey, capabilities } = useStudioStore.getState();
   const headers = buildAuthHeaders();
+  const modelsOrder = opts?.fastFirst ? GEMINI_FAST_ARTWORK_MODELS : GEMINI_TEXT_MODELS;
 
   const tryGemini = async () => {
     let lastErr: Error | null = null;
-    for (const model of GEMINI_TEXT_MODELS) {
-      const interRes = await fetch('/api/gemini?sub=interactions', {
-        method: 'POST',
-        headers,
-        signal: opts?.signal,
-        body: JSON.stringify({
-          model,
-          input: prompt,
-          ...(opts?.useSearch ? { tools: [{ type: 'google_search' }] } : {}),
-          response_format: {
-            type: 'text',
-            mime_type: 'application/json'
-          }
-        })
-      });
-      if (interRes.ok) {
-        const data = (await interRes.json()) as InteractionResponse;
-        const text = extractTextFromGeminiResponse(data);
-        if (text) return extractJsonBlock<T>(text);
-      } else if (interRes.status === 401 || interRes.status === 403) {
-        const errJson = await interRes.json().catch(() => ({}));
-        throw new Error(errJson?.error?.message || `Gemini HTTP ${interRes.status}`);
+    for (const model of modelsOrder) {
+      if (!opts?.fastFirst) {
+        const interRes = await fetch('/api/gemini?sub=interactions', {
+          method: 'POST',
+          headers,
+          signal: opts?.signal,
+          body: JSON.stringify({
+            model,
+            input: prompt,
+            ...(opts?.useSearch ? { tools: [{ type: 'google_search' }] } : {}),
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json'
+            }
+          })
+        });
+        if (interRes.ok) {
+          const data = (await interRes.json()) as InteractionResponse;
+          const text = extractTextFromGeminiResponse(data);
+          if (text) return extractJsonBlock<T>(text);
+        } else if (interRes.status === 401 || interRes.status === 403) {
+          const errJson = await interRes.json().catch(() => ({}));
+          throw new Error(errJson?.error?.message || `Gemini HTTP ${interRes.status}`);
+        }
       }
 
       const gcRes = await fetch(`/api/gemini?sub=models/${model}:generateContent`, {
@@ -390,16 +396,86 @@ Yêu cầu bắt buộc:
     visualPrompt: String(sl.visualPrompt || '').trim()
   }));
 
+  const scenesWithArt =
+    scenes.length > 0 ? await attachArtworksToScenes(scenes, String(raw.title || params.topic).trim(), params.signal) : scenes;
+
   return {
     title: String(raw.title || params.topic).trim(),
     headline: String(raw.headline || raw.title || params.topic).trim(),
     subheadline: String(raw.subheadline || '').trim(),
     hooks: Array.isArray(raw.hooks) ? raw.hooks.map(String).filter(Boolean).slice(0, 4) : [],
-    scenes,
+    scenes: scenesWithArt,
     slides,
     postText: String(raw.postText || '').trim(),
     hashtags: String(raw.hashtags || '#reels #tiktok #ai').trim()
   };
+}
+
+export async function generateSceneArtworksBatch(
+  scenes: SceneItem[],
+  title: string,
+  signal?: AbortSignal
+): Promise<Record<string, AiSceneArtwork>> {
+  if (scenes.length === 0) return {};
+  const sceneLines = scenes
+    .map((s, i) => `Cảnh ${i + 1} (${s.voiceRole}): Thoại="${s.text}" | Gợi ý hình="${s.visualPrompt || ''}"`)
+    .join('\n');
+
+  const prompt = `Bạn là Đạo diễn Mỹ thuật & Hoạt họa 2D. Dựa vào ĐÚNG lời thoại và kịch bản từng cảnh dưới đây, hãy thiết kế ${scenes.length} khung cảnh minh họa 2D hoàn toàn KHÁC NHAU (tuyệt đối KHÔNG lặp lại bố cục, màu nền hay cùng 1 kiểu nhân vật đứng yên).
+Tiêu đề dự án: "${title}"
+Danh sách cảnh:
+${sceneLines}
+
+Quy tắc thiết kế Canvas (tọa độ chuẩn hóa x: 0..100 từ trái sang phải, y: 0..84 vùng sân khấu phía trên phụ đề):
+- Mỗi cảnh có "bgTop", "bgBottom", "glow" (mã hex hài hòa, mỗi cảnh 1 tone sáng/tối/nóng/lạnh khác nhau khớp tâm trạng thoại), "ambiance" ("none"|"rain"|"snow"|"sparkles"|"hearts"|"speed"|"leaves").
+- Mỗi cảnh có 8–14 "elements" xếp lớp từ nền ra trước:
+  1. Nền & cảnh vật: "glow" (x,y,r,color), "polygon" (points:[[x,y],...],color — núi, mái nhà, tòa nhà, sóng biển, đường phố, bàn ghế), "roundedRect" (x,y,w,h,r,color — mặt đất, bàn, cửa sổ, màn hình), "circle" (x,y,r,color — mặt trời, trăng, đèn), "line" (x,y,x2,y2,color,strokeWidth).
+  2. Nhân vật ("character"): chỉ thêm nếu cảnh có con người/nhân vật, đặt ở vị trí/tỷ lệ khác nhau theo từng cảnh (x:20..80, y:40..66, scale:0.75..1.25, isMale:true|false, mood:"confident"|"happy"|"stressed"|"surprised"|"thinking"|"celebrate", pose:"standing"|"pointing"|"running"|"cheering"|"sitting", shirtColor, anim).
+  3. Đồ vật, sinh vật, món ăn, phương tiện đời thực ("symbol"): dùng emoji sắc nét cỡ lớn (ví dụ 🍜 🛵 🌧️ 🏠 🐶 🐱 ✈️ 🚗 ☕ 💻 📱 💰 🏥 🎓 ⚽ 🎨 🛍️ 🌴 🌊 🔥 ❤️ 💡 ⏰ 🎉 📚 📸), x:15..85, y:18..68, scale:1.3..2.8, revealAt:0..0.75 (khớp thứ tự từ xuất hiện trong câu thoại!), anim:"bob"|"float"|"pulse"|"sway"|"spin"|"slideLeft"|"slideRight"|"rise".
+  4. Thẻ nhấn ngắn ("badge"): tối đa 1-2 thẻ từ khóa/con số đắt giá nhất trong câu (text tối đa 16 ký tự, x, y, color, revealAt).
+
+Trả về duy nhất JSON:
+{"artworks": [{"bgTop":"#hex","bgBottom":"#hex","glow":"#hex","ambiance":"sparkles","elements":[...]}]}`;
+
+  interface RawArtworkRes {
+    artworks?: Array<{
+      bgTop?: string;
+      bgBottom?: string;
+      glow?: string;
+      ambiance?: AiSceneArtwork['ambiance'];
+      elements?: SceneArtworkElement[];
+    }>;
+  }
+
+  const raw = await callStructuredAi<RawArtworkRes>(prompt, { signal, fastFirst: true });
+  const list = Array.isArray(raw.artworks) ? raw.artworks : [];
+  const result: Record<string, AiSceneArtwork> = {};
+  scenes.forEach((sc, idx) => {
+    const a = list[idx];
+    if (a && Array.isArray(a.elements) && a.elements.length > 0) {
+      result[sc.id] = {
+        bgTop: String(a.bgTop || '#0f172a'),
+        bgBottom: String(a.bgBottom || '#1e1b4b'),
+        glow: String(a.glow || '#6366f1'),
+        ambiance: a.ambiance || 'none',
+        elements: a.elements.slice(0, 18)
+      };
+    }
+  });
+  return result;
+}
+
+async function attachArtworksToScenes(
+  scenes: SceneItem[],
+  title: string,
+  signal?: AbortSignal
+): Promise<SceneItem[]> {
+  try {
+    const map = await generateSceneArtworksBatch(scenes, title, signal);
+    return scenes.map((sc) => (map[sc.id] ? { ...sc, aiArtwork: map[sc.id] } : sc));
+  } catch {
+    return scenes;
+  }
 }
 
 export async function enhanceFullScriptPack(params: {
@@ -439,7 +515,7 @@ Trả về JSON:
   const ts = Date.now();
   const list = Array.isArray(raw.scenes) ? raw.scenes.filter((s) => s?.text?.trim()) : [];
   if (list.length === 0) throw new Error('AI chưa trả về kịch bản nâng cấp.');
-  return list.map((s, idx) => {
+  const mapped = list.map((s, idx) => {
     const existing = params.scenes[idx];
     const text = String(s.text || '').trim();
     const wc = text.split(/\s+/).filter(Boolean).length;
@@ -455,6 +531,7 @@ Trả về JSON:
       mediaKind: existing?.mediaKind
     };
   });
+  return attachArtworksToScenes(mapped, params.title);
 }
 
 export async function rewriteSingleScene(params: {
