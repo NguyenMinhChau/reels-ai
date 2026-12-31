@@ -129,7 +129,7 @@ export function trimAudioSilence(buffer: AudioBuffer, audioCtx: AudioContext): A
  * share one smooth compressor & EQ bus instead of allocating per-scene chains.
  */
 export function createVoiceMasteringBus(
-  audioCtx: AudioContext,
+  audioCtx: BaseAudioContext,
   destination: AudioNode,
   enabled: boolean
 ): AudioNode {
@@ -143,7 +143,7 @@ export function createVoiceMasteringBus(
  * VoiceStudio Studio Mastering Chain: Warmth High-Shelf + Presence + Dynamics Compressor
  */
 export function connectWithMastering(
-  audioCtx: AudioContext,
+  audioCtx: BaseAudioContext,
   sourceNode: AudioNode,
   destination: AudioNode,
   enabled: boolean
@@ -815,31 +815,36 @@ function pcm16ToWavBlob(pcmBytes: Uint8Array, sampleRate = 24000): Blob {
 
 export function audioBufferToWavBlob(audioBuffer: AudioBuffer): Blob {
   const sr = audioBuffer.sampleRate || 44100;
-  const data = audioBuffer.getChannelData(0);
-  const buf = new ArrayBuffer(44 + data.length * 2);
+  const numCh = Math.min(2, Math.max(1, audioBuffer.numberOfChannels));
+  const len = audioBuffer.length;
+  const dataSize = len * numCh * 2;
+  const buf = new ArrayBuffer(44 + dataSize);
   const v = new DataView(buf);
   const writeStr = (off: number, s: string) => {
     for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i));
   };
   writeStr(0, 'RIFF');
-  v.setUint32(4, 36 + data.length * 2, true);
+  v.setUint32(4, 36 + dataSize, true);
   writeStr(8, 'WAVE');
   writeStr(12, 'fmt ');
   v.setUint32(16, 16, true);
   v.setUint16(20, 1, true);
-  v.setUint16(22, 1, true);
+  v.setUint16(22, numCh, true);
   v.setUint32(24, sr, true);
-  v.setUint32(28, sr * 2, true);
-  v.setUint16(32, 2, true);
+  v.setUint32(28, sr * numCh * 2, true);
+  v.setUint16(32, numCh * 2, true);
   v.setUint16(34, 16, true);
   writeStr(36, 'data');
-  v.setUint32(40, data.length * 2, true);
+  v.setUint32(40, dataSize, true);
 
+  const channels = Array.from({ length: numCh }, (_, c) => audioBuffer.getChannelData(c));
   let offset = 44;
-  for (let i = 0; i < data.length; i++) {
-    const s = Math.max(-1, Math.min(1, data[i]));
-    v.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
-    offset += 2;
+  for (let i = 0; i < len; i++) {
+    for (let c = 0; c < numCh; c++) {
+      const s = Math.max(-1, Math.min(1, channels[c][i]));
+      v.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+      offset += 2;
+    }
   }
   return new Blob([buf], { type: 'audio/wav' });
 }
@@ -847,7 +852,7 @@ export function audioBufferToWavBlob(audioBuffer: AudioBuffer): Blob {
 export function createProceduralBgmBuffer(
   style: BgmStyle,
   durationSec: number,
-  audioCtx: AudioContext
+  audioCtx: BaseAudioContext
 ): AudioBuffer | null {
   if (style === 'none' || style === 'custom') return null;
   const sr = audioCtx.sampleRate || 44100;
@@ -876,4 +881,65 @@ export function createProceduralBgmBuffer(
     ch[i] = Math.max(-0.5, Math.min(0.5, pad + pluck + kick));
   }
   return buf;
+}
+
+/**
+ * Renders the complete stereo master audio track (voice mastering + auto-ducked BGM)
+ * using OfflineAudioContext so both iOS Safari playback and MP4 export always have crisp,
+ * perfectly synced audio regardless of mute-switch or tab state.
+ */
+export async function renderMixedMasterAudioBuffer(params: {
+  scenes: SceneItem[];
+  audioBuffers: Map<string, AudioBuffer>;
+  bgmStyle: BgmStyle;
+  bgmVolume: number;
+  voiceMastering?: boolean;
+  customBgmBuffer?: AudioBuffer | null;
+  getDuration: (sc: SceneItem) => number;
+}): Promise<AudioBuffer> {
+  const sampleRate = 48000;
+  const totalDuration = Math.max(
+    1,
+    params.scenes.reduce((sum, s) => sum + params.getDuration(s), 0)
+  );
+  const totalFrames = Math.ceil(totalDuration * sampleRate);
+  const offlineCtx = new OfflineAudioContext(2, totalFrames, sampleRate);
+
+  const voiceBus = createVoiceMasteringBus(offlineCtx, offlineCtx.destination, Boolean(params.voiceMastering));
+  let cursor = 0;
+  for (const sc of params.scenes) {
+    const dur = params.getDuration(sc);
+    const buf = params.audioBuffers.get(sc.id);
+    if (buf) {
+      const src = offlineCtx.createBufferSource();
+      src.buffer = buf;
+      src.connect(voiceBus);
+      src.start(cursor);
+    }
+    cursor += dur;
+  }
+
+  const bgmBuf =
+    params.bgmStyle === 'custom'
+      ? params.customBgmBuffer || null
+      : createProceduralBgmBuffer(params.bgmStyle, totalDuration, offlineCtx);
+  if (bgmBuf) {
+    const bgmSrc = offlineCtx.createBufferSource();
+    bgmSrc.buffer = bgmBuf;
+    bgmSrc.loop = true;
+    const gain = offlineCtx.createGain();
+    const targetVol = Math.max(0, Math.min(1, params.bgmVolume * 0.45));
+    gain.gain.setValueAtTime(0.001, 0);
+    gain.gain.linearRampToValueAtTime(targetVol, Math.min(0.2, totalDuration * 0.2));
+    if (totalDuration > 0.5) {
+      gain.gain.setValueAtTime(targetVol, totalDuration - 0.25);
+      gain.gain.linearRampToValueAtTime(0.001, totalDuration);
+    }
+    bgmSrc.connect(gain);
+    gain.connect(offlineCtx.destination);
+    bgmSrc.start(0);
+    bgmSrc.stop(totalDuration);
+  }
+
+  return offlineCtx.startRendering();
 }

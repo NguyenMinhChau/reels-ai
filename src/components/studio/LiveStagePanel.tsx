@@ -36,12 +36,22 @@ import {
 } from '@/services/exportEngine';
 import { generateSceneImage } from '@/services/aiClient';
 import { mediaRegistry } from '@/services/mediaRegistry';
-import { audioBufferToWavBlob, createProceduralBgmBuffer, createVoiceMasteringBus, synthesizeVideoVoiceBatch } from '@/services/ttsEngine';
+import {
+  audioBufferToWavBlob,
+  renderMixedMasterAudioBuffer,
+  synthesizeVideoVoiceBatch
+} from '@/services/ttsEngine';
 import type { AspectRatio, ExportQuality } from '@/types/studio';
+
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 
 export const LiveStagePanel: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const masterAudioRef = useRef<HTMLAudioElement | null>(null);
+  const masterMixUrlRef = useRef<string | null>(null);
+  const masterMixSigRef = useRef<string>('');
   const activeSourcesRef = useRef<AudioBufferSourceNode[]>([]);
   const rafRef = useRef<number>(0);
   const currentTimeRef = useRef<number>(0);
@@ -189,6 +199,14 @@ export const LiveStagePanel: React.FC = () => {
 
   const stopAudio = useCallback(() => {
     cancelAnimationFrame(rafRef.current);
+    const audioEl = masterAudioRef.current;
+    if (audioEl) {
+      try {
+        audioEl.pause();
+      } catch {
+        // Ignore
+      }
+    }
     activeSourcesRef.current.forEach((src) => {
       try {
         src.stop();
@@ -207,7 +225,53 @@ export const LiveStagePanel: React.FC = () => {
     });
   }, []);
 
-  useEffect(() => () => stopAudio(), [stopAudio]);
+  /**
+   * Synchronously unlocks both iOS AudioSession (<audio> bypasses hardware mute switch)
+   * and WebAudio inside the direct user tap handler before any async work begins.
+   */
+  const unlockMobileAudioSync = useCallback(() => {
+    try {
+      const nav = navigator as Navigator & { audioSession?: { type: string } };
+      if (nav.audioSession) {
+        nav.audioSession.type = 'playback';
+      }
+    } catch {
+      // Ignore unsupported audioSession
+    }
+    try {
+      if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+        audioCtxRef.current = new AudioContext();
+      }
+      const ctx = audioCtxRef.current;
+      void ctx.resume();
+      const sBuf = ctx.createBuffer(1, 1, 22050);
+      const sSrc = ctx.createBufferSource();
+      sSrc.buffer = sBuf;
+      sSrc.connect(ctx.destination);
+      sSrc.start(0);
+    } catch {
+      // Ignore AudioContext unlock errors
+    }
+    const audioEl = masterAudioRef.current;
+    if (audioEl && !masterMixUrlRef.current) {
+      try {
+        audioEl.src = SILENT_WAV_DATA_URI;
+        void audioEl.play()?.catch(() => {});
+      } catch {
+        // Ignore
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      stopAudio();
+      if (masterMixUrlRef.current) {
+        URL.revokeObjectURL(masterMixUrlRef.current);
+        masterMixUrlRef.current = null;
+      }
+    };
+  }, [stopAudio]);
 
   const startPlayback = useCallback(
     async (explicitOffset?: number) => {
@@ -218,52 +282,88 @@ export const LiveStagePanel: React.FC = () => {
 
       const startOffset = explicitOffset ?? currentTimeRef.current;
       const safeStart = startOffset >= st.totalDuration - 0.05 ? 0 : Math.max(0, startOffset);
-      if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
-        audioCtxRef.current = new AudioContext();
-      }
-      const audioCtx = audioCtxRef.current;
-      await Promise.race([audioCtx.resume(), new Promise((r) => setTimeout(r, 250))]);
 
-      const now = audioCtx.currentTime + 0.06;
-      const voiceBus = createVoiceMasteringBus(audioCtx, audioCtx.destination, st.voiceMastering);
-      let cursor = 0;
+      // Build/reuse ONE stereo WAV mix for native <audio> playback (bypasses iOS mute switch!)
+      const mixSig = [
+        st.scenes.map((s) => `${s.id}:${s.audioUrl || 'none'}:${getEffectiveSceneDuration(s)}`).join('|'),
+        st.bgmStyle,
+        st.bgmVolume,
+        st.voiceMastering,
+        mediaRegistry.customBgmName || ''
+      ].join('::');
 
-      // Schedule voice buffers cleanly on hardware WebAudio clock through ONE mastering bus
-      for (const sc of st.scenes) {
-        const dur = getEffectiveSceneDuration(sc);
-        const buf = mediaRegistry.audioBuffers.get(sc.id);
-        if (buf && cursor + dur > safeStart) {
-          const offsetInBuf = Math.max(0, safeStart - cursor);
-          const delay = Math.max(0, cursor - safeStart);
-          if (offsetInBuf < buf.duration - 0.02) {
-            const src = audioCtx.createBufferSource();
-            src.buffer = buf;
-            src.connect(voiceBus);
-            src.start(now + delay, offsetInBuf);
-            activeSourcesRef.current.push(src);
-          }
+      let masterBuf: AudioBuffer | null = null;
+      const audioEl = masterAudioRef.current;
+      if (masterMixSigRef.current !== mixSig || !masterMixUrlRef.current) {
+        masterBuf = await renderMixedMasterAudioBuffer({
+          scenes: st.scenes,
+          audioBuffers: mediaRegistry.audioBuffers,
+          bgmStyle: st.bgmStyle,
+          bgmVolume: st.bgmVolume,
+          voiceMastering: st.voiceMastering,
+          customBgmBuffer: mediaRegistry.customBgmBuffer,
+          getDuration: getEffectiveSceneDuration
+        });
+        if (masterMixUrlRef.current) {
+          URL.revokeObjectURL(masterMixUrlRef.current);
         }
-        cursor += dur;
+        masterMixUrlRef.current = URL.createObjectURL(audioBufferToWavBlob(masterBuf));
+        masterMixSigRef.current = mixSig;
       }
 
-      // Schedule BGM smoothly with gentle start fade-in
-      const remaining = Math.max(0.2, st.totalDuration - safeStart);
-      const bgmBuf =
-        st.bgmStyle === 'custom'
-          ? mediaRegistry.customBgmBuffer
-          : createProceduralBgmBuffer(st.bgmStyle, st.totalDuration, audioCtx);
-      if (bgmBuf) {
-        const src = audioCtx.createBufferSource();
-        src.buffer = bgmBuf;
-        src.loop = true;
-        const gain = audioCtx.createGain();
-        const targetGain = Math.max(0, Math.min(1, st.bgmVolume * 0.45));
-        gain.gain.setValueAtTime(0.001, now);
-        gain.gain.linearRampToValueAtTime(targetGain, now + 0.18);
-        src.connect(gain);
-        gain.connect(audioCtx.destination);
-        src.start(now, safeStart % Math.max(0.5, bgmBuf.duration));
-        src.stop(now + remaining + 0.1);
+      let usingHtmlAudio = false;
+      if (audioEl && masterMixUrlRef.current) {
+        try {
+          if (audioEl.src !== masterMixUrlRef.current) {
+            audioEl.src = masterMixUrlRef.current;
+            if (safeStart > 0.05) {
+              await new Promise<void>((resolve) => {
+                const done = () => {
+                  audioEl.removeEventListener('loadedmetadata', done);
+                  resolve();
+                };
+                audioEl.addEventListener('loadedmetadata', done);
+                setTimeout(done, 400);
+              });
+            }
+          }
+          if (safeStart > 0.05) {
+            audioEl.currentTime = safeStart;
+          } else if (audioEl.currentTime > 0.05) {
+            audioEl.currentTime = 0;
+          }
+          await audioEl.play();
+          usingHtmlAudio = true;
+        } catch {
+          usingHtmlAudio = false;
+        }
+      }
+
+      // Fallback WebAudio playback if <audio>.play() rejected (e.g. headless browser without audio sink)
+      let fallbackAudioCtx: AudioContext | null = null;
+      let fallbackStartAt = 0;
+      if (!usingHtmlAudio) {
+        if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+          audioCtxRef.current = new AudioContext();
+        }
+        fallbackAudioCtx = audioCtxRef.current;
+        await Promise.race([fallbackAudioCtx.resume(), new Promise((r) => setTimeout(r, 200))]);
+        const buf =
+          masterBuf ||
+          (await renderMixedMasterAudioBuffer({
+            scenes: st.scenes,
+            audioBuffers: mediaRegistry.audioBuffers,
+            bgmStyle: st.bgmStyle,
+            bgmVolume: st.bgmVolume,
+            voiceMastering: st.voiceMastering,
+            customBgmBuffer: mediaRegistry.customBgmBuffer,
+            getDuration: getEffectiveSceneDuration
+          }));
+        const src = fallbackAudioCtx.createBufferSource();
+        src.buffer = buf;
+        src.connect(fallbackAudioCtx.destination);
+        fallbackStartAt = fallbackAudioCtx.currentTime + 0.04;
+        src.start(fallbackStartAt, safeStart);
         activeSourcesRef.current.push(src);
       }
 
@@ -275,14 +375,18 @@ export const LiveStagePanel: React.FC = () => {
       setPlayback({ isPlaying: true, currentTime: safeStart });
       const perfStart = performance.now();
       let lastUiSync = perfStart;
-      const outLatency = Math.min(0.12, Math.max(0, Number((audioCtx as AudioContext & { outputLatency?: number }).outputLatency) || 0));
 
       const tick = () => {
         const liveTotal = useStudioStore.getState().totalDuration;
-        const hwDelta = audioCtx.currentTime - now - outLatency;
-        const wallDelta = (performance.now() - perfStart) / 1000 - 0.06 - outLatency;
-        const delta = audioCtx.state === 'running' ? Math.max(0, hwDelta) : Math.max(0, wallDelta);
-        const elapsed = safeStart + delta;
+        let elapsed: number;
+        if (usingHtmlAudio && audioEl) {
+          elapsed = audioEl.ended ? liveTotal : audioEl.currentTime;
+        } else if (fallbackAudioCtx && fallbackAudioCtx.state === 'running') {
+          elapsed = safeStart + Math.max(0, fallbackAudioCtx.currentTime - fallbackStartAt);
+        } else {
+          elapsed = safeStart + Math.max(0, (performance.now() - perfStart) / 1000);
+        }
+
         if (elapsed >= liveTotal) {
           stopAudio();
           currentTimeRef.current = 0;
@@ -305,6 +409,7 @@ export const LiveStagePanel: React.FC = () => {
   );
 
   const handleTogglePlay = () => {
+    unlockMobileAudioSync();
     if (isPlaying) {
       stopAudio();
       setPlayback({ isPlaying: false, currentTime: currentTimeRef.current });
@@ -322,6 +427,7 @@ export const LiveStagePanel: React.FC = () => {
       showToast('Chưa có cảnh nào để dựng.', 'warning');
       return;
     }
+    unlockMobileAudioSync();
     stopAudio();
     setBuilding(true);
     setBusyTask('building-video');
@@ -373,6 +479,7 @@ export const LiveStagePanel: React.FC = () => {
       }
 
       let aiImagesAdded = 0;
+      let imageQuotaLimited = false;
       const canGenImg = autoVisuals && Boolean(capabilities.geminiConfigured || geminiKey.trim());
       const missingMedia = scenes.filter((sc) => !sc.mediaUrl);
       if (canGenImg && missingMedia.length > 0) {
@@ -390,8 +497,12 @@ export const LiveStagePanel: React.FC = () => {
             await mediaRegistry.loadImageForKey(sc.id, dataUrl);
             updateScene(sc.id, { mediaUrl: dataUrl, mediaKind: 'image' });
             aiImagesAdded++;
-          } catch {
-            // Keep procedural vector illustration for this scene if image generation skips
+          } catch (imgErr) {
+            const msg = imgErr instanceof Error ? imgErr.message : '';
+            if (/429|quota|giới hạn|limit/i.test(msg)) {
+              imageQuotaLimited = true;
+              break;
+            }
           }
         }
       }
@@ -402,7 +513,9 @@ export const LiveStagePanel: React.FC = () => {
       showToast(
         aiImagesAdded > 0
           ? `Đã dựng giọng đồng bộ & tự vẽ ${aiImagesAdded} ảnh minh họa AI!`
-          : 'Đã dựng xong giọng đọc đồng bộ & minh họa chuyển động!',
+          : imageQuotaLimited
+            ? 'Đã dựng xong giọng đọc & hoạt họa nhân vật khớp lời nói (ảnh AI Bitmap tạm chạm quota).'
+            : 'Đã dựng xong giọng đọc & hoạt họa nhân vật theo lời nói!',
         'success'
       );
       setTimeout(() => startPlayback(0), 120);
@@ -417,7 +530,12 @@ export const LiveStagePanel: React.FC = () => {
 
   const handleExportVideo = async () => {
     if (scenes.length === 0) return;
+    unlockMobileAudioSync();
     stopAudio();
+    const hasAnyVoice = scenes.some((sc) => mediaRegistry.audioBuffers.has(sc.id));
+    if (!hasAnyVoice) {
+      showToast('Lưu ý: Bạn chưa bấm "Dựng Giọng & Video" nên video xuất ra chỉ có nhạc nền.', 'warning');
+    }
     setExporting(true);
     setBusyTask('exporting-video');
     setProgressPct(2);
@@ -438,6 +556,7 @@ export const LiveStagePanel: React.FC = () => {
         voiceMastering,
         customBgmBuffer: mediaRegistry.customBgmBuffer,
         watermarkText,
+        unlockedAudioCtx: audioCtxRef.current,
         onProgress: (pct) => {
           setProgressPct(pct);
           setProgressLabel(`Đang ghi hình ${exportQuality}: ${pct}%`);
@@ -543,6 +662,7 @@ export const LiveStagePanel: React.FC = () => {
 
   return (
     <aside className="lg:sticky lg:top-20 w-full min-w-0 rounded-3xl border border-zinc-200 dark:border-white/10 bg-white/85 dark:bg-[#111115]/90 p-3.5 sm:p-4 shadow-xl shadow-black/5 space-y-3.5 stage-dot-grid overflow-hidden">
+      <audio ref={masterAudioRef} playsInline preload="auto" className="hidden" />
       {/* Stage Top Bar */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-1.5 bg-zinc-100 dark:bg-white/8 p-1 rounded-xl">
@@ -616,6 +736,7 @@ export const LiveStagePanel: React.FC = () => {
             step={0.05}
             onValueChange={(val) => {
               if (isPlaying) stopAudio();
+              currentTimeRef.current = val;
               setPlayback({ isPlaying: false, currentTime: val });
               drawAtTime(val);
             }}

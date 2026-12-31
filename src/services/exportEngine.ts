@@ -1,3 +1,4 @@
+import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
 import type {
   AspectRatio,
   BgmStyle,
@@ -9,7 +10,7 @@ import type {
 } from '@/types/studio';
 import { RATIO_SPECS, getEffectiveSceneDuration, splitCaptionClauses } from '@/lib/utils';
 import { renderPostCardFrame, renderVideoFrame, type MediaAssetMap } from './canvasRenderer';
-import { createProceduralBgmBuffer, createVoiceMasteringBus } from './ttsEngine';
+import { renderMixedMasterAudioBuffer } from './ttsEngine';
 
 export function buildSrtFromScenes(scenes: SceneItem[]): string {
   const fmtTime = (sec: number) => {
@@ -179,6 +180,186 @@ export async function exportSlidesZip(params: {
   return createZipBlob(files);
 }
 
+async function tryExportViaWebCodecsMp4(params: {
+  W: number;
+  H: number;
+  bitrate: number;
+  totalDuration: number;
+  masterAudio: AudioBuffer;
+  scenes: SceneItem[];
+  assets: MediaAssetMap;
+  aspectRatio: AspectRatio;
+  title: string;
+  visualStyle: VisualStyle;
+  subtitleStyle: SubtitleStyle;
+  watermarkText?: string;
+  offCanvas: HTMLCanvasElement;
+  offCtx: CanvasRenderingContext2D;
+  onProgress?: (pct: number) => void;
+}): Promise<{ blob: Blob; ext: string } | null> {
+  if (
+    typeof VideoEncoder === 'undefined' ||
+    typeof AudioEncoder === 'undefined' ||
+    typeof VideoFrame === 'undefined' ||
+    typeof AudioData === 'undefined'
+  ) {
+    return null;
+  }
+
+  const fps = 30;
+  const W = params.W & ~1;
+  const H = params.H & ~1;
+  const sampleRate = params.masterAudio.sampleRate || 48000;
+  const numberOfChannels = 2;
+
+  const h264Candidates =
+    W * H >= 921600
+      ? ['avc1.420028', 'avc1.640028', 'avc1.4d0028']
+      : ['avc1.42001f', 'avc1.4d001f', 'avc1.64001f'];
+
+  let chosenVideoCodec: string | null = null;
+  for (const codec of h264Candidates) {
+    try {
+      const sup = await VideoEncoder.isConfigSupported({
+        codec,
+        width: W,
+        height: H,
+        bitrate: params.bitrate,
+        framerate: fps
+      });
+      if (sup.supported) {
+        chosenVideoCodec = codec;
+        break;
+      }
+    } catch {
+      // Ignore unsupported candidate
+    }
+  }
+  if (!chosenVideoCodec) return null;
+
+  try {
+    const aSup = await AudioEncoder.isConfigSupported({
+      codec: 'mp4a.40.2',
+      sampleRate,
+      numberOfChannels,
+      bitrate: 128_000
+    });
+    if (!aSup.supported) return null;
+  } catch {
+    return null;
+  }
+
+  const target = new ArrayBufferTarget();
+  const muxer = new Muxer({
+    target,
+    video: { codec: 'avc', width: W, height: H },
+    audio: { codec: 'aac', numberOfChannels, sampleRate },
+    fastStart: 'in-memory',
+    firstTimestampBehavior: 'offset'
+  });
+
+  let encodeError: Error | null = null;
+  const videoEncoder = new VideoEncoder({
+    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+    error: (err) => {
+      encodeError = err instanceof Error ? err : new Error(String(err));
+    }
+  });
+  videoEncoder.configure({
+    codec: chosenVideoCodec,
+    width: W,
+    height: H,
+    bitrate: params.bitrate,
+    framerate: fps
+  });
+
+  const audioEncoder = new AudioEncoder({
+    output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
+    error: (err) => {
+      encodeError = err instanceof Error ? err : new Error(String(err));
+    }
+  });
+  audioEncoder.configure({
+    codec: 'mp4a.40.2',
+    sampleRate,
+    numberOfChannels,
+    bitrate: 128_000
+  });
+
+  // 1. Encode complete pre-rendered stereo audio buffer directly to AAC frames
+  const ch0 = params.masterAudio.getChannelData(0);
+  const ch1 = params.masterAudio.numberOfChannels > 1 ? params.masterAudio.getChannelData(1) : ch0;
+  const totalSamples = params.masterAudio.length;
+  const audioChunkSize = 1024;
+  for (let offset = 0; offset < totalSamples; offset += audioChunkSize) {
+    if (encodeError) throw encodeError;
+    const framesCount = Math.min(audioChunkSize, totalSamples - offset);
+    const planar = new Float32Array(framesCount * 2);
+    planar.set(ch0.subarray(offset, offset + framesCount), 0);
+    planar.set(ch1.subarray(offset, offset + framesCount), framesCount);
+    const audioData = new AudioData({
+      format: 'f32-planar',
+      sampleRate,
+      numberOfFrames: framesCount,
+      numberOfChannels: 2,
+      timestamp: Math.round((offset / sampleRate) * 1_000_000),
+      data: planar
+    });
+    audioEncoder.encode(audioData);
+    audioData.close();
+  }
+  await audioEncoder.flush();
+  audioEncoder.close();
+
+  // 2. Render & encode every video frame cleanly offline-paced (faster than real-time)
+  const totalFrames = Math.max(1, Math.ceil(params.totalDuration * fps));
+  const frameDurUs = Math.round(1_000_000 / fps);
+  for (let f = 0; f < totalFrames; f++) {
+    if (encodeError) throw encodeError;
+    const t = Math.min(params.totalDuration, f / fps);
+    renderVideoFrame({
+      ctx: params.offCtx,
+      width: W,
+      height: H,
+      aspectRatio: params.aspectRatio,
+      scenes: params.scenes,
+      currentTime: t,
+      totalDuration: params.totalDuration,
+      title: params.title,
+      visualStyle: params.visualStyle,
+      subtitleStyle: params.subtitleStyle,
+      watermarkText: params.watermarkText,
+      assets: params.assets
+    });
+    const vf = new VideoFrame(params.offCanvas, {
+      timestamp: f * frameDurUs,
+      duration: frameDurUs
+    });
+    videoEncoder.encode(vf, { keyFrame: f % 60 === 0 });
+    vf.close();
+
+    if (f % 8 === 0) {
+      params.onProgress?.(Math.min(98, Math.round(((f + 1) / totalFrames) * 100)));
+      // Keep UI responsive & prevent encoder queue bloat on mobile
+      while (videoEncoder.encodeQueueSize > 8) {
+        await new Promise((r) => setTimeout(r, 8));
+      }
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  }
+
+  await videoEncoder.flush();
+  videoEncoder.close();
+  if (encodeError) throw encodeError;
+
+  muxer.finalize();
+  params.onProgress?.(100);
+  return {
+    blob: new Blob([target.buffer], { type: 'video/mp4' }),
+    ext: 'mp4'
+  };
+}
+
 export async function exportVideoRecording(params: {
   scenes: SceneItem[];
   audioBuffers: Map<string, AudioBuffer>;
@@ -193,12 +374,13 @@ export async function exportVideoRecording(params: {
   voiceMastering?: boolean;
   customBgmBuffer?: AudioBuffer | null;
   watermarkText?: string;
+  unlockedAudioCtx?: AudioContext | null;
   onProgress?: (pct: number) => void;
 }): Promise<{ blob: Blob; ext: string }> {
   const spec = RATIO_SPECS[params.aspectRatio];
   const scale = params.quality === '1080p' ? 2 : params.quality === '720p' ? 720 / 540 : 1;
-  const W = Math.round(spec.w * scale);
-  const H = Math.round(spec.h * scale);
+  const W = Math.round(spec.w * scale) & ~1;
+  const H = Math.round(spec.h * scale) & ~1;
   const bitrate = params.quality === '1080p' ? 8_000_000 : params.quality === '720p' ? 4_500_000 : 2_500_000;
 
   const offCanvas = document.createElement('canvas');
@@ -212,42 +394,67 @@ export async function exportVideoRecording(params: {
     0
   );
 
-  const audioCtx = new AudioContext();
+  // Pre-mix complete stereo audio track via OfflineAudioContext (immune to mute/suspended state)
+  const masterAudio = await renderMixedMasterAudioBuffer({
+    scenes: params.scenes,
+    audioBuffers: params.audioBuffers,
+    bgmStyle: params.bgmStyle,
+    bgmVolume: params.bgmVolume,
+    voiceMastering: params.voiceMastering,
+    customBgmBuffer: params.customBgmBuffer,
+    getDuration: getEffectiveSceneDuration
+  });
+
+  // Fast-Path 1: Native MP4 (H.264 + AAC) via WebCodecs + mp4-muxer (reliable sound on iOS & Android)
+  try {
+    const mp4Res = await tryExportViaWebCodecsMp4({
+      W,
+      H,
+      bitrate,
+      totalDuration,
+      masterAudio,
+      scenes: params.scenes,
+      assets: params.assets,
+      aspectRatio: params.aspectRatio,
+      title: params.title,
+      visualStyle: params.visualStyle,
+      subtitleStyle: params.subtitleStyle,
+      watermarkText: params.watermarkText,
+      offCanvas,
+      offCtx,
+      onProgress: params.onProgress
+    });
+    if (mp4Res) return mp4Res;
+  } catch {
+    // Fall back gracefully to MediaRecorder if hardware codec rejects configuration
+  }
+
+  // Fallback Path 2: Hardened MediaRecorder using pre-mixed masterAudio + silent keepalive
+  const ownsCtx = !params.unlockedAudioCtx || params.unlockedAudioCtx.state === 'closed';
+  const audioCtx = ownsCtx ? new AudioContext() : params.unlockedAudioCtx!;
   await audioCtx.resume();
   const dest = audioCtx.createMediaStreamDestination();
 
-  // Schedule scene voice audio through ONE shared mastering bus
-  const voiceBus = createVoiceMasteringBus(audioCtx, dest, Boolean(params.voiceMastering));
-  let cursor = 0;
-  const startAt = audioCtx.currentTime + 0.08;
-  for (const sc of params.scenes) {
-    const dur = getEffectiveSceneDuration(sc);
-    const buf = params.audioBuffers.get(sc.id);
-    if (buf) {
-      const src = audioCtx.createBufferSource();
-      src.buffer = buf;
-      src.connect(voiceBus);
-      src.start(startAt + cursor);
-    }
-    cursor += dur;
-  }
+  const masterSrc = audioCtx.createBufferSource();
+  masterSrc.buffer = masterAudio;
+  masterSrc.connect(dest);
 
-  // Schedule auto-ducked BGM
-  const bgmBuf =
-    params.bgmStyle === 'custom'
-      ? params.customBgmBuffer || null
-      : createProceduralBgmBuffer(params.bgmStyle, totalDuration, audioCtx);
-  if (bgmBuf) {
-    const bgmSrc = audioCtx.createBufferSource();
-    bgmSrc.buffer = bgmBuf;
-    bgmSrc.loop = true;
-    const gain = audioCtx.createGain();
-    gain.gain.value = Math.max(0, Math.min(1, params.bgmVolume * 0.45));
-    bgmSrc.connect(gain);
-    gain.connect(dest);
-    bgmSrc.start(startAt);
-    bgmSrc.stop(startAt + totalDuration + 0.15);
-  }
+  // Tiny silent monitor & sub-audible oscillator keepalive so mobile browsers never strip audio track
+  const silentMon = audioCtx.createGain();
+  silentMon.gain.value = 0.0001;
+  masterSrc.connect(silentMon);
+  silentMon.connect(audioCtx.destination);
+
+  const osc = audioCtx.createOscillator();
+  const oscGain = audioCtx.createGain();
+  oscGain.gain.value = 0.00001;
+  osc.connect(oscGain);
+  oscGain.connect(dest);
+
+  const startAt = audioCtx.currentTime + 0.06;
+  masterSrc.start(startAt);
+  osc.start(startAt);
+  osc.stop(startAt + totalDuration + 0.2);
 
   const canvasStream = offCanvas.captureStream(30);
   const combinedStream = new MediaStream([
@@ -279,8 +486,10 @@ export async function exportVideoRecording(params: {
 
     const cleanup = () => {
       cancelAnimationFrame(raf);
+      try { masterSrc.stop(); } catch { /* ignore */ }
+      try { osc.stop(); } catch { /* ignore */ }
       combinedStream.getTracks().forEach((t) => t.stop());
-      audioCtx.close().catch(() => {});
+      if (ownsCtx) audioCtx.close().catch(() => {});
     };
 
     recorder.onerror = () => {

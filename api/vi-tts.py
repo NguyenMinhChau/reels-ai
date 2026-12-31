@@ -3,6 +3,8 @@ import asyncio
 import io
 import json
 import re
+import urllib.parse
+import urllib.request
 import edge_tts
 
 ALLOWED_VOICES = {
@@ -32,6 +34,47 @@ def clamp_pitch(raw_pitch) -> str:
         return '+0Hz'
 
 
+def split_tts_chunks(text: str, max_len: int = 170) -> list[str]:
+    clean = re.sub(r'\s+', ' ', str(text or '')).strip()
+    if len(clean) <= max_len:
+        return [clean] if clean else []
+    chunks = []
+    cur = ''
+    for part in re.split(r'(?<=[,.;:!?])\s+', clean):
+        if len(cur) + len(part) + 1 <= max_len:
+            cur = f'{cur} {part}'.strip() if cur else part
+        else:
+            if cur:
+                chunks.append(cur)
+            while len(part) > max_len:
+                cut = part.rfind(' ', 0, max_len)
+                if cut <= 20:
+                    cut = max_len
+                chunks.append(part[:cut].strip())
+                part = part[cut:].strip()
+            cur = part
+    if cur:
+        chunks.append(cur)
+    return chunks
+
+
+def synth_gtranslate_mp3(text: str, voice: str) -> bytes:
+    tl = 'en' if str(voice or '').startswith('en-') else 'vi'
+    out = io.BytesIO()
+    for chunk in split_tts_chunks(text, 170):
+        qs = urllib.parse.urlencode({'ie': 'UTF-8', 'client': 'tw-ob', 'tl': tl, 'q': chunk})
+        url = f'https://translate.googleapis.com/translate_tts?{qs}'
+        req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            part_bytes = resp.read()
+            if part_bytes:
+                out.write(part_bytes)
+    data = out.getvalue()
+    if len(data) < 64:
+        raise RuntimeError('Fallback TTS returned empty audio')
+    return data
+
+
 async def synth_mp3(text: str, voice: str, rate: str, pitch: str) -> bytes:
     last_err = None
     # Keep exact voice, rate, and pitch across retries so narration never shifts mid-video
@@ -46,15 +89,18 @@ async def synth_mp3(text: str, voice: str, rate: str, pitch: str) -> bytes:
                     if chunk.get('type') == 'audio' and chunk.get('data'):
                         buf.write(chunk['data'])
 
-            await asyncio.wait_for(_collect(), timeout=12.0)
+            await asyncio.wait_for(_collect(), timeout=9.0)
             data = buf.getvalue()
             if len(data) >= 64:
                 return data
         except Exception as exc:
             last_err = exc
             if idx < len(attempts) - 1:
-                await asyncio.sleep(0.35)
-    raise last_err or RuntimeError('Edge TTS returned empty audio')
+                await asyncio.sleep(0.25)
+    try:
+        return await asyncio.to_thread(synth_gtranslate_mp3, text, voice)
+    except Exception:
+        raise last_err or RuntimeError('Edge TTS returned empty audio')
 
 
 class handler(BaseHTTPRequestHandler):

@@ -401,10 +401,12 @@ export const StudioWorkspace: React.FC = () => {
       if (res.slides.length > 0) setSlides(res.slides);
       showToast(`Đã tạo trọn gói ${fmtMeta.label}: "${res.title}"!`, 'success');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Chưa tạo được kịch bản AI.', 'warning', {
+      const msg = err instanceof Error ? err.message : 'Chưa tạo được kịch bản AI.';
+      const isAuthErr = /401|403|api key|pin|chưa cấu hình/i.test(msg);
+      showToast(msg, 'warning', isAuthErr ? {
         actionLabel: 'Kiểm tra AI',
         onAction: () => setSettingsOpen(true)
-      });
+      } : undefined);
     } finally {
       setGeneratingPack(false);
       setBusyTask(null);
@@ -483,10 +485,12 @@ export const StudioWorkspace: React.FC = () => {
       bumpBuildVersion();
       showToast('Đã vẽ xong ảnh AI cho cảnh!', 'success');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Không vẽ được ảnh AI.', 'warning', {
+      const msg = err instanceof Error ? err.message : 'Không vẽ được ảnh AI.';
+      const isAuthErr = /401|403|api key|pin|chưa cấu hình/i.test(msg);
+      showToast(msg, 'warning', isAuthErr ? {
         actionLabel: 'Kiểm tra AI',
         onAction: () => setSettingsOpen(true)
-      });
+      } : undefined);
     } finally {
       setGeneratingSceneId(null);
       setGeneratingKind(null);

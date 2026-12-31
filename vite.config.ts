@@ -95,11 +95,32 @@ async function runLocalViTts(payload: {
         const buf = fs.readFileSync(wavPath);
         if (buf.length >= 64) return { buffer: buf, mime: 'audio/wav' };
       } catch {
-        // Return original Edge TTS error below
+        // Fall through to GTranslate fallback below
       } finally {
         try { fs.unlinkSync(aiffPath); } catch { /* ignore */ }
         try { fs.unlinkSync(wavPath); } catch { /* ignore */ }
       }
+    }
+    try {
+      const tl = voice.startsWith('en-') ? 'en' : 'vi';
+      const words = text.replace(/\s+/g, ' ').trim().split(' ');
+      const chunks: string[] = [];
+      let cur = '';
+      for (const w of words) {
+        if ((cur + ' ' + w).trim().length <= 170) cur = (cur + ' ' + w).trim();
+        else { if (cur) chunks.push(cur); cur = w; }
+      }
+      if (cur) chunks.push(cur);
+      const bufs: Buffer[] = [];
+      for (const c of chunks) {
+        const u = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${tl}&q=${encodeURIComponent(c)}`;
+        const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+        if (r.ok) bufs.push(Buffer.from(await r.arrayBuffer()));
+      }
+      const merged = Buffer.concat(bufs);
+      if (merged.length >= 64) return { buffer: merged, mime: 'audio/mpeg' };
+    } catch {
+      // Return original Edge TTS error below
     }
     throw edgeErr;
   } finally {

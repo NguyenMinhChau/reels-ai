@@ -33,13 +33,15 @@ export const SettingsModal: React.FC = () => {
     }
   }, [open, geminiKey, openaiKey, studioPin, aiProvider]);
 
-  const hasEnvKey = capabilities.geminiConfigured || capabilities.openaiConfigured;
+  const hasGeminiEnv = capabilities.geminiConfigured;
+  const hasOpenAiEnv = capabilities.openaiConfigured;
+  const hasAllEnv = hasGeminiEnv && hasOpenAiEnv;
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     updateCredentials({
-      geminiKey: hasEnvKey ? '' : gKey.trim(),
-      openaiKey: hasEnvKey ? '' : oKey.trim(),
+      geminiKey: hasGeminiEnv ? '' : gKey.trim(),
+      openaiKey: hasOpenAiEnv ? '' : oKey.trim(),
       studioPin: pin.trim(),
       aiProvider: prov
     });
@@ -50,8 +52,8 @@ export const SettingsModal: React.FC = () => {
   const handleTest = async () => {
     setTesting(true);
     try {
-      const activeModel = await testGeminiConnection(hasEnvKey ? '' : gKey, pin);
-      showToast(`Kết nối Gemini thành công (${activeModel}) từ Environment!`, 'success');
+      const activeModel = await testGeminiConnection(hasGeminiEnv ? '' : gKey, pin);
+      showToast(`Kết nối Gemini thành công (${activeModel})!`, 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Chưa kết nối được Gemini.', 'warning');
     } finally {
@@ -65,9 +67,9 @@ export const SettingsModal: React.FC = () => {
       onOpenChange={setSettingsOpen}
       title="Trạng Thái AI & Environment"
       description={
-        hasEnvKey
-          ? 'Hệ thống đang lấy API Key tự động từ .env.local / Vercel Environment.'
-          : 'Chưa phát hiện Key trong Environment — bạn có thể nhập Key thủ công bên dưới.'
+        hasGeminiEnv
+          ? 'Hệ thống đang lấy Gemini Key tự động từ .env.local / Vercel Environment.'
+          : 'Chưa phát hiện Gemini Key trong Environment — bạn có thể nhập Key thủ công bên dưới.'
       }
     >
       <form onSubmit={handleSave} className="space-y-4">
@@ -113,34 +115,38 @@ export const SettingsModal: React.FC = () => {
             />
           </div>
 
-          {!hasEnvKey && (
+          {!hasAllEnv && (
             <div className="rounded-xl border border-zinc-200/80 dark:border-white/10 p-3 space-y-3">
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-zinc-600 dark:text-zinc-400 flex items-center gap-1.5">
-                  <KeyRound className="w-3.5 h-3.5 text-indigo-500" />
-                  Gemini API Key
-                </label>
-                <input
-                  type="password"
-                  value={gKey}
-                  onChange={(e) => setGKey(e.target.value)}
-                  placeholder="AIza..."
-                  className="w-full h-9 px-3 rounded-xl border border-zinc-200 dark:border-white/12 bg-zinc-50 dark:bg-zinc-900 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
-                />
-              </div>
+              {!hasGeminiEnv && (
+                <div className="space-y-1">
+                  <label className="text-[11px] font-semibold text-zinc-600 dark:text-zinc-400 flex items-center gap-1.5">
+                    <KeyRound className="w-3.5 h-3.5 text-indigo-500" />
+                    Gemini API Key
+                  </label>
+                  <input
+                    type="password"
+                    value={gKey}
+                    onChange={(e) => setGKey(e.target.value)}
+                    placeholder="AIza..."
+                    className="w-full h-9 px-3 rounded-xl border border-zinc-200 dark:border-white/12 bg-zinc-50 dark:bg-zinc-900 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+                  />
+                </div>
+              )}
 
-              <div className="space-y-1">
-                <label className="text-[11px] font-semibold text-zinc-600 dark:text-zinc-400 block">
-                  OpenAI API Key (tùy chọn)
-                </label>
-                <input
-                  type="password"
-                  value={oKey}
-                  onChange={(e) => setOKey(e.target.value)}
-                  placeholder="sk-..."
-                  className="w-full h-9 px-3 rounded-xl border border-zinc-200 dark:border-white/12 bg-zinc-50 dark:bg-zinc-900 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
-                />
-              </div>
+              {!hasOpenAiEnv && (
+                <div className="space-y-1">
+                  <label className="text-[11px] font-semibold text-zinc-600 dark:text-zinc-400 block">
+                    OpenAI API Key (tùy chọn)
+                  </label>
+                  <input
+                    type="password"
+                    value={oKey}
+                    onChange={(e) => setOKey(e.target.value)}
+                    placeholder="sk-..."
+                    className="w-full h-9 px-3 rounded-xl border border-zinc-200 dark:border-white/12 bg-zinc-50 dark:bg-zinc-900 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+                  />
+                </div>
+              )}
             </div>
           )}
 

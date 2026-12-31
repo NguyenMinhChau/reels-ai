@@ -214,8 +214,15 @@ async function callStructuredAi<T>(
         if (text) return extractJsonBlock<T>(text);
       }
       const errJson = await gcRes.json().catch(() => ({}));
-      lastErr = new Error(errJson?.error?.message || `Gemini HTTP ${gcRes.status}`);
-      if (gcRes.status === 401 || gcRes.status === 403) throw lastErr;
+      const rawMsg = errJson?.error?.message || `Gemini HTTP ${gcRes.status}`;
+      if (gcRes.status === 401 || gcRes.status === 403) {
+        throw new Error(`API Key hoặc Studio PIN chưa hợp lệ: ${rawMsg}`);
+      }
+      if (gcRes.status === 429) {
+        lastErr = new Error('Gemini đang chạm giới hạn lượt gọi (429 Quota). Hãy đợi 30-60s hoặc kiểm tra hạn mức AI Studio.');
+        continue;
+      }
+      lastErr = new Error(rawMsg);
     }
     throw lastErr || new Error('Gemini không phản hồi');
   };
@@ -539,8 +546,15 @@ export async function generateSceneImage(
       if (imgUrl) return imgUrl;
     } else {
       const errJson = await res.json().catch(() => ({}));
-      lastErr = errJson?.error?.message || `HTTP ${res.status}`;
-      if (res.status === 401 || res.status === 403) throw new Error(lastErr);
+      const rawMsg = errJson?.error?.message || `HTTP ${res.status}`;
+      if (res.status === 401 || res.status === 403) {
+        throw new Error(`API Key hoặc Studio PIN chưa hợp lệ: ${rawMsg}`);
+      }
+      if (res.status === 429) {
+        lastErr = 'Đã chạm giới hạn lượt vẽ ảnh AI (429 Quota). Vui lòng đợi 1 lát hoặc dùng minh họa chuyển động có sẵn.';
+        continue;
+      }
+      lastErr = rawMsg;
     }
   }
 
