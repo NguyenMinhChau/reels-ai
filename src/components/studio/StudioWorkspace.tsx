@@ -1,4 +1,4 @@
-import React, { memo, useState } from 'react';
+import React, { memo, useCallback, useState } from 'react';
 import {
   Anchor,
   ArrowDown,
@@ -93,7 +93,7 @@ const SceneRowCard = memo<SceneCardProps>(
     };
 
     return (
-      <div className="group rounded-2xl border border-zinc-200/90 dark:border-white/10 bg-zinc-50/70 dark:bg-white/[0.03] p-3 space-y-2.5 transition hover:border-indigo-400/50">
+      <div className="group min-w-0 overflow-hidden rounded-2xl border border-zinc-200/90 dark:border-white/10 bg-zinc-50/70 dark:bg-white/[0.03] p-3 space-y-2.5 transition hover:border-indigo-400/50">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="px-2 py-0.5 rounded-lg bg-indigo-500/12 text-indigo-600 dark:text-indigo-300 font-mono text-[11px] font-bold">
@@ -329,8 +329,11 @@ export const StudioWorkspace: React.FC = () => {
   const activeSlideIdx = useStudioStore((s) => s.activeSlideIdx);
   const presets = useStudioStore((s) => s.presets);
   const activePresetId = useStudioStore((s) => s.activePresetId);
+  const activeSeriesContext = useStudioStore((s) => s.activeSeriesContext);
   const busyTask = useStudioStore((s) => s.busyTask);
 
+  const setActiveSeriesContext = useStudioStore((s) => s.setActiveSeriesContext);
+  const updateSeriesEpisode = useStudioStore((s) => s.updateSeriesEpisode);
   const setTopic = useStudioStore((s) => s.setTopic);
   const setTitle = useStudioStore((s) => s.setTitle);
   const setFormat = useStudioStore((s) => s.setFormat);
@@ -393,7 +396,8 @@ export const StudioWorkspace: React.FC = () => {
         tone,
         aspectRatio,
         targetDurationSec,
-        characterBible: activePreset?.characterBible
+        characterBible: activePreset?.characterBible,
+        seriesContext: activeSeriesContext
       });
       setTitle(res.title);
       setHooks(res.hooks);
@@ -405,6 +409,9 @@ export const StudioWorkspace: React.FC = () => {
       });
       if (res.scenes.length > 0) setScenes(res.scenes);
       if (res.slides.length > 0) setSlides(res.slides);
+      if (activeSeriesContext) {
+        updateSeriesEpisode(activeSeriesContext.seriesId, activeSeriesContext.episodeNumber, { status: 'drafted' });
+      }
       showToast(`Đã tạo trọn gói ${fmtMeta.label}: "${res.title}"!`, 'success');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Chưa tạo được kịch bản AI.';
@@ -443,7 +450,7 @@ export const StudioWorkspace: React.FC = () => {
     }
   };
 
-  const handlePolishSingleScene = async (scene: SceneItem, index: number) => {
+  const handlePolishSingleScene = useCallback(async (scene: SceneItem, index: number) => {
     setGeneratingSceneId(scene.id);
     setGeneratingKind('polish');
     setBusyTask('enhancing-script');
@@ -474,9 +481,9 @@ export const StudioWorkspace: React.FC = () => {
       setGeneratingKind(null);
       setBusyTask(null);
     }
-  };
+  }, [scenes, title, tone, updateScene, bumpBuildVersion, showToast, setBusyTask]);
 
-  const handleGenerateSceneImage = async (scene: SceneItem) => {
+  const handleGenerateSceneImage = useCallback(async (scene: SceneItem) => {
     setGeneratingSceneId(scene.id);
     setGeneratingKind('image');
     setBusyTask('generating-image');
@@ -503,9 +510,9 @@ export const StudioWorkspace: React.FC = () => {
       setGeneratingKind(null);
       setBusyTask(null);
     }
-  };
+  }, [aspectRatio, cameraPreset, anchorImageUrl, scenes, updateScene, bumpBuildVersion, showToast, setBusyTask, setSettingsOpen]);
 
-  const handleGenerateSceneVideo = async (scene: SceneItem) => {
+  const handleGenerateSceneVideo = useCallback(async (scene: SceneItem) => {
     setGeneratingSceneId(scene.id);
     setGeneratingKind('video');
     setBusyTask('generating-video');
@@ -526,7 +533,7 @@ export const StudioWorkspace: React.FC = () => {
       setGeneratingKind(null);
       setBusyTask(null);
     }
-  };
+  }, [aspectRatio, cameraPreset, anchorImageUrl, updateScene, bumpBuildVersion, showToast, setBusyTask]);
 
   const handleBatchGenerateImages = async () => {
     if (scenes.length === 0) return;
@@ -639,6 +646,48 @@ export const StudioWorkspace: React.FC = () => {
             </Button>
           </div>
 
+          {activeSeriesContext && (
+            <div className="p-3 rounded-2xl border border-indigo-500/30 bg-indigo-500/10 space-y-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-xs font-extrabold text-indigo-700 dark:text-indigo-200">
+                  🎬 Đang dựng Series: {activeSeriesContext.seriesName} — Tập {activeSeriesContext.episodeNumber}/{activeSeriesContext.totalEpisodes}
+                  {activeSeriesContext.isFinale ? ' (Tập cuối)' : ''}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveSeriesContext(null)}
+                  className="text-[11px] font-semibold text-zinc-500 hover:text-zinc-800 dark:hover:text-white cursor-pointer"
+                >
+                  Tách khỏi Series
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {activeSeriesContext.episodeNumber > 1 && (
+                  <input
+                    type="text"
+                    value={activeSeriesContext.prevRecapPrompt}
+                    onChange={(e) =>
+                      setActiveSeriesContext({ ...activeSeriesContext, prevRecapPrompt: e.target.value })
+                    }
+                    placeholder="Mở đầu nhắc tập trước..."
+                    className="h-8 px-2.5 rounded-lg border border-indigo-500/20 bg-white/80 dark:bg-zinc-950/80 text-[11px]"
+                  />
+                )}
+                <input
+                  type="text"
+                  value={activeSeriesContext.nextTeaserPrompt}
+                  onChange={(e) =>
+                    setActiveSeriesContext({ ...activeSeriesContext, nextTeaserPrompt: e.target.value })
+                  }
+                  placeholder={activeSeriesContext.isFinale ? 'Lời kết Series...' : 'Hé lộ tập sau...'}
+                  className={`h-8 px-2.5 rounded-lg border border-indigo-500/20 bg-white/80 dark:bg-zinc-950/80 text-[11px] ${
+                    activeSeriesContext.episodeNumber === 1 ? 'sm:col-span-2' : ''
+                  }`}
+                />
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
             {(Object.keys(FORMAT_META) as ContentFormat[]).map((key) => {
               const m = FORMAT_META[key];
@@ -708,7 +757,7 @@ export const StudioWorkspace: React.FC = () => {
                   />
                 </div>
               )}
-              <Button variant="primary" size="md" className="flex-1 sm:flex-initial" loading={generatingPack} disabled={isBusy && !generatingPack} onClick={handleGeneratePack}>
+              <Button variant="primary" size="md" className="w-full sm:w-auto" loading={generatingPack} disabled={isBusy && !generatingPack} onClick={handleGeneratePack}>
                 <Sparkles className="w-4 h-4" />
                 <span>AI Tạo Trọn Gói</span>
               </Button>
@@ -839,7 +888,7 @@ export const StudioWorkspace: React.FC = () => {
           {/* Cinema Controls + Character Reference Anchor */}
           {fmtMeta.isVideo && (
             <div className="flex flex-wrap items-center gap-2 p-2.5 rounded-2xl bg-zinc-50 dark:bg-white/[0.02] border border-zinc-200/80 dark:border-white/8">
-              <div className="w-44">
+              <div className="w-full sm:w-44 min-w-0">
                 <Select
                   ariaLabel="Góc máy Cinema"
                   disabled={isBusy}
@@ -891,7 +940,7 @@ export const StudioWorkspace: React.FC = () => {
           )}
 
           {fmtMeta.isVideo ? (
-            <div className="space-y-2.5 max-h-[580px] overflow-y-auto pr-1">
+            <div className="space-y-2.5 lg:max-h-[580px] lg:overflow-y-auto lg:pr-1">
               {scenes.map((sc, idx) => (
                 <SceneRowCard
                   key={sc.id}

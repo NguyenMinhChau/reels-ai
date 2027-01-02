@@ -258,8 +258,8 @@ export const VoiceStudioWorkspace: React.FC = () => {
               <Languages className="w-4 h-4 text-orange-500" />
               <span>Dịch & Lồng Tiếng Toàn Bộ Video (Dubbing)</span>
             </div>
-            <div className="flex items-center gap-2">
-              <div className="flex-1">
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 min-w-0">
+              <div className="flex-1 min-w-[160px]">
                 <Select
                   disabled={loading || dubbing}
                   value={dubLang}

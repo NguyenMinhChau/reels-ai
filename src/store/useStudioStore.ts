@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { get as idbGet, set as idbSet } from 'idb-keyval';
 import type {
+  ActiveSeriesContext,
   AspectRatio,
   BgmStyle,
   BrandPreset,
@@ -10,6 +11,8 @@ import type {
   ExportQuality,
   PlannerItem,
   SceneItem,
+  SeriesEpisode,
+  SeriesPlan,
   ServerCapabilities,
   SubtitleStyle,
   ToastItem,
@@ -225,10 +228,12 @@ interface StudioState {
   isPlaying: boolean;
   buildVersion: number;
 
-  // Presets & Planner
+  // Presets, Series & Planner
   presets: BrandPreset[];
   activePresetId: string;
   plannerItems: PlannerItem[];
+  seriesPlans: SeriesPlan[];
+  activeSeriesContext: ActiveSeriesContext | null;
 
   // Actions
   setActiveTab: (tab: WorkspaceTab) => void;
@@ -287,6 +292,11 @@ interface StudioState {
   batchUpsertPlannerItems: (items: PlannerItem[]) => void;
   movePlannerStatus: (id: string, status: PlannerItem['status']) => void;
   deletePlannerItem: (id: string) => void;
+  addSeriesPlan: (plan: SeriesPlan) => void;
+  updateSeriesEpisode: (seriesId: string, episodeNumber: number, patch: Partial<SeriesEpisode>) => void;
+  deleteSeriesPlan: (seriesId: string) => void;
+  batchUpsertSeriesPlans: (plans: SeriesPlan[]) => void;
+  setActiveSeriesContext: (ctx: ActiveSeriesContext | null) => void;
   hydrateFromIdb: () => Promise<void>;
 }
 
@@ -356,6 +366,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   presets: DEFAULT_BRAND_PRESETS,
   activePresetId: DEFAULT_BRAND_PRESETS[0].id,
   plannerItems: [],
+  seriesPlans: [],
+  activeSeriesContext: null,
 
   setActiveTab: (activeTab) => set({ activeTab }),
 
@@ -586,15 +598,62 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       return { plannerItems: next };
     }),
 
+  addSeriesPlan: (plan) =>
+    set((s) => {
+      const next = [plan, ...s.seriesPlans.filter((x) => x.id !== plan.id)];
+      idbSet('reelflow_series_v1', next).catch(() => {});
+      return { seriesPlans: next };
+    }),
+
+  updateSeriesEpisode: (seriesId, episodeNumber, patch) =>
+    set((s) => {
+      const next = s.seriesPlans.map((sr) =>
+        sr.id !== seriesId
+          ? sr
+          : {
+              ...sr,
+              episodes: sr.episodes.map((ep) => (ep.episodeNumber === episodeNumber ? { ...ep, ...patch } : ep))
+            }
+      );
+      idbSet('reelflow_series_v1', next).catch(() => {});
+      return { seriesPlans: next };
+    }),
+
+  deleteSeriesPlan: (seriesId) =>
+    set((s) => {
+      const nextSeries = s.seriesPlans.filter((sr) => sr.id !== seriesId);
+      const nextPlanner = s.plannerItems.filter((p) => p.seriesId !== seriesId);
+      idbSet('reelflow_series_v1', nextSeries).catch(() => {});
+      idbSet('reelflow_planner_v3', nextPlanner).catch(() => {});
+      return {
+        seriesPlans: nextSeries,
+        plannerItems: nextPlanner,
+        activeSeriesContext: s.activeSeriesContext?.seriesId === seriesId ? null : s.activeSeriesContext
+      };
+    }),
+
+  batchUpsertSeriesPlans: (plans) =>
+    set((s) => {
+      const map = new Map(s.seriesPlans.map((x) => [x.id, x]));
+      plans.forEach((p) => map.set(p.id, p));
+      const next = Array.from(map.values());
+      idbSet('reelflow_series_v1', next).catch(() => {});
+      return { seriesPlans: next };
+    }),
+
+  setActiveSeriesContext: (activeSeriesContext) => set({ activeSeriesContext }),
+
   hydrateFromIdb: async () => {
     try {
-      const [savedPlanner, savedPresets] = await Promise.all([
+      const [savedPlanner, savedPresets, savedSeries] = await Promise.all([
         idbGet<PlannerItem[]>('reelflow_planner_v3'),
-        idbGet<BrandPreset[]>('reelflow_presets_v3')
+        idbGet<BrandPreset[]>('reelflow_presets_v3'),
+        idbGet<SeriesPlan[]>('reelflow_series_v1')
       ]);
       set((s) => ({
         plannerItems: Array.isArray(savedPlanner) ? savedPlanner : s.plannerItems,
-        presets: Array.isArray(savedPresets) && savedPresets.length > 0 ? savedPresets : s.presets
+        presets: Array.isArray(savedPresets) && savedPresets.length > 0 ? savedPresets : s.presets,
+        seriesPlans: Array.isArray(savedSeries) ? savedSeries : s.seriesPlans
       }));
     } catch {
       // IndexedDB unavailable (private browsing), safe no-op

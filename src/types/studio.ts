@@ -64,7 +64,12 @@ export interface SceneArtworkElement {
     | 'chatCard'
     | 'counter'
     | 'splitPanel'
-    | 'desk';
+    | 'desk'
+    | 'phoneMockup'
+    | 'browserCard'
+    | 'kineticQuote'
+    | 'checklist'
+    | 'progressRing';
   x?: number;
   y?: number;
   w?: number;
@@ -76,6 +81,8 @@ export interface SceneArtworkElement {
   y2?: number;
   points?: Array<[number, number]>;
   values?: number[];
+  items?: string[];
+  value?: number;
   chartKind?: 'line-up' | 'line-down' | 'bars';
   color?: string;
   color2?: string;
@@ -143,6 +150,44 @@ export interface BrandPreset {
   scheduleSlots: string[];
 }
 
+export type SeriesCadence = 'daily' | 'weekly';
+
+export interface SeriesEpisode {
+  episodeNumber: number;
+  title: string;
+  hook: string;
+  coreSummary: string;
+  prevRecapPrompt: string;
+  nextTeaserPrompt: string;
+  isFinale: boolean;
+  scheduleIso: string;
+  status: 'pending' | 'drafted' | 'published';
+  plannerItemId?: string;
+}
+
+export interface SeriesPlan {
+  id: string;
+  name: string;
+  topic: string;
+  cadence: SeriesCadence;
+  publishTime: string;
+  startDateIso: string;
+  tone: ToneStyle;
+  targetDurationSec: number;
+  episodes: SeriesEpisode[];
+  createdAt: string;
+}
+
+export interface ActiveSeriesContext {
+  seriesId: string;
+  seriesName: string;
+  episodeNumber: number;
+  totalEpisodes: number;
+  prevRecapPrompt: string;
+  nextTeaserPrompt: string;
+  isFinale: boolean;
+}
+
 export interface PlannerItem {
   id: string;
   title: string;
@@ -155,6 +200,9 @@ export interface PlannerItem {
   cta: string;
   hashtags: string;
   scenes: string[];
+  seriesId?: string;
+  episodeNumber?: number;
+  totalEpisodes?: number;
   metrics?: {
     views: number;
     follows: number;

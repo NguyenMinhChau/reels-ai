@@ -15,12 +15,12 @@ import { useStudioStore } from '@/store/useStudioStore';
 import type { WorkspaceTab } from '@/types/studio';
 import { cn } from '@/lib/utils';
 
-const NAV_ITEMS: Array<{ id: WorkspaceTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { id: 'studio', label: 'Studio AI', icon: Clapperboard },
-  { id: 'voice', label: 'VoiceStudio', icon: Volume2 },
-  { id: 'seo', label: 'OpenSEO', icon: TrendingUp },
-  { id: 'cap', label: 'Cap Quay', icon: Video },
-  { id: 'planner', label: 'Lịch & Brand', icon: CalendarClock }
+const NAV_ITEMS: Array<{ id: WorkspaceTab; label: string; mobileLabel: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: 'studio', label: 'Studio AI', mobileLabel: 'Studio', icon: Clapperboard },
+  { id: 'voice', label: 'VoiceStudio', mobileLabel: 'Giọng', icon: Volume2 },
+  { id: 'seo', label: 'OpenSEO', mobileLabel: 'SEO', icon: TrendingUp },
+  { id: 'cap', label: 'Cap Quay', mobileLabel: 'Quay', icon: Video },
+  { id: 'planner', label: 'Lịch & Brand', mobileLabel: 'Series', icon: CalendarClock }
 ];
 
 export const AppHeader: React.FC = () => {
@@ -168,7 +168,7 @@ export const AppHeader: React.FC = () => {
               )}
             >
               <Icon className="w-4 h-4 shrink-0" />
-              <span className="truncate max-w-full">{item.label}</span>
+              <span className="leading-tight whitespace-nowrap">{item.mobileLabel}</span>
             </button>
           );
         })}

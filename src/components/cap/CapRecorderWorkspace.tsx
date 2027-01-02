@@ -253,14 +253,16 @@ export const CapRecorderWorkspace: React.FC = () => {
   };
 
   const handleSendToStudio = async () => {
-    if (!recordedUrl || scenes.length === 0) return;
+    if (!recordedBlob || scenes.length === 0) return;
+    const studioUrl = URL.createObjectURL(recordedBlob);
     try {
-      await mediaRegistry.loadVideoForKey(scenes[0].id, recordedUrl);
-      updateScene(scenes[0].id, { mediaUrl: recordedUrl, mediaKind: 'video' });
+      await mediaRegistry.loadVideoForKey(scenes[0].id, studioUrl);
+      updateScene(scenes[0].id, { mediaUrl: studioUrl, mediaKind: 'video' });
       bumpBuildVersion();
       setActiveTab('studio');
       showToast('Đã gắn clip Cap vào Cảnh 1 của Studio AI!', 'success');
     } catch {
+      URL.revokeObjectURL(studioUrl);
       showToast('Không nạp được clip vừa quay.', 'error');
     }
   };

@@ -167,11 +167,11 @@ export const SettingsModal: React.FC = () => {
           )}
         </fieldset>
 
-        <div className="flex items-center justify-between gap-2 pt-2 border-t border-zinc-100 dark:border-white/8">
+        <div className="flex flex-wrap items-center justify-end sm:justify-between gap-2 pt-2 border-t border-zinc-100 dark:border-white/8 min-w-0">
           <Button type="button" variant="outline" size="sm" loading={testing} onClick={handleTest}>
             Kiểm tra kết nối
           </Button>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <Button type="button" variant="ghost" size="sm" disabled={testing} onClick={() => setSettingsOpen(false)}>
               Đóng
             </Button>

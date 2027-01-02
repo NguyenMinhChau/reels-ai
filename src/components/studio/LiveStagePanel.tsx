@@ -46,6 +46,48 @@ import type { AspectRatio, ExportQuality } from '@/types/studio';
 const SILENT_WAV_DATA_URI =
   'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 
+interface ScrubberBarProps {
+  isBusy: boolean;
+  isPlaying: boolean;
+  totalDuration: number;
+  onTogglePlay: () => void;
+  onScrub: (val: number) => void;
+}
+
+const PlaybackScrubberBar: React.FC<ScrubberBarProps> = React.memo(
+  ({ isBusy, isPlaying, totalDuration, onTogglePlay, onScrub }) => {
+    const currentTime = useStudioStore((s) => s.currentTime);
+    return (
+      <div className="flex items-center gap-2.5 sm:gap-3 px-2.5 sm:px-3 py-2 rounded-2xl bg-zinc-900 dark:bg-black/60 text-white border border-white/10 min-w-0">
+        <button
+          type="button"
+          disabled={isBusy}
+          onClick={onTogglePlay}
+          aria-label={isPlaying ? 'Tạm dừng' : 'Phát'}
+          className="w-8 h-8 rounded-xl bg-gradient-to-r from-indigo-500 to-orange-500 text-white flex items-center justify-center shrink-0 hover:brightness-110 active:scale-95 transition cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
+        >
+          {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
+        </button>
+
+        <Slider
+          ariaLabel="Tua thời gian video"
+          disabled={isBusy}
+          value={currentTime}
+          min={0}
+          max={Math.max(1, totalDuration)}
+          step={0.05}
+          onValueChange={onScrub}
+        />
+
+        <span className="font-mono text-[11px] text-zinc-300 shrink-0 tabular-nums">
+          {formatTimeMMSS(currentTime)}/{formatTimeMMSS(totalDuration)}
+        </span>
+      </div>
+    );
+  }
+);
+PlaybackScrubberBar.displayName = 'PlaybackScrubberBar';
+
 export const LiveStagePanel: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -71,7 +113,6 @@ export const LiveStagePanel: React.FC = () => {
   const hashtags = useStudioStore((s) => s.hashtags);
   const postBgImageUrl = useStudioStore((s) => s.postBgImageUrl);
   const totalDuration = useStudioStore((s) => s.totalDuration);
-  const currentTime = useStudioStore((s) => s.currentTime);
   const isPlaying = useStudioStore((s) => s.isPlaying);
   const buildVersion = useStudioStore((s) => s.buildVersion);
   const ttsEngine = useStudioStore((s) => s.ttsEngine);
@@ -189,13 +230,14 @@ export const LiveStagePanel: React.FC = () => {
     []
   );
 
-  // Redraw whenever paused and visual state updates
+  // Redraw whenever paused and visual state updates (isolated from 60fps currentTime subscription during playback)
   useEffect(() => {
-    currentTimeRef.current = currentTime;
+    const liveTime = useStudioStore.getState().currentTime;
+    currentTimeRef.current = liveTime;
     if (!isPlaying) {
-      drawAtTime(currentTime);
+      drawAtTime(liveTime);
     }
-  }, [drawAtTime, currentTime, isPlaying, buildVersion, scenes, format, aspectRatio, visualStyle, subtitleStyle, activeSlideIdx, slides, headline, subheadline, postText, postBgImageUrl, title, activePresetId]);
+  }, [drawAtTime, isPlaying, buildVersion, scenes, format, aspectRatio, visualStyle, subtitleStyle, activeSlideIdx, slides, headline, subheadline, postText, postBgImageUrl, title, activePresetId]);
 
   const stopAudio = useCallback(() => {
     cancelAnimationFrame(rafRef.current);
@@ -715,8 +757,8 @@ export const LiveStagePanel: React.FC = () => {
     <aside className="lg:sticky lg:top-20 w-full min-w-0 rounded-3xl border border-zinc-200 dark:border-white/10 bg-white/85 dark:bg-[#111115]/90 p-3.5 sm:p-4 shadow-xl shadow-black/5 space-y-3.5 stage-dot-grid overflow-hidden">
       <audio ref={masterAudioRef} playsInline preload="auto" className="hidden" />
       {/* Stage Top Bar */}
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-1.5 bg-zinc-100 dark:bg-white/8 p-1 rounded-xl">
+      <div className="flex items-center justify-between gap-2 flex-wrap min-w-0">
+        <div className="flex items-center gap-1 bg-zinc-100 dark:bg-white/8 p-1 rounded-xl max-w-full flex-wrap">
           {(['9:16', '4:5', '1:1', '16:9'] as AspectRatio[]).map((r) => (
             <button
               key={r}
@@ -724,7 +766,7 @@ export const LiveStagePanel: React.FC = () => {
               disabled={isBusy}
               onClick={() => setAspectRatio(r)}
               className={cn(
-                'px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold transition cursor-pointer disabled:opacity-50 disabled:pointer-events-none',
+                'px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold transition cursor-pointer disabled:opacity-50 disabled:pointer-events-none',
                 aspectRatio === r
                   ? 'bg-white dark:bg-zinc-800 text-indigo-600 dark:text-indigo-300 shadow-sm'
                   : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
@@ -735,7 +777,7 @@ export const LiveStagePanel: React.FC = () => {
           ))}
         </div>
 
-        <div className="w-28">
+        <div className="w-full sm:w-28 min-w-0">
           <Select
             ariaLabel="Chất lượng xuất"
             disabled={isBusy}
@@ -767,36 +809,21 @@ export const LiveStagePanel: React.FC = () => {
 
       {/* Playback Scrubber */}
       {fmtMeta.isVideo && (
-        <div className="flex items-center gap-3 px-3 py-2 rounded-2xl bg-zinc-900 dark:bg-black/60 text-white border border-white/10">
-          <button
-            type="button"
-            disabled={isBusy}
-            onClick={handleTogglePlay}
-            aria-label={isPlaying ? 'Tạm dừng' : 'Phát'}
-            className="w-8 h-8 rounded-xl bg-gradient-to-r from-indigo-500 to-orange-500 text-white flex items-center justify-center shrink-0 hover:brightness-110 active:scale-95 transition cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
-          >
-            {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
-          </button>
-
-          <Slider
-            ariaLabel="Tua thời gian video"
-            disabled={isBusy}
-            value={currentTime}
-            min={0}
-            max={Math.max(1, totalDuration)}
-            step={0.05}
-            onValueChange={(val) => {
+        <PlaybackScrubberBar
+          isBusy={isBusy}
+          isPlaying={isPlaying}
+          totalDuration={totalDuration}
+          onTogglePlay={handleTogglePlay}
+          onScrub={useCallback(
+            (val: number) => {
               if (isPlaying) stopAudio();
               currentTimeRef.current = val;
               setPlayback({ isPlaying: false, currentTime: val });
               drawAtTime(val);
-            }}
-          />
-
-          <span className="font-mono text-[11px] text-zinc-300 shrink-0">
-            {formatTimeMMSS(currentTime)}/{formatTimeMMSS(totalDuration)}
-          </span>
-        </div>
+            },
+            [isPlaying, stopAudio, setPlayback, drawAtTime]
+          )}
+        />
       )}
 
       {/* Progress Bar */}

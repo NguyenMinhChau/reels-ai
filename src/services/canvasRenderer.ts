@@ -307,20 +307,11 @@ export function renderVideoFrame(params: {
 
   ctx.save();
 
-  // 1. Background gradient
+  // 1. Clean background gradient (without floating random blur orbs)
   const grad = ctx.createLinearGradient(0, 0, W, H);
   grad.addColorStop(0, palette.bg1);
   grad.addColorStop(1, palette.bg2);
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, W, H);
-
-  // Ambient glow orbs
-  const orbX = W * (0.25 + 0.5 * Math.sin(currentTime * 0.7 + sceneIdx));
-  const orbY = H * (0.28 + 0.12 * Math.cos(currentTime * 0.5));
-  const orb = ctx.createRadialGradient(orbX, orbY, 10, orbX, orbY, W * 0.65);
-  orb.addColorStop(0, `${palette.accent}44`);
-  orb.addColorStop(1, 'transparent');
-  ctx.fillStyle = orb;
   ctx.fillRect(0, 0, W, H);
 
   // 2. Scene visual media (uploaded video/image or AI generated image)

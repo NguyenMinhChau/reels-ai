@@ -1,5 +1,6 @@
 import { useStudioStore } from '@/store/useStudioStore';
 import type {
+  ActiveSeriesContext,
   AiSceneArtwork,
   AspectRatio,
   CameraPreset,
@@ -10,6 +11,9 @@ import type {
   PlatformCaptions,
   SceneArtworkElement,
   SceneItem,
+  SeriesCadence,
+  SeriesEpisode,
+  SeriesPlan,
   ServerCapabilities,
   ToneStyle
 } from '@/types/studio';
@@ -87,10 +91,39 @@ function extractJsonBlock<T>(rawText: string): T {
   const clean = String(rawText || '').trim();
   const fenced = clean.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const candidate = fenced?.[1]?.trim() || clean;
-  const firstObj = candidate.indexOf('{');
+  const start = candidate.indexOf('{');
+  if (start === -1) return JSON.parse(candidate) as T;
+
+  // Walk balanced braces while respecting string literals so trailing commentary never breaks JSON.parse
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < candidate.length; i++) {
+    const ch = candidate[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\' && inString) {
+      escaped = true;
+      continue;
+    }
+    if (ch === '"') {
+      inString = !inString;
+      continue;
+    }
+    if (!inString) {
+      if (ch === '{') depth++;
+      else if (ch === '}') {
+        depth--;
+        if (depth === 0) {
+          return JSON.parse(candidate.slice(start, i + 1)) as T;
+        }
+      }
+    }
+  }
   const lastObj = candidate.lastIndexOf('}');
-  const jsonSlice =
-    firstObj !== -1 && lastObj > firstObj ? candidate.slice(firstObj, lastObj + 1) : candidate;
+  const jsonSlice = lastObj > start ? candidate.slice(start, lastObj + 1) : candidate.slice(start);
   return JSON.parse(jsonSlice) as T;
 }
 
@@ -166,6 +199,23 @@ function parseDataUrl(dataUrl: string): { mimeType: string; base64: string } | n
   return { mimeType: m[1], base64: m[2] };
 }
 
+function createAttemptSignal(outer?: AbortSignal, timeoutMs = 12000): { signal: AbortSignal; cleanup: () => void } {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(new Error('Request timeout')), timeoutMs);
+  const onOuterAbort = () => ctrl.abort(outer?.reason);
+  if (outer) {
+    if (outer.aborted) ctrl.abort(outer.reason);
+    else outer.addEventListener('abort', onOuterAbort, { once: true });
+  }
+  return {
+    signal: ctrl.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      outer?.removeEventListener('abort', onOuterAbort);
+    }
+  };
+}
+
 async function callStructuredAi<T>(
   prompt: string,
   opts?: { signal?: AbortSignal; useSearch?: boolean; fastFirst?: boolean }
@@ -178,57 +228,79 @@ async function callStructuredAi<T>(
     let lastErr: Error | null = null;
     for (const model of modelsOrder) {
       if (!opts?.fastFirst) {
-        const interRes = await fetch('/api/gemini?sub=interactions', {
-          method: 'POST',
-          headers,
-          signal: opts?.signal,
-          body: JSON.stringify({
-            model,
-            input: prompt,
-            ...(opts?.useSearch ? { tools: [{ type: 'google_search' }] } : {}),
-            response_format: {
-              type: 'text',
-              mime_type: 'application/json'
-            }
-          })
-        });
-        if (interRes.ok) {
-          const data = (await interRes.json()) as InteractionResponse;
-          const text = extractTextFromGeminiResponse(data);
-          if (text) return extractJsonBlock<T>(text);
-        } else if (interRes.status === 401 || interRes.status === 403) {
-          const errJson = await interRes.json().catch(() => ({}));
-          throw new Error(errJson?.error?.message || `Gemini HTTP ${interRes.status}`);
+        const { signal: attSig, cleanup } = createAttemptSignal(opts?.signal, 9000);
+        try {
+          const interRes = await fetch('/api/gemini?sub=interactions', {
+            method: 'POST',
+            headers,
+            signal: attSig,
+            body: JSON.stringify({
+              model,
+              input: prompt,
+              ...(opts?.useSearch ? { tools: [{ type: 'google_search' }] } : {}),
+              response_format: {
+                type: 'text',
+                mime_type: 'application/json'
+              }
+            })
+          });
+          if (interRes.ok) {
+            const data = (await interRes.json()) as InteractionResponse;
+            const text = extractTextFromGeminiResponse(data);
+            if (text) return extractJsonBlock<T>(text);
+          } else if (interRes.status === 401 || interRes.status === 403) {
+            const errJson = await interRes.json().catch(() => ({}));
+            throw new Error(errJson?.error?.message || `Gemini HTTP ${interRes.status}`);
+          } else if (interRes.status === 503 || interRes.status === 429 || interRes.status === 404) {
+            const errJson = await interRes.json().catch(() => ({}));
+            lastErr = new Error(errJson?.error?.message || `Gemini HTTP ${interRes.status}`);
+            continue;
+          }
+        } catch (err) {
+          if (opts?.signal?.aborted) throw err;
+          lastErr = err instanceof Error ? err : new Error(String(err));
+          continue;
+        } finally {
+          cleanup();
         }
       }
 
-      const gcRes = await fetch(`/api/gemini?sub=models/${model}:generateContent`, {
-        method: 'POST',
-        headers,
-        signal: opts?.signal,
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            temperature: 0.8,
-            responseMimeType: 'application/json'
-          }
-        })
-      });
-      if (gcRes.ok) {
-        const data = (await gcRes.json()) as InteractionResponse;
-        const text = extractTextFromGeminiResponse(data);
-        if (text) return extractJsonBlock<T>(text);
-      }
-      const errJson = await gcRes.json().catch(() => ({}));
-      const rawMsg = errJson?.error?.message || `Gemini HTTP ${gcRes.status}`;
-      if (gcRes.status === 401 || gcRes.status === 403) {
-        throw new Error(`API Key hoặc Studio PIN chưa hợp lệ: ${rawMsg}`);
-      }
-      if (gcRes.status === 429) {
-        lastErr = new Error('Gemini đang chạm giới hạn lượt gọi (429 Quota). Hãy đợi 30-60s hoặc kiểm tra hạn mức AI Studio.');
+      const { signal: gcSig, cleanup: gcCleanup } = createAttemptSignal(opts?.signal, 15000);
+      try {
+        const gcRes = await fetch(`/api/gemini?sub=models/${model}:generateContent`, {
+          method: 'POST',
+          headers,
+          signal: gcSig,
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: {
+              temperature: 0.8,
+              responseMimeType: 'application/json'
+            }
+          })
+        });
+        if (gcRes.ok) {
+          const data = (await gcRes.json()) as InteractionResponse;
+          const text = extractTextFromGeminiResponse(data);
+          if (text) return extractJsonBlock<T>(text);
+        }
+        const errJson = await gcRes.json().catch(() => ({}));
+        const rawMsg = errJson?.error?.message || `Gemini HTTP ${gcRes.status}`;
+        if (gcRes.status === 401 || gcRes.status === 403) {
+          throw new Error(`API Key hoặc Studio PIN chưa hợp lệ: ${rawMsg}`);
+        }
+        if (gcRes.status === 429) {
+          lastErr = new Error('Gemini đang chạm giới hạn lượt gọi (429 Quota). Hãy đợi 30-60s hoặc kiểm tra hạn mức AI Studio.');
+          continue;
+        }
+        lastErr = new Error(rawMsg);
+      } catch (err) {
+        if (opts?.signal?.aborted) throw err;
+        lastErr = err instanceof Error ? err : new Error(String(err));
         continue;
+      } finally {
+        gcCleanup();
       }
-      lastErr = new Error(rawMsg);
     }
     throw lastErr || new Error('Gemini không phản hồi');
   };
@@ -319,6 +391,7 @@ export async function generateScriptPack(params: {
   aspectRatio: AspectRatio;
   targetDurationSec?: number;
   characterBible?: string;
+  seriesContext?: ActiveSeriesContext | null;
   signal?: AbortSignal;
 }): Promise<GeneratedPackResult> {
   const fmt = FORMAT_META[params.format];
@@ -330,12 +403,29 @@ export async function generateScriptPack(params: {
   const avgSec = Math.round((targetSec / count) * 10) / 10;
   const targetWordsPerScene = Math.max(14, Math.min(45, Math.round(avgSec * 2.7)));
 
+  const sc = params.seriesContext;
+  const seriesPromptBlock = sc
+    ? `\nCHẾ ĐỘ CHUỖI SERIES LIÊN TẬP (BẮT BUỘC TUÂN THỦ):
+- Đây là Tập ${sc.episodeNumber}/${sc.totalEpisodes} thuộc chuỗi Series "${sc.seriesName}".
+- MỞ ĐẦU (Cảnh 1): ${
+        sc.episodeNumber === 1
+          ? `Giới thiệu mở màn chuỗi Series "${sc.seriesName}" (${sc.totalEpisodes} tập) kèm hook cuốn hút ngay 3 giây đầu.`
+          : `BẮT BUỘC nhắc lại ngắn gọn nội dung Tập ${sc.episodeNumber - 1} để gợi nhớ ("${sc.prevRecapPrompt}"), rồi nối mượt vào bài học hôm nay.`
+      }
+- KẾT THÚC (Cảnh ${count}): ${
+        sc.isFinale || sc.episodeNumber >= sc.totalEpisodes
+          ? `Đây là TẬP CUỐI (${sc.episodeNumber}/${sc.totalEpisodes}) — BẮT BUỘC tổng kết lại hành trình cả Series và tuyên bố khép lại chuỗi "${sc.seriesName}" một cách truyền cảm hứng.`
+          : `BẮT BUỘC hé lộ 1 ý tưởng/câu hỏi gây tò mò cho Tập ${sc.episodeNumber + 1} ("${sc.nextTeaserPrompt}") và kêu gọi Follow để đón xem tập tiếp theo.`
+      }\n`
+    : '';
+
   const prompt = `Bạn là biên kịch triệu view & đạo diễn sáng tạo video ngắn/dài tiếng Việt hàng đầu.
 Chủ đề: "${params.topic}"
 Định dạng: ${fmt.label} (${params.aspectRatio})
 Phong cách: ${params.tone}
 ${fmt.isVideo ? `Tổng thời lượng mục tiêu: ~${targetSec} giây (${count} cảnh, mỗi cảnh khoảng ${avgSec} giây / ~${targetWordsPerScene} từ tiếng Việt tự nhiên).` : ''}
 ${params.characterBible ? `Brand / Visual Bible: ${params.characterBible}` : ''}
+${seriesPromptBlock}
 
 Hãy viết nội dung CÓ CHIỀU SÂU, CUỐN HÚT, giàu cảm xúc, có dẫn chứng/con số hoặc tình huống đời thực (KHÔNG viết sáo rỗng chung chung).
 Trả về duy nhất JSON chính xác với cấu trúc:
@@ -459,7 +549,27 @@ const ARTWORK_KIND_MAP: Record<string, SceneArtworkElement['kind']> = {
   'split-panel': 'splitPanel',
   split_panel: 'splitPanel',
   split: 'splitPanel',
-  desk: 'desk'
+  desk: 'desk',
+  phonemockup: 'phoneMockup',
+  'phone-mockup': 'phoneMockup',
+  phone_mockup: 'phoneMockup',
+  phone: 'phoneMockup',
+  browsercard: 'browserCard',
+  'browser-card': 'browserCard',
+  browser_card: 'browserCard',
+  browser: 'browserCard',
+  kineticquote: 'kineticQuote',
+  'kinetic-quote': 'kineticQuote',
+  kinetic_quote: 'kineticQuote',
+  quote: 'kineticQuote',
+  checklist: 'checklist',
+  steps: 'checklist',
+  list: 'checklist',
+  progressring: 'progressRing',
+  'progress-ring': 'progressRing',
+  progress_ring: 'progressRing',
+  ring: 'progressRing',
+  gauge: 'progressRing'
 };
 
 function normalizeArtworkElement(raw: Record<string, unknown>): SceneArtworkElement | null {
@@ -486,36 +596,31 @@ export async function generateSceneArtworksBatch(
 ): Promise<Record<string, AiSceneArtwork>> {
   if (scenes.length === 0) return {};
   const sceneLines = scenes
-    .map((s, i) => `Cảnh ${i + 1} (${s.voiceRole}): Thoại="${s.text}" | Gợi ý hình="${s.visualPrompt || ''}"`)
+    .map((s, i) => `Cảnh ${i + 1}: Thoại="${s.text}"`)
     .join('\n');
 
-  const prompt = `Bạn là Đạo diễn Mỹ thuật & Hoạt họa Motion Graphics 2D (phong cách Vox / Kurzgesagt / Chuyện Gì Cũng Kể).
-Hãy thiết kế ${scenes.length} cảnh minh họa KHÁC HẲN NHAU về bố cục, góc máy, dáng nhân vật và nhịp chuyển biến giữa vế đầu & vế sau của câu thoại — TUYỆT ĐỐI KHÔNG lặp lại 1 mẫu bố cục giữa các cảnh liền kề!
+  const prompt = `Bạn là Đạo diễn Motion Graphics 2D chuẩn Editorial (phong cách Vox / Ali Abdaal / Iman Gadzhi).
+Thiết kế ${scenes.length} cảnh đồ họa chữ + mockup UI + biểu đồ + checklist HOÀN TOÀN KHÁC NHAU khớp từng câu thoại.
+TUYỆT ĐỐI KHÔNG dùng nhân vật đầu tròn lặp lại và KHÔNG rải các chấm tròn/sparkles thừa.
 
 Tiêu đề: "${title}"
 Danh sách cảnh:
 ${sceneLines}
 
-QUY TẮC SCHEMA & ĐẠO DIỄN HÌNH ẢNH:
-1. Bắt buộc dùng đúng field **"kind"** (KHÔNG dùng "type") và **"text"** (KHÔNG dùng "emoji").
-2. Hệ tọa độ x: 0..100 (trái->phải), y: 0..76 (vùng sân khấu phía trên phụ đề; y=78..100 là phụ đề).
-3. Mỗi cảnh chọn 1 "layoutPattern" KHÁC cảnh trước:
-   - "hero-story": nhân vật cận/trung cảnh + bối cảnh chi tiết + vật thể minh họa
-   - "split-versus": chia đôi đối lập (dùng "kind":"splitPanel" + 2 vế ❌ vs ✅ hoặc CŨ vs MỚI)
-   - "desk-work": ngồi bàn làm việc ("kind":"desk" + "character" pose:"desk-work" + laptop/đèn/cà phê)
-   - "chart-focus": biểu đồ/con số trung tâm ("kind":"chart" + "kind":"counter") + nhân vật góc phản ứng
-   - "chat-reaction": bong bóng thoại ("kind":"speechBubble") & thẻ thông báo/comment ("kind":"chatCard") bật lên đúng nhịp
-   - "street-motion": nhân vật chuyển động ("pose":"running" | "holding-phone") + đường phố/cảnh thiên nhiên
-4. Mỗi cảnh gắn "cameraMove": "zoomIn" | "zoomOut" | "panLeft" | "panRight" (xoay vòng, không trùng cảnh trước).
-5. Đa dạng nhân vật ("kind":"character"):
-   - "shot": "closeup" (cận mặt biểu cảm mạnh) | "bust" (nửa người) | "full" (toàn thân có chân giày)
-   - "pose": "standing" | "pointing" | "running" | "cheering" | "sitting" | "desk-work" | "holding-phone" | "thinking" | "shrug"
-   - "accessory": "none" | "glasses" | "headphones" | "cap"
-6. Chia nhịp câu thoại (2 beats): Các chi tiết vế đầu đặt revealAt:0, có thể dùng exitAt:0.52 nếu chuyển sang vế 2; các chi tiết vế 2 đặt revealAt:0.42..0.65 để khung hình biến hóa theo đúng lời nói!
-7. Mỗi cảnh phải có 8–15 elements phong phú kết hợp: polygon/rect/circle nền + (desk / splitPanel / chart / counter / speechBubble / chatCard / character / 2-3 symbol emoji / 1 badge <=16 ký tự).
+QUY TẮC SCHEMA JSON:
+1. Bắt buộc dùng field **"kind"** và **"text"**. Vùng sân khấu: x từ 0..100, y từ 0..76.
+2. Xoay vòng 6 bố cục khác hẳn nhau giữa các cảnh liền kề:
+   - "phoneMockup" (x:50, y:44, w:54, h:46, text:"Tiêu đề trong màn hình", subtext:"Mô tả ngắn", color:"#6366f1")
+   - "browserCard" (x:50, y:38, w:80, h:28, text:"Tiêu đề bài viết", subtext:"Chi tiết dẫn chứng", color:"#38bdf8")
+   - "kineticQuote" (x:50, y:42, w:84, text:"CÂU NHẤN MẠNH ĐẮT GIÁ", subtext:"Nguồn / Giải thích", color:"#facc15")
+   - "checklist" (x:50, y:44, w:80, items:["Bước 1...","Bước 2...","Bước 3..."], color:"#10b981")
+   - "splitPanel" (color:"#18181b", color2:"#064e3b", text:"CÁCH CŨ ❌", subtext:"CÁCH MỚI ✅") + "kineticQuote" hoặc "counter"
+   - "progressRing" (x:32, y:38, r:17, value:73, text:"ĐIỂM NHẤN", color:"#f43f5e") hoặc "chart" (x:68, y:40, w:44, h:26, chartKind:"line-down"|"line-up"|"bars", values:[...]) + "counter"
+3. Kèm 1 "badge" ngắn gọn ở trên (y:15, text <= 18 ký tự) và có thể thêm "chatCard" / "speechBubble" / 1-2 "symbol" emoji lớn sắc nét đúng chủ đề câu nói.
+4. "ambiance" CHỈ chọn "none" | "speed" | "rain" (KHÔNG dùng "sparkles" hay "snow"). "cameraMove": xoay vòng "zoomIn" | "zoomOut" | "panLeft" | "panRight".
 
 Ví dụ JSON chuẩn:
-{"artworks":[{"bgTop":"#0f172a","bgBottom":"#1e1b4b","glow":"#38bdf8","ambiance":"speed","layoutPattern":"desk-work","cameraMove":"zoomIn","elements":[{"kind":"rect","x":50,"y":68,"w":100,"h":28,"color":"#1e293b","revealAt":0},{"kind":"desk","x":50,"y":61,"w":76,"color":"#334155","revealAt":0},{"kind":"character","x":35,"y":48,"scale":1.0,"shot":"bust","pose":"desk-work","accessory":"glasses","isMale":true,"mood":"stressed","shirtColor":"#6366f1","revealAt":0},{"kind":"chart","x":73,"y":36,"w":34,"h":24,"chartKind":"line-down","values":[82,65,42,20,12],"color":"#f43f5e","revealAt":0.15,"exitAt":0.6},{"kind":"counter","x":73,"y":35,"text":"73%","subtext":"RỜI ĐI NGAY","color":"#f43f5e","revealAt":0.52},{"kind":"symbol","x":22,"y":28,"scale":1.6,"text":"📱","anim":"pulse","revealAt":0},{"kind":"badge","x":50,"y":16,"color":"#facc15","text":"2.5 GIÂY ĐẦU","revealAt":0}]}]}
+{"artworks":[{"bgTop":"#090d1c","bgBottom":"#1e1b4b","ambiance":"none","cameraMove":"zoomIn","elements":[{"kind":"badge","x":50,"y":15,"color":"#facc15","text":"SỰ THẬT 73%","revealAt":0},{"kind":"progressRing","x":30,"y":42,"r":16,"value":73,"text":"RỜI BỎ","color":"#f43f5e","revealAt":0},{"kind":"chart","x":70,"y":42,"w":42,"h":26,"chartKind":"line-down","values":[90,62,38,18,10],"color":"#f43f5e","revealAt":0.15},{"kind":"kineticQuote","x":50,"y":64,"w":82,"text":"2.5 GIÂY QUYẾT ĐỊNH","color":"#f43f5e","revealAt":0.35}]}]}
 
 Trả về duy nhất JSON:`;
 
@@ -555,6 +660,101 @@ Trả về duy nhất JSON:`;
     }
   });
   return result;
+}
+
+export async function generateSeriesBlueprint(params: {
+  topic: string;
+  episodeCount: number;
+  cadence: SeriesCadence;
+  publishTime: string;
+  startDateIso?: string;
+  tone: ToneStyle;
+  targetDurationSec: number;
+}): Promise<SeriesPlan> {
+  const count = Math.max(2, Math.min(30, Math.round(params.episodeCount)));
+  const prompt = `Bạn là Giám đốc Nội dung chuyên thiết kế chuỗi Series video đa tập triệu view.
+Chủ đề Series: "${params.topic}"
+Tổng số tập: ${count} tập (Tần suất: ${params.cadence === 'daily' ? 'Mỗi ngày 1 tập' : 'Mỗi tuần 1 tập'}).
+Phong cách: ${params.tone}.
+
+YÊU CẦU LIÊN KẾT MẠCH TRUYỆN GIỮA CÁC TẬP:
+- Tập 1 mở màn giới thiệu hành trình cả Series và dẫn sang Tập 2.
+- Từ Tập 2 trở đi: "prevRecapPrompt" BẮT BUỘC tóm tắt ngắn gọn kết quả/vấn đề vừa giải quyết ở Tập trước để khán giả nhớ mạch.
+- Từ Tập 1 đến Tập ${count - 1}: "nextTeaserPrompt" BẮT BUỘC hé lộ 1 ý tưởng/nút thắt hấp dẫn sẽ giải quyết ở Tập kế tiếp.
+- Tập cuối (Tập ${count}): "isFinale": true và "nextTeaserPrompt" là thông điệp tổng kết & tuyên bố khép lại chuỗi Series.
+
+Trả về duy nhất JSON:
+{
+  "seriesName": "Tên Series ngắn gọn ấn tượng",
+  "episodes": [
+    {
+      "episodeNumber": 1,
+      "title": "Tiêu đề Tập 1",
+      "hook": "Câu mở đầu thu hút 3s",
+      "coreSummary": "Nội dung cốt lõi của tập này (1-2 câu)",
+      "prevRecapPrompt": "",
+      "nextTeaserPrompt": "Gợi ý/hé lộ nội dung Tập 2",
+      "isFinale": false
+    }
+  ]
+}`;
+
+  interface RawSeriesRes {
+    seriesName?: string;
+    episodes?: Array<{
+      episodeNumber?: number;
+      title?: string;
+      hook?: string;
+      coreSummary?: string;
+      prevRecapPrompt?: string;
+      nextTeaserPrompt?: string;
+      isFinale?: boolean;
+    }>;
+  }
+
+  const raw = await callStructuredAi<RawSeriesRes>(prompt);
+  const start = params.startDateIso ? new Date(params.startDateIso) : new Date();
+  const [hh, mm] = (params.publishTime || '20:00').split(':').map((n) => parseInt(n, 10) || 0);
+  const rawList = Array.isArray(raw.episodes) ? raw.episodes : [];
+
+  const episodes: SeriesEpisode[] = Array.from({ length: count }, (_, idx) => {
+    const ep = rawList[idx] || {};
+    const epNum = idx + 1;
+    const isFinale = epNum === count || Boolean(ep.isFinale);
+    const dt = new Date(start);
+    dt.setDate(start.getDate() + (params.cadence === 'daily' ? idx : idx * 7));
+    dt.setHours(hh, mm, 0, 0);
+
+    return {
+      episodeNumber: epNum,
+      title: String(ep.title || `Tập ${epNum}: ${params.topic}`).trim(),
+      hook: String(ep.hook || '').trim(),
+      coreSummary: String(ep.coreSummary || params.topic).trim(),
+      prevRecapPrompt:
+        epNum === 1
+          ? ''
+          : String(ep.prevRecapPrompt || `Ở Tập ${epNum - 1}, chúng ta đã hoàn thành bước nền tảng trước đó.`).trim(),
+      nextTeaserPrompt: isFinale
+        ? String(ep.nextTeaserPrompt || `Khép lại trọn bộ ${count} tập của chuỗi Series!`).trim()
+        : String(ep.nextTeaserPrompt || `Tập ${epNum + 1} sẽ đi sâu vào bước tiếp theo cực quan trọng.`).trim(),
+      isFinale,
+      scheduleIso: dt.toISOString(),
+      status: 'pending'
+    };
+  });
+
+  return {
+    id: `sr-${Date.now()}`,
+    name: String(raw.seriesName || params.topic).trim(),
+    topic: params.topic,
+    cadence: params.cadence,
+    publishTime: params.publishTime || '20:00',
+    startDateIso: start.toISOString(),
+    tone: params.tone,
+    targetDurationSec: params.targetDurationSec,
+    episodes,
+    createdAt: new Date().toISOString()
+  };
 }
 
 async function attachArtworksToScenes(

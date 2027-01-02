@@ -172,8 +172,8 @@ export const OpenSeoWorkspace: React.FC = () => {
 
         {mode === 'trends' && (
           <>
-            <div className="flex gap-2">
-              <div className="relative flex-1">
+            <div className="flex flex-wrap sm:flex-nowrap gap-2 min-w-0">
+              <div className="relative flex-1 min-w-[180px]">
                 <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
@@ -212,7 +212,7 @@ export const OpenSeoWorkspace: React.FC = () => {
               ))}
             </div>
 
-            <div className="space-y-2.5 max-h-[460px] overflow-y-auto pr-1">
+            <div className="space-y-2.5 lg:max-h-[460px] lg:overflow-y-auto lg:pr-1">
               {trends.length === 0 ? (
                 <div className="p-8 text-center rounded-2xl border border-dashed border-zinc-200 dark:border-white/12 text-xs text-zinc-500">
                   Bấm <strong>Quét Tin</strong> hoặc chọn chủ đề ở trên để lấy tin tức trực tiếp từ server.
@@ -411,16 +411,16 @@ export const OpenSeoWorkspace: React.FC = () => {
             </span>
           </div>
 
-          <div className="grid grid-cols-3 gap-2 text-center">
-            <div className="p-2.5 rounded-2xl bg-zinc-50 dark:bg-white/[0.03] border border-zinc-200/70 dark:border-white/8">
+          <div className="grid grid-cols-3 gap-1.5 sm:gap-2 text-center min-w-0">
+            <div className="p-2 sm:p-2.5 rounded-2xl bg-zinc-50 dark:bg-white/[0.03] border border-zinc-200/70 dark:border-white/8 min-w-0">
               <div className="text-[10px] text-zinc-500">Hook 3s</div>
               <div className="text-sm font-extrabold font-mono text-indigo-500">{analysis.hookScore}</div>
             </div>
-            <div className="p-2.5 rounded-2xl bg-zinc-50 dark:bg-white/[0.03] border border-zinc-200/70 dark:border-white/8">
-              <div className="text-[10px] text-zinc-500">Nhịp ({analysis.wordsPerSec} t/s)</div>
+            <div className="p-2 sm:p-2.5 rounded-2xl bg-zinc-50 dark:bg-white/[0.03] border border-zinc-200/70 dark:border-white/8 min-w-0">
+              <div className="text-[10px] text-zinc-500">Nhịp ({analysis.wordsPerSec})</div>
               <div className="text-sm font-extrabold font-mono text-orange-500">{analysis.pacingScore}</div>
             </div>
-            <div className="p-2.5 rounded-2xl bg-zinc-50 dark:bg-white/[0.03] border border-zinc-200/70 dark:border-white/8">
+            <div className="p-2 sm:p-2.5 rounded-2xl bg-zinc-50 dark:bg-white/[0.03] border border-zinc-200/70 dark:border-white/8 min-w-0">
               <div className="text-[10px] text-zinc-500">CTA Cuối</div>
               <div className="text-sm font-extrabold font-mono text-emerald-500">{analysis.ctaScore}</div>
             </div>

@@ -169,196 +169,6 @@ export function analyzeIllustratedScene(
   };
 }
 
-function drawLifeBackdrop(
-  ctx: CanvasRenderingContext2D,
-  W: number,
-  H: number,
-  setting: SceneSetting,
-  t: number,
-  palette: { bg1: string; bg2: string; accent: string; accent2: string },
-  isLight: boolean
-): void {
-  const skyThemes: Record<SceneSetting, [string, string]> = {
-    cafe: ['#2e1d16', '#4a2c1d'],
-    'city-street': ['#0f172a', '#312e81'],
-    'office-desk': ['#131826', '#1e293b'],
-    'home-kitchen': ['#2b1d19', '#452c22'],
-    'nature-park': ['#0ea5e9', '#38bdf8'],
-    'shop-market': ['#1f1638', '#4c1d95'],
-    'studio-stage': [palette.bg1, palette.bg2]
-  };
-  const [c1, c2] = isLight && setting === 'studio-stage' ? ['#e0e7ff', '#fef3c7'] : skyThemes[setting];
-  const bg = ctx.createLinearGradient(0, 0, 0, H * 0.78);
-  bg.addColorStop(0, c1);
-  bg.addColorStop(1, c2);
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, W, H * 0.8);
-
-  const floorY = H * 0.64;
-
-  if (setting === 'nature-park') {
-    // Rotating warm sun + clouds + rolling hills
-    const sunX = W * 0.8;
-    const sunY = H * 0.17;
-    ctx.save();
-    ctx.translate(sunX, sunY);
-    ctx.rotate(t * 0.2);
-    ctx.fillStyle = 'rgba(250, 204, 21, 0.24)';
-    ctx.beginPath();
-    ctx.arc(0, 0, W * 0.16, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#fde047';
-    ctx.beginPath();
-    ctx.arc(0, 0, W * 0.085, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    // Soft drifting clouds
-    for (let i = 0; i < 2; i++) {
-      const cx = ((t * 18 + i * W * 0.55) % (W + 140)) - 70;
-      const cy = H * (0.14 + i * 0.09);
-      ctx.fillStyle = 'rgba(255,255,255,0.75)';
-      ctx.beginPath();
-      ctx.arc(cx, cy, 22, 0, Math.PI * 2);
-      ctx.arc(cx + 22, cy - 8, 26, 0, Math.PI * 2);
-      ctx.arc(cx + 46, cy, 20, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Hills
-    ctx.fillStyle = '#15803d';
-    ctx.beginPath();
-    ctx.ellipse(W * 0.28, floorY + 30, W * 0.5, H * 0.15, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#22c55e';
-    ctx.beginPath();
-    ctx.ellipse(W * 0.75, floorY + 45, W * 0.55, H * 0.16, 0, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (setting === 'city-street') {
-    // Twinkling stars + layered buildings + road
-    ctx.fillStyle = 'rgba(255,255,255,0.5)';
-    for (let i = 0; i < 12; i++) {
-      const sx = ((i * 97) % W);
-      const sy = H * (0.06 + ((i * 37) % 24) * 0.01);
-      ctx.beginPath();
-      ctx.arc(sx, sy, 1.6, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    const bWidths = [0.16, 0.14, 0.18, 0.15, 0.17, 0.2];
-    const bHeights = [0.28, 0.36, 0.24, 0.4, 0.3, 0.26];
-    let bx = 0;
-    bWidths.forEach((bwR, idx) => {
-      const bw = bwR * W;
-      const bh = bHeights[idx] * H;
-      ctx.fillStyle = idx % 2 === 0 ? '#1e293b' : '#0f172a';
-      ctx.fillRect(bx, floorY - bh, bw - 3, bh + 12);
-      // Lit windows
-      ctx.fillStyle = 'rgba(253, 224, 71, 0.72)';
-      for (let wy = floorY - bh + 14; wy < floorY - 24; wy += 24) {
-        for (let wx = bx + 10; wx < bx + bw - 16; wx += 18) {
-          if ((wx + wy + idx) % 3 !== 0) ctx.fillRect(wx, wy, 9, 12);
-        }
-      }
-      bx += bw;
-    });
-    // Street asphalt & dashed lane line
-    ctx.fillStyle = '#18181b';
-    ctx.fillRect(0, floorY, W, H * 0.22);
-    ctx.fillStyle = '#facc15';
-    const laneOffset = (t * 45) % 48;
-    for (let lx = -laneOffset; lx < W; lx += 48) {
-      ctx.fillRect(lx, floorY + 26, 26, 4);
-    }
-  } else if (setting === 'cafe' || setting === 'home-kitchen') {
-    // Cozy warm interior with sunny window + hanging pendant lamps
-    const winW = W * 0.38;
-    const winH = H * 0.24;
-    const winX = W * 0.56;
-    const winY = H * 0.13;
-    const skyG = ctx.createLinearGradient(winX, winY, winX, winY + winH);
-    skyG.addColorStop(0, '#7dd3fc');
-    skyG.addColorStop(1, '#fef08a');
-    ctx.fillStyle = skyG;
-    rrect(ctx, winX, winY, winW, winH, 16);
-    ctx.fill();
-    ctx.strokeStyle = '#78350f';
-    ctx.lineWidth = 6;
-    ctx.stroke();
-    // Window crossbars
-    ctx.beginPath();
-    ctx.moveTo(winX + winW / 2, winY);
-    ctx.lineTo(winX + winW / 2, winY + winH);
-    ctx.moveTo(winX, winY + winH / 2);
-    ctx.lineTo(winX + winW, winY + winH / 2);
-    ctx.stroke();
-
-    // Hanging pendant lamp
-    const sway = Math.sin(t * 1.8) * 5;
-    ctx.strokeStyle = '#a16207';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(W * 0.24, 0);
-    ctx.lineTo(W * 0.24 + sway, H * 0.16);
-    ctx.stroke();
-    const glow = ctx.createRadialGradient(W * 0.24 + sway, H * 0.19, 4, W * 0.24 + sway, H * 0.25, W * 0.28);
-    glow.addColorStop(0, 'rgba(253, 224, 71, 0.45)');
-    glow.addColorStop(1, 'transparent');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, W, H * 0.5);
-    ctx.fillStyle = '#d97706';
-    ctx.beginPath();
-    ctx.moveTo(W * 0.24 + sway - 24, H * 0.18);
-    ctx.lineTo(W * 0.24 + sway + 24, H * 0.18);
-    ctx.lineTo(W * 0.24 + sway + 12, H * 0.14);
-    ctx.lineTo(W * 0.24 + sway - 12, H * 0.14);
-    ctx.closePath();
-    ctx.fill();
-
-    // Warm wooden floor/table horizon
-    ctx.fillStyle = setting === 'cafe' ? '#451a03' : '#3f2318';
-    ctx.fillRect(0, floorY, W, H * 0.24);
-    ctx.fillStyle = 'rgba(255,255,255,0.08)';
-    ctx.fillRect(0, floorY, W, 4);
-  } else if (setting === 'shop-market') {
-    // Festive boutique awning stripes at top + warm shop wall
-    const stripeW = W / 8;
-    for (let i = 0; i < 8; i++) {
-      ctx.fillStyle = i % 2 === 0 ? '#f43f5e' : '#fff1f2';
-      ctx.beginPath();
-      ctx.moveTo(i * stripeW, 0);
-      ctx.lineTo((i + 1) * stripeW, 0);
-      ctx.lineTo((i + 1) * stripeW, 48);
-      ctx.arc(i * stripeW + stripeW / 2, 48, stripeW / 2, 0, Math.PI, false);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.fillStyle = '#2e1065';
-    ctx.fillRect(0, floorY, W, H * 0.22);
-  } else {
-    // Office-desk / Studio-stage: Large modern studio window + ring-light halo + clean desk horizon
-    const glow = ctx.createRadialGradient(W * 0.36, H * 0.35, 10, W * 0.36, H * 0.35, W * 0.45);
-    glow.addColorStop(0, `${palette.accent}55`);
-    glow.addColorStop(1, 'transparent');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, W, H * 0.72);
-
-    // Wall shelf + framed picture in background
-    ctx.fillStyle = 'rgba(255,255,255,0.1)';
-    rrect(ctx, W * 0.62, H * 0.16, W * 0.28, 8, 4);
-    ctx.fill();
-    rrect(ctx, W * 0.66, H * 0.08, W * 0.18, H * 0.075, 6);
-    ctx.strokeStyle = `${palette.accent2}88`;
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    // Desk/floor surface
-    ctx.fillStyle = isLight ? 'rgba(24,24,27,0.1)' : 'rgba(15, 23, 42, 0.9)';
-    ctx.fillRect(0, floorY, W, H * 0.24);
-    ctx.fillStyle = `${palette.accent}66`;
-    ctx.fillRect(0, floorY, W, 3);
-  }
-}
-
 function drawPersonCharacter(params: {
   ctx: CanvasRenderingContext2D;
   x: number;
@@ -654,19 +464,23 @@ function drawPersonCharacter(params: {
   }
   ctx.stroke();
 
-  // Animated talking mouth
-  ctx.fillStyle = '#9f1239';
-  if (mood === 'stressed' && talkingIntensity < 0.2) {
+  // Mouth: subtle smile/expression when resting, smooth speaking curve when audio plays (never a static round dot)
+  if (talkingIntensity > 0.25) {
+    ctx.fillStyle = '#9f1239';
+    ctx.beginPath();
+    ctx.ellipse(0, -3, 7.5, 2 + talkingIntensity * 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
     ctx.strokeStyle = '#9f1239';
     ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(0, 4, 8, Math.PI * 1.15, Math.PI * 1.85);
+    if (mood === 'stressed') {
+      ctx.arc(0, 5, 8, Math.PI * 1.15, Math.PI * 1.85);
+    } else {
+      ctx.arc(0, -6, 8, Math.PI * 0.15, Math.PI * 0.85);
+    }
     ctx.stroke();
-  } else {
-    const mouthOpen = 2.5 + talkingIntensity * 8.5;
-    ctx.beginPath();
-    ctx.ellipse(0, -4, 8.5, mouthOpen, 0, 0, Math.PI * 2);
-    ctx.fill();
   }
 
   // Character Accessories (glasses, headphones, cap)
@@ -705,16 +519,7 @@ function drawPersonCharacter(params: {
     ctx.fill();
   }
 
-  // Thinking dots or Sweat drop
-  if (pose === 'thinking') {
-    ctx.fillStyle = 'rgba(255,255,255,0.85)';
-    [0, 1, 2].forEach((di) => {
-      const pulse = Math.sin(t * 4 + di) * 2;
-      ctx.beginPath();
-      ctx.arc(38 + di * 10, -48 - di * 10 + pulse, 3 + di * 1.6, 0, Math.PI * 2);
-      ctx.fill();
-    });
-  }
+  // Sweat drop when stressed (removed floating white thinking dots to avoid visual clutter)
   if (mood === 'stressed') {
     ctx.fillStyle = '#38bdf8';
     ctx.beginPath();
@@ -1053,23 +858,42 @@ function drawAmbianceParticles(
   ambiance: AiSceneArtwork['ambiance'],
   t: number
 ): void {
-  if (!ambiance || ambiance === 'none') return;
+  // Always lay subtle architectural light grid so every A2 scene has clean studio depth (zero scatter dots!)
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
+  ctx.lineWidth = 1;
+  const gridStep = Math.round(Math.min(W, H) * 0.09);
+  for (let gx = gridStep; gx < W; gx += gridStep) {
+    ctx.beginPath();
+    ctx.moveTo(gx, 0);
+    ctx.lineTo(gx, H * 0.8);
+    ctx.stroke();
+  }
+  for (let gy = gridStep; gy < H * 0.8; gy += gridStep) {
+    ctx.beginPath();
+    ctx.moveTo(0, gy);
+    ctx.lineTo(W, gy);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  if (!ambiance || ambiance === 'none' || ambiance === 'sparkles' || ambiance === 'snow') return;
   ctx.save();
   if (ambiance === 'rain') {
-    ctx.strokeStyle = 'rgba(186, 230, 253, 0.45)';
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.4)';
     ctx.lineWidth = 2;
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 20; i++) {
       const rx = ((i * 67 + t * 140) % (W + 40)) - 20;
-      const ry = ((i * 89 + t * 520) % (H * 0.82));
+      const ry = (i * 89 + t * 520) % (H * 0.82);
       ctx.beginPath();
       ctx.moveTo(rx, ry);
       ctx.lineTo(rx - 6, ry + 18);
       ctx.stroke();
     }
   } else if (ambiance === 'speed') {
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
     ctx.lineWidth = 2;
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 10; i++) {
       const lx = ((i * 113 - t * 420) % W + W) % W;
       const ly = H * (0.08 + ((i * 19) % 68) * 0.01);
       ctx.beginPath();
@@ -1077,30 +901,18 @@ function drawAmbianceParticles(
       ctx.lineTo(lx + 46, ly);
       ctx.stroke();
     }
-  } else if (ambiance === 'sparkles' || ambiance === 'snow') {
-    for (let i = 0; i < 18; i++) {
-      const px = ((i * 73 + Math.sin(t + i) * 18) % W + W) % W;
-      const py =
-        ambiance === 'snow'
-          ? ((i * 59 + t * 48) % (H * 0.8))
-          : H * (0.08 + ((i * 29) % 66) * 0.01) + Math.cos(t * 2 + i) * 8;
-      ctx.fillStyle = ambiance === 'snow' ? 'rgba(255,255,255,0.75)' : `rgba(253, 224, 71, ${0.35 + 0.5 * Math.abs(Math.sin(t * 3 + i))})`;
-      ctx.beginPath();
-      ctx.arc(px, py, ambiance === 'snow' ? 3 : 2 + (i % 3), 0, Math.PI * 2);
-      ctx.fill();
-    }
   } else if (ambiance === 'hearts' || ambiance === 'leaves') {
     ctx.font = '18px "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const icon = ambiance === 'hearts' ? '❤️' : '🍃';
-    for (let i = 0; i < 8; i++) {
-      const px = ((i * 109 + Math.sin(t * 1.6 + i) * 20) % W + W) % W;
+    for (let i = 0; i < 6; i++) {
+      const px = ((i * 131 + Math.sin(t * 1.4 + i) * 18) % W + W) % W;
       const py =
         ambiance === 'hearts'
-          ? H * 0.78 - ((i * 77 + t * 42) % (H * 0.65))
-          : ((i * 77 + t * 48) % (H * 0.75));
-      ctx.globalAlpha = 0.75;
+          ? H * 0.76 - ((i * 83 + t * 40) % (H * 0.6))
+          : (i * 83 + t * 44) % (H * 0.72);
+      ctx.globalAlpha = 0.65;
       ctx.fillText(icon, px, py);
     }
   }
@@ -1155,8 +967,333 @@ const ILLUSTRATOR_KIND_MAP: Record<string, SceneArtworkElement['kind']> = {
   'split-panel': 'splitPanel',
   split_panel: 'splitPanel',
   split: 'splitPanel',
-  desk: 'desk'
+  desk: 'desk',
+  phonemockup: 'phoneMockup',
+  'phone-mockup': 'phoneMockup',
+  phone_mockup: 'phoneMockup',
+  phone: 'phoneMockup',
+  browsercard: 'browserCard',
+  'browser-card': 'browserCard',
+  browser_card: 'browserCard',
+  browser: 'browserCard',
+  kineticquote: 'kineticQuote',
+  'kinetic-quote': 'kineticQuote',
+  kinetic_quote: 'kineticQuote',
+  quote: 'kineticQuote',
+  checklist: 'checklist',
+  steps: 'checklist',
+  list: 'checklist',
+  progressring: 'progressRing',
+  'progress-ring': 'progressRing',
+  progress_ring: 'progressRing',
+  ring: 'progressRing',
+  gauge: 'progressRing'
 };
+
+function fitWords(text: string, maxChars: number): string {
+  const clean = String(text || '').trim();
+  if (clean.length <= maxChars) return clean;
+  const words = clean.split(/\s+/).filter(Boolean);
+  let out = '';
+  for (const w of words) {
+    const next = out ? `${out} ${w}` : w;
+    if (next.length > maxChars - 1 && out) break;
+    out = next;
+  }
+  return out.length < clean.length ? `${out}…` : out;
+}
+
+function wrapEditorialText(ctx: CanvasRenderingContext2D, text: string, maxW: number): string[] {
+  const words = String(text || '').split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let cur = '';
+  for (const w of words) {
+    const nxt = cur ? `${cur} ${w}` : w;
+    if (ctx.measureText(nxt).width > maxW && cur) {
+      lines.push(cur);
+      cur = w;
+    } else {
+      cur = nxt;
+    }
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
+
+function drawEditorialPhoneMockup(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  bw: number,
+  bh: number,
+  headline: string,
+  subtext: string,
+  accent: string,
+  progress: number
+): void {
+  const col = accent || '#6366f1';
+  // Device bezel
+  ctx.fillStyle = '#09090b';
+  rrect(ctx, -bw / 2, -bh / 2, bw, bh, 26);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // Inner glowing screen
+  const pad = 10;
+  const sw = bw - pad * 2;
+  const sh = bh - pad * 2;
+  const sg = ctx.createLinearGradient(0, -sh / 2, 0, sh / 2);
+  sg.addColorStop(0, '#1e1b4b');
+  sg.addColorStop(1, '#0f172a');
+  ctx.fillStyle = sg;
+  rrect(ctx, -sw / 2, -sh / 2, sw, sh, 18);
+  ctx.fill();
+
+  // Dynamic Island notch
+  ctx.fillStyle = '#000000';
+  rrect(ctx, -28, -sh / 2 + 8, 56, 12, 6);
+  ctx.fill();
+
+  // Play card / notification card sliding in
+  const cardW = sw - 22;
+  const cardH = sh * 0.44;
+  ctx.fillStyle = `${col}33`;
+  rrect(ctx, -cardW / 2, -sh * 0.14, cardW, cardH, 14);
+  ctx.fill();
+  ctx.strokeStyle = `${col}99`;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Play icon + animated audio wave inside mockup screen
+  ctx.fillStyle = col;
+  ctx.beginPath();
+  ctx.arc(0, -sh * 0.14 + cardH * 0.42, 20, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.moveTo(-5, -sh * 0.14 + cardH * 0.42 - 8);
+  ctx.lineTo(10, -sh * 0.14 + cardH * 0.42);
+  ctx.lineTo(-5, -sh * 0.14 + cardH * 0.42 + 8);
+  ctx.closePath();
+  ctx.fill();
+
+  // Headline + subtext inside screen
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `800 ${Math.round(Math.max(12, W * 0.03))}px "Be Vietnam Pro", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const lines = wrapEditorialText(ctx, headline || 'NỘI DUNG NỔI BẬT', cardW - 14).slice(0, 2);
+  lines.forEach((ln, li) => ctx.fillText(ln, 0, sh * 0.28 + li * 20));
+
+  if (subtext) {
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = `600 ${Math.round(Math.max(10, W * 0.022))}px "Be Vietnam Pro", sans-serif`;
+    ctx.fillText(fitWords(subtext, 26), 0, sh * 0.42);
+  }
+
+  // Animated progress bar at bottom of phone screen
+  ctx.fillStyle = 'rgba(255,255,255,0.16)';
+  rrect(ctx, -cardW / 2, sh / 2 - 16, cardW, 4, 2);
+  ctx.fill();
+  ctx.fillStyle = col;
+  rrect(ctx, -cardW / 2, sh / 2 - 16, Math.max(12, cardW * Math.min(1, 0.25 + progress * 0.75)), 4, 2);
+  ctx.fill();
+}
+
+function drawEditorialBrowserCard(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  bw: number,
+  bh: number,
+  headline: string,
+  subtext: string,
+  accent: string
+): void {
+  const col = accent || '#38bdf8';
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+  rrect(ctx, -bw / 2, -bh / 2, bw, bh, 16);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Window header bar
+  ctx.fillStyle = 'rgba(255,255,255,0.06)';
+  rrect(ctx, -bw / 2, -bh / 2, bw, 32, 16);
+  ctx.fill();
+
+  const dots = ['#ef4444', '#facc15', '#22c55e'];
+  dots.forEach((c, i) => {
+    ctx.fillStyle = c;
+    ctx.beginPath();
+    ctx.arc(-bw / 2 + 18 + i * 14, -bh / 2 + 16, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  // URL pill
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  rrect(ctx, -bw / 2 + 64, -bh / 2 + 7, bw - 82, 18, 9);
+  ctx.fill();
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '600 10px "JetBrains Mono", monospace';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('reelflow.studio/article', -bw / 2 + 74, -bh / 2 + 16);
+
+  // Highlight stripe + big editorial headline
+  ctx.fillStyle = col;
+  rrect(ctx, -bw / 2 + 18, -bh / 2 + 48, 5, bh - 68, 3);
+  ctx.fill();
+
+  ctx.fillStyle = '#ffffff';
+  const fontSize = Math.round(Math.max(14, W * 0.036));
+  ctx.font = `800 ${fontSize}px "Be Vietnam Pro", sans-serif`;
+  const lines = wrapEditorialText(ctx, headline || 'PHÂN TÍCH CHUYÊN SÂU', bw - 48).slice(0, 3);
+  lines.forEach((ln, li) => {
+    ctx.fillText(ln, -bw / 2 + 34, -bh / 2 + 64 + li * (fontSize * 1.32));
+  });
+
+  if (subtext) {
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = `600 ${Math.round(Math.max(11, W * 0.025))}px "Be Vietnam Pro", sans-serif`;
+    ctx.fillText(fitWords(subtext, 34), -bw / 2 + 34, bh / 2 - 22);
+  }
+}
+
+function drawEditorialKineticQuote(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  bw: number,
+  text: string,
+  subtext: string,
+  accent: string
+): void {
+  const col = accent || '#facc15';
+  const fontPx = Math.round(Math.max(18, W * 0.048));
+  ctx.font = `900 ${fontPx}px "Be Vietnam Pro", sans-serif`;
+  const lines = wrapEditorialText(ctx, text || 'ĐIỂM NHẤN QUAN TRỌNG', bw - 28).slice(0, 3);
+  const blockH = lines.length * (fontPx * 1.35) + (subtext ? 46 : 24);
+
+  ctx.fillStyle = 'rgba(9, 13, 28, 0.78)';
+  rrect(ctx, -bw / 2, -blockH / 2, bw, blockH, 18);
+  ctx.fill();
+
+  ctx.fillStyle = col;
+  rrect(ctx, -bw / 2 + 10, -blockH / 2 + 14, 6, blockH - 28, 3);
+  ctx.fill();
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  lines.forEach((ln, li) => {
+    ctx.fillStyle = li === lines.length - 1 ? col : '#ffffff';
+    ctx.fillText(ln, -bw / 2 + 28, -blockH / 2 + 28 + li * (fontPx * 1.32));
+  });
+
+  if (subtext) {
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = `700 ${Math.round(Math.max(11, W * 0.025))}px "Be Vietnam Pro", sans-serif`;
+    ctx.fillText(fitWords(subtext, 32), -bw / 2 + 28, blockH / 2 - 18);
+  }
+}
+
+function drawEditorialChecklist(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  bw: number,
+  items: string[],
+  accent: string,
+  progress: number
+): void {
+  const rows = items.slice(0, 4);
+  if (rows.length === 0) return;
+  const rowH = 44;
+  const gap = 10;
+  const totalH = rows.length * rowH + (rows.length - 1) * gap;
+  const col = accent || '#10b981';
+
+  rows.forEach((label, idx) => {
+    const threshold = idx / Math.max(1, rows.length);
+    const active = progress >= threshold * 0.7 || idx === 0;
+    const ry = -totalH / 2 + idx * (rowH + gap);
+
+    ctx.save();
+    ctx.globalAlpha = active ? 1 : 0.35;
+    ctx.fillStyle = active ? 'rgba(15, 23, 42, 0.92)' : 'rgba(15, 23, 42, 0.5)';
+    rrect(ctx, -bw / 2, ry, bw, rowH, 12);
+    ctx.fill();
+    ctx.strokeStyle = active ? `${col}88` : 'rgba(255,255,255,0.12)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Check circle
+    ctx.fillStyle = active ? col : 'rgba(255,255,255,0.18)';
+    ctx.beginPath();
+    ctx.arc(-bw / 2 + 24, ry + rowH / 2, 11, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = active ? '#09090b' : '#ffffff';
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-bw / 2 + 19, ry + rowH / 2);
+    ctx.lineTo(-bw / 2 + 23, ry + rowH / 2 + 4);
+    ctx.lineTo(-bw / 2 + 30, ry + rowH / 2 - 4);
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `700 ${Math.round(Math.max(12, W * 0.03))}px "Be Vietnam Pro", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(fitWords(label, 26), -bw / 2 + 46, ry + rowH / 2 + 1);
+    ctx.restore();
+  });
+}
+
+function drawEditorialProgressRing(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  radius: number,
+  targetPct: number,
+  label: string,
+  accent: string,
+  progress: number
+): void {
+  const col = accent || '#22d3ee';
+  const clamped = Math.max(5, Math.min(100, targetPct));
+  const animated = Math.max(0.55, Math.min(1, 0.55 + progress * 1.8));
+  const curPct = Math.round(clamped * animated);
+
+  ctx.fillStyle = 'rgba(9, 13, 28, 0.86)';
+  ctx.beginPath();
+  ctx.arc(0, 0, radius + 14, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+  ctx.lineWidth = 12;
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = col;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (curPct / 100));
+  ctx.stroke();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `900 ${Math.round(Math.max(20, W * 0.06))}px "JetBrains Mono", monospace`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`${curPct}%`, 0, label ? -8 : 0);
+
+  if (label && label.trim() !== '%') {
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = `700 ${Math.round(Math.max(10, W * 0.023))}px "Be Vietnam Pro", sans-serif`;
+    ctx.fillText(fitWords(label, 16), 0, 22);
+  }
+}
 
 function resolveElementKind(el: SceneArtworkElement): SceneArtworkElement['kind'] | null {
   const rawKind = String(el.kind ?? (el as unknown as { type?: string }).type ?? '')
@@ -1205,20 +1342,22 @@ function drawEditorialSplitPanel(
   ctx.fillText('VS', splitX, H * 0.42 + 1);
 
   if (leftLabel) {
+    const lbl = fitWords(leftLabel, 14);
     ctx.fillStyle = 'rgba(244, 63, 94, 0.9)';
-    rrect(ctx, splitX * 0.5 - 66, H * 0.2, 132, 28, 9);
+    rrect(ctx, splitX * 0.5 - 70, H * 0.2, 140, 28, 9);
     ctx.fill();
     ctx.fillStyle = '#ffffff';
-    ctx.font = '800 12px "Be Vietnam Pro", sans-serif';
-    ctx.fillText(leftLabel.slice(0, 14), splitX * 0.5, H * 0.2 + 15);
+    ctx.font = '800 11px "Be Vietnam Pro", sans-serif';
+    ctx.fillText(lbl, splitX * 0.5, H * 0.2 + 15);
   }
   if (rightLabel) {
+    const lbl = fitWords(rightLabel, 14);
     ctx.fillStyle = 'rgba(16, 185, 129, 0.95)';
-    rrect(ctx, splitX + (W - splitX) * 0.5 - 66, H * 0.2, 132, 28, 9);
+    rrect(ctx, splitX + (W - splitX) * 0.5 - 70, H * 0.2, 140, 28, 9);
     ctx.fill();
     ctx.fillStyle = '#09090b';
-    ctx.font = '800 12px "Be Vietnam Pro", sans-serif';
-    ctx.fillText(rightLabel.slice(0, 14), splitX + (W - splitX) * 0.5, H * 0.2 + 15);
+    ctx.font = '800 11px "Be Vietnam Pro", sans-serif';
+    ctx.fillText(lbl, splitX + (W - splitX) * 0.5, H * 0.2 + 15);
   }
   ctx.restore();
 }
@@ -1589,20 +1728,26 @@ function renderAiSceneArtwork(params: {
     if (rot !== 0) ctx.rotate(rot);
 
     if (kind === 'glow') {
-      const rad = Math.max(12, ((el.r ?? 30) / 100) * Math.min(W, H) * sc);
-      const rg = ctx.createRadialGradient(0, 0, 2, 0, 0, rad);
-      rg.addColorStop(0, el.color || '#6366f1');
-      rg.addColorStop(1, 'transparent');
-      ctx.fillStyle = rg;
-      ctx.beginPath();
-      ctx.arc(0, 0, rad, 0, Math.PI * 2);
-      ctx.fill();
+      // Ignore small stray glow dots; only keep wide atmospheric sheen
+      if ((el.r ?? 0) >= 24) {
+        const rad = ((el.r ?? 35) / 100) * Math.min(W, H) * sc;
+        const rg = ctx.createRadialGradient(0, 0, 2, 0, 0, rad);
+        rg.addColorStop(0, el.color || '#6366f1');
+        rg.addColorStop(1, 'transparent');
+        ctx.fillStyle = rg;
+        ctx.beginPath();
+        ctx.arc(0, 0, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else if (kind === 'circle') {
-      const rad = Math.max(4, ((el.r ?? 12) / 100) * Math.min(W, H) * sc);
-      ctx.fillStyle = el.color || '#facc15';
-      ctx.beginPath();
-      ctx.arc(0, 0, rad, 0, Math.PI * 2);
-      ctx.fill();
+      // Ignore tiny stray decorative dots (<7%); only draw purposeful large geometric circles
+      if ((el.r ?? 12) >= 7) {
+        const rad = ((el.r ?? 12) / 100) * Math.min(W, H) * sc;
+        ctx.fillStyle = el.color || '#facc15';
+        ctx.beginPath();
+        ctx.arc(0, 0, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else if (kind === 'ellipse') {
       const rx = Math.max(4, ((el.rx ?? el.w ?? 16) / 100) * W * sc);
       const ry = Math.max(4, ((el.ry ?? el.h ?? 10) / 100) * H * sc);
@@ -1673,22 +1818,37 @@ function renderAiSceneArtwork(params: {
         hairColor: el.hairColor || '#18181b'
       });
       renderedForegroundCount++;
+    } else if (kind === 'phoneMockup') {
+      const bw = ((el.w ?? 52) / 100) * W * sc;
+      const bh = ((el.h ?? 48) / 100) * H * sc;
+      drawEditorialPhoneMockup(ctx, W, bw, bh, textVal, subVal, el.color || palette.accent, Math.max(0, spokenProgress - revealAt));
+      renderedForegroundCount++;
+    } else if (kind === 'browserCard') {
+      const bw = ((el.w ?? 78) / 100) * W * sc;
+      const bh = ((el.h ?? 30) / 100) * H * sc;
+      drawEditorialBrowserCard(ctx, W, bw, bh, textVal, subVal, el.color || palette.accent);
+      renderedForegroundCount++;
+    } else if (kind === 'kineticQuote') {
+      const bw = ((el.w ?? 82) / 100) * W * sc;
+      drawEditorialKineticQuote(ctx, W, bw, textVal, subVal, el.color || palette.accent);
+      renderedForegroundCount++;
+    } else if (kind === 'checklist') {
+      const bw = ((el.w ?? 78) / 100) * W * sc;
+      const itemsList = Array.isArray(el.items) && el.items.length > 0 ? el.items : textVal.split('|').filter(Boolean);
+      drawEditorialChecklist(ctx, W, bw, itemsList, el.color || palette.accent, Math.max(0, spokenProgress - revealAt));
+      renderedForegroundCount++;
+    } else if (kind === 'progressRing') {
+      const rad = Math.max(36, ((el.r ?? 18) / 100) * Math.min(W, H) * sc);
+      const pct = Number(el.value ?? parseFloat(textVal)) || 75;
+      drawEditorialProgressRing(ctx, W, rad, pct, subVal || textVal, el.color || palette.accent, Math.max(0, spokenProgress - revealAt));
+      renderedForegroundCount++;
     } else if (kind === 'symbol' && textVal) {
-      const fontPx = Math.round(Math.min(W, H) * 0.115 * Math.max(0.85, Math.min(2.6, sc)));
-      const haloR = fontPx * 0.72;
-      const halo = ctx.createRadialGradient(0, 0, 2, 0, 0, haloR);
-      halo.addColorStop(0, 'rgba(255,255,255,0.20)');
-      halo.addColorStop(1, 'transparent');
-      ctx.fillStyle = halo;
-      ctx.beginPath();
-      ctx.arc(0, 0, haloR, 0, Math.PI * 2);
-      ctx.fill();
-
+      const fontPx = Math.round(Math.min(W, H) * 0.115 * Math.max(0.85, Math.min(2.4, sc)));
       ctx.font = `${fontPx}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.shadowColor = 'rgba(0,0,0,0.45)';
-      ctx.shadowBlur = 16;
+      ctx.shadowColor = 'rgba(0,0,0,0.4)';
+      ctx.shadowBlur = 12;
       ctx.fillText(textVal, 0, 0);
       renderedForegroundCount++;
     } else if (kind === 'badge' && textVal) {
@@ -1770,156 +1930,73 @@ export function drawIllustratedStoryScene(params: {
     return;
   }
 
-  const isLight = visualStyle === 'minimal-swiss';
+  // Fallback A2: rotate across 6 crisp Editorial Motion Graphics layouts (no repetitive cartoon dolls or scatter dots)
   const plan = analyzeIllustratedScene(scene, sceneIdx, totalScenes);
-  const textHash = parseInt(hashString(`${scene?.text || ''}:${sceneIdx}`), 36) || sceneIdx;
-  const layoutVariant = textHash % 4;
+  const cleanLine = (scene?.text || '').replace(/^\[[^\]]+\]\s*[:\-–]?\s*/, '').trim();
+  const textHash = parseInt(hashString(`${cleanLine}:${sceneIdx}`), 36) || sceneIdx;
+  const isLight = visualStyle === 'minimal-swiss';
 
-  const poseCycle: ArtworkPose[] = ['pointing', 'holding-phone', 'desk-work', 'thinking', 'running', 'cheering'];
-  const shotCycle: ArtworkShot[] = ['full', 'bust', 'closeup', 'full'];
-  const accCycle: ArtworkAccessory[] = ['none', 'glasses', 'headphones', 'cap'];
-  const activePose: ArtworkPose =
-    plan.mood === 'celebrate'
-      ? 'cheering'
-      : plan.setting === 'office-desk'
-        ? 'desk-work'
-        : poseCycle[(sceneIdx + textHash) % poseCycle.length];
-  const activeShot: ArtworkShot = plan.statText && sceneIdx % 2 === 1 ? 'bust' : shotCycle[sceneIdx % shotCycle.length];
-  const activeAcc: ArtworkAccessory = accCycle[(sceneIdx + layoutVariant) % accCycle.length];
+  const bgG = ctx.createLinearGradient(0, 0, 0, H);
+  bgG.addColorStop(0, isLight ? '#f4f4f5' : palette.bg1);
+  bgG.addColorStop(1, isLight ? '#e4e4e7' : palette.bg2);
+  ctx.fillStyle = bgG;
+  ctx.fillRect(0, 0, W, H);
+  drawAmbianceParticles(ctx, W, H, 'none', currentTime);
 
-  const isSpeaking = spokenProgress > 0.02 && spokenProgress < 0.97;
-  const talkingIntensity = isSpeaking ? 0.35 + 0.65 * Math.abs(Math.sin(currentTime * 15)) : 0.12;
+  const clauses = cleanLine
+    .split(/(?:[,;:!?]+|(?<!\d)\.(?!\d))+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 3);
+  const numMatch = cleanLine.match(/(\d+(?:[.,]\d+)?)\s*(%|giây|s\b|phút|giờ|bước|mẫu|triệu|x\b)?/i);
 
-  // 1. Real-world stage environment backdrop
-  drawLifeBackdrop(ctx, W, H, plan.setting, currentTime, palette, isLight);
-  if (/mưa|rain/.test((scene?.text || '').toLowerCase())) {
-    drawAmbianceParticles(ctx, W, H, 'rain', currentTime);
-  } else if (/tim|yêu|follow|cảm ơn/.test((scene?.text || '').toLowerCase())) {
-    drawAmbianceParticles(ctx, W, H, 'hearts', currentTime);
-  } else if (/nhanh|giây|tốc độ|lướt/.test((scene?.text || '').toLowerCase())) {
-    drawAmbianceParticles(ctx, W, H, 'speed', currentTime);
-  }
+  const modeCycle = ['phoneMockup', 'progressRing', 'splitPanel', 'browserCard', 'checklist', 'kineticQuote'] as const;
+  const pickedMode =
+    numMatch && cleanLine.includes('%')
+      ? 'progressRing'
+      : /bước|cách|mẹo|lỗi|thứ/i.test(cleanLine) && clauses.length >= 2
+        ? 'checklist'
+        : /thay vì|ngược lại|còn|so với|nhưng/i.test(cleanLine)
+          ? 'splitPanel'
+          : modeCycle[(sceneIdx + textHash) % modeCycle.length];
 
-  const stageCy = H > W ? H * 0.49 : H * 0.51;
-  const charScale = Math.min(W, H) / 480;
-
-  // 2. Character(s) staged dynamically with varied pose, framing shot & accessories
-  const charX = layoutVariant === 1 ? W * 0.68 : layoutVariant === 2 ? W * 0.5 : W * 0.30;
-  if (plan.mood === 'dialogue') {
-    drawPersonCharacter({
+  const driftY = Math.sin(currentTime * 2) * 4;
+  ctx.save();
+  if (pickedMode === 'splitPanel') {
+    const parts = cleanLine.split(/còn|thay vì|nhưng/i);
+    drawEditorialSplitPanel(
       ctx,
-      x: W * 0.28,
-      y: stageCy + 14,
-      scale: charScale * 0.92,
-      isMale: false,
-      mood: 'confident',
-      pose: 'pointing',
-      shot: 'full',
-      accessory: 'glasses',
-      t: currentTime,
-      talkingIntensity: talkingIntensity * 0.9,
-      shirtColor: palette.accent,
-      hairColor: '#1e1b4b'
-    });
-    drawPersonCharacter({
-      ctx,
-      x: W * 0.72,
-      y: stageCy + 16,
-      scale: charScale * 0.92,
-      isMale: true,
-      mood: 'surprised',
-      pose: 'shrug',
-      shot: 'full',
-      accessory: 'headphones',
-      t: currentTime + 0.8,
-      talkingIntensity: talkingIntensity * 0.3,
-      shirtColor: palette.accent2,
-      hairColor: '#09090b',
-      flipX: true
-    });
+      W,
+      H,
+      'rgba(24,24,27,0.88)',
+      'rgba(16,185,129,0.22)',
+      (parts[0] || 'CÁCH CŨ').trim().slice(0, 14).toUpperCase(),
+      (parts[1] || 'CÁCH MỚI').trim().slice(0, 14).toUpperCase(),
+      spokenProgress
+    );
+    ctx.translate(W * 0.5, H * 0.56 + driftY);
+    drawEditorialKineticQuote(ctx, W, W * 0.84, plan.calloutText || cleanLine.slice(0, 42), '', palette.accent);
+  } else if (pickedMode === 'progressRing') {
+    const pctVal = parseFloat(numMatch?.[1] || '73') || 73;
+    ctx.translate(W * 0.5, H * 0.34 + driftY);
+    drawEditorialProgressRing(ctx, W, Math.min(W, H) * 0.16, pctVal, numMatch?.[2] || 'TÁC ĐỘNG', palette.accent2, spokenProgress);
+    ctx.translate(0, H * 0.25);
+    drawEditorialBrowserCard(ctx, W, W * 0.82, H * 0.2, clauses[0] || cleanLine.slice(0, 48), clauses[1] || '', palette.accent);
+  } else if (pickedMode === 'checklist') {
+    const stepList = clauses.length >= 2 ? clauses.slice(0, 3) : [cleanLine.slice(0, 26), plan.calloutText || 'Áp dụng ngay'];
+    ctx.translate(W * 0.5, H * 0.43 + driftY);
+    drawEditorialChecklist(ctx, W, W * 0.84, stepList, palette.accent, spokenProgress);
+  } else if (pickedMode === 'browserCard') {
+    ctx.translate(W * 0.5, H * 0.36 + driftY);
+    drawEditorialBrowserCard(ctx, W, W * 0.84, H * 0.27, clauses[0] || cleanLine.slice(0, 44), clauses[1] || '', palette.accent);
+    if (plan.props[0]) {
+      drawEverydayProp(ctx, plan.props[0], W * 0.24, H * 0.22, Math.min(W, H) * 0.1, currentTime, 1);
+    }
+  } else if (pickedMode === 'phoneMockup') {
+    ctx.translate(W * 0.5, H * 0.42 + driftY);
+    drawEditorialPhoneMockup(ctx, W, W * 0.56, H * 0.46, plan.calloutText || clauses[0] || 'REELS STUDIO', clauses[1] || '', palette.accent, spokenProgress);
   } else {
-    drawPersonCharacter({
-      ctx,
-      x: charX,
-      y: stageCy + 8,
-      scale: charScale * (layoutVariant === 2 ? 1.04 : 1.08),
-      isMale: plan.isMalePrimary,
-      mood: plan.mood,
-      pose: activePose,
-      shot: activeShot,
-      accessory: activeAcc,
-      t: currentTime,
-      talkingIntensity,
-      shirtColor: sceneIdx % 2 === 0 ? palette.accent : palette.accent2,
-      hairColor: '#18181b',
-      flipX: layoutVariant === 1
-    });
+    ctx.translate(W * 0.5, H * 0.42 + driftY);
+    drawEditorialKineticQuote(ctx, W, W * 0.86, clauses[0] || cleanLine.slice(0, 56), clauses[1] || '', palette.accent2);
   }
-
-  // 3. When spoken text cites a statistic or metric, show an animated editorial counter
-  if (plan.statText && spokenProgress > 0.15) {
-    ctx.save();
-    ctx.translate(layoutVariant === 1 ? W * 0.28 : W * 0.72, H * 0.35);
-    drawEditorialCounter(ctx, W, plan.statText, 'ĐIỂM NHẤN', palette.accent2, spokenProgress);
-    ctx.restore();
-  }
-
-  // 4. Real everyday objects matching the words spoken, popping in smoothly
-  const propSpots =
-    plan.mood === 'dialogue' || layoutVariant === 2
-      ? [
-          { x: W * 0.5, y: H * 0.25, sz: Math.min(W, H) * 0.14 },
-          { x: W * 0.18, y: H * 0.28, sz: Math.min(W, H) * 0.11 },
-          { x: W * 0.82, y: H * 0.28, sz: Math.min(W, H) * 0.11 }
-        ]
-      : layoutVariant === 1
-        ? [
-            { x: W * 0.28, y: H * 0.34, sz: Math.min(W, H) * 0.15 },
-            { x: W * 0.22, y: H * 0.54, sz: Math.min(W, H) * 0.12 },
-            { x: W * 0.48, y: H * 0.22, sz: Math.min(W, H) * 0.11 }
-          ]
-        : [
-            { x: W * 0.72, y: H * 0.34, sz: Math.min(W, H) * 0.15 },
-            { x: W * 0.78, y: H * 0.54, sz: Math.min(W, H) * 0.12 },
-            { x: W * 0.54, y: H * 0.22, sz: Math.min(W, H) * 0.11 }
-          ];
-
-  plan.props.forEach((prop, idx) => {
-    if (plan.statText && spokenProgress > 0.15 && idx === 0) return;
-    const triggerAt = idx * 0.22;
-    const pop = easeOutBack(Math.max(0.25, Math.min(1, (spokenProgress - triggerAt) / 0.22 + 0.35)));
-    drawEverydayProp(ctx, prop, propSpots[idx].x, propSpots[idx].y, propSpots[idx].sz, currentTime + idx, pop);
-  });
-
-  // 5. Floating Comic/Editorial Speech Callout Pill matching spoken focus
-  const calloutPop = easeOutBack(Math.min(1, 0.3 + spokenProgress * 1.6));
-  if (calloutPop > 0.1 && plan.calloutText) {
-    ctx.save();
-    const bx = W * 0.5;
-    const by = H * 0.14;
-    ctx.translate(bx, by);
-    ctx.scale(calloutPop, calloutPop);
-    ctx.font = `800 ${Math.round(Math.max(14, W * (plan.statText ? 0.05 : 0.036)))}px "Be Vietnam Pro", sans-serif`;
-    const bw = Math.min(W * 0.82, ctx.measureText(plan.calloutText).width + 36);
-    ctx.fillStyle = 'rgba(255,255,255,0.96)';
-    rrect(ctx, -bw / 2, -22, bw, 44, 18);
-    ctx.fill();
-    ctx.strokeStyle = palette.accent;
-    ctx.lineWidth = 3;
-    ctx.stroke();
-
-    ctx.fillStyle = 'rgba(255,255,255,0.96)';
-    ctx.beginPath();
-    ctx.moveTo(-bw * 0.18, 21);
-    ctx.lineTo(-bw * 0.26, 33);
-    ctx.lineTo(-bw * 0.06, 21);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = '#09090b';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(plan.calloutText, 0, 1);
-    ctx.restore();
-  }
+  ctx.restore();
 }
