@@ -33,8 +33,38 @@ export type ToneStyle = 'viral' | 'story' | 'comedy' | 'drama' | 'educational';
 
 export type CameraPreset = 'auto' | 'closeup' | 'wide-cinematic' | 'dolly-zoom' | 'golden-hour' | 'neon-night';
 
+export type ArtworkPose =
+  | 'standing'
+  | 'pointing'
+  | 'running'
+  | 'cheering'
+  | 'sitting'
+  | 'desk-work'
+  | 'holding-phone'
+  | 'thinking'
+  | 'shrug';
+
+export type ArtworkShot = 'full' | 'bust' | 'closeup';
+export type ArtworkAccessory = 'none' | 'glasses' | 'headphones' | 'cap';
+
 export interface SceneArtworkElement {
-  kind: 'glow' | 'rect' | 'roundedRect' | 'circle' | 'ellipse' | 'polygon' | 'line' | 'character' | 'symbol' | 'badge';
+  kind:
+    | 'glow'
+    | 'rect'
+    | 'roundedRect'
+    | 'circle'
+    | 'ellipse'
+    | 'polygon'
+    | 'line'
+    | 'character'
+    | 'symbol'
+    | 'badge'
+    | 'chart'
+    | 'speechBubble'
+    | 'chatCard'
+    | 'counter'
+    | 'splitPanel'
+    | 'desk';
   x?: number;
   y?: number;
   w?: number;
@@ -45,20 +75,27 @@ export interface SceneArtworkElement {
   x2?: number;
   y2?: number;
   points?: Array<[number, number]>;
+  values?: number[];
+  chartKind?: 'line-up' | 'line-down' | 'bars';
   color?: string;
   color2?: string;
   opacity?: number;
   strokeWidth?: number;
   text?: string;
+  subtext?: string;
   scale?: number;
   rotate?: number;
   mood?: 'confident' | 'happy' | 'stressed' | 'surprised' | 'thinking' | 'celebrate';
-  pose?: 'standing' | 'pointing' | 'running' | 'cheering' | 'sitting';
+  pose?: ArtworkPose;
+  shot?: ArtworkShot;
+  accessory?: ArtworkAccessory;
+  flipX?: boolean;
   isMale?: boolean;
   shirtColor?: string;
   hairColor?: string;
   anim?: 'none' | 'bob' | 'float' | 'pulse' | 'sway' | 'spin' | 'slideLeft' | 'slideRight' | 'rise';
   revealAt?: number;
+  exitAt?: number;
 }
 
 export interface AiSceneArtwork {
@@ -66,6 +103,8 @@ export interface AiSceneArtwork {
   bgBottom: string;
   glow?: string;
   ambiance?: 'none' | 'rain' | 'snow' | 'sparkles' | 'hearts' | 'speed' | 'leaves';
+  layoutPattern?: 'hero-story' | 'split-versus' | 'desk-work' | 'chart-focus' | 'chat-reaction' | 'street-motion';
+  cameraMove?: 'none' | 'zoomIn' | 'zoomOut' | 'panLeft' | 'panRight';
   elements: SceneArtworkElement[];
 }
 

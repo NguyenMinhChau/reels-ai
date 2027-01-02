@@ -1,4 +1,12 @@
-import type { AiSceneArtwork, SceneArtworkElement, SceneItem, VisualStyle } from '@/types/studio';
+import type {
+  AiSceneArtwork,
+  ArtworkAccessory,
+  ArtworkPose,
+  ArtworkShot,
+  SceneArtworkElement,
+  SceneItem,
+  VisualStyle
+} from '@/types/studio';
 import { hashString } from '@/lib/utils';
 
 export type SceneSetting =
@@ -358,27 +366,52 @@ function drawPersonCharacter(params: {
   scale: number;
   isMale: boolean;
   mood: CharacterMood;
+  pose?: ArtworkPose;
+  shot?: ArtworkShot;
+  accessory?: ArtworkAccessory;
   t: number;
   talkingIntensity: number;
   shirtColor: string;
   hairColor: string;
   flipX?: boolean;
 }): void {
-  const { ctx, x, y, scale, isMale, mood, t, talkingIntensity, shirtColor, hairColor, flipX } = params;
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(flipX ? -scale : scale, scale);
+  const {
+    ctx,
+    x,
+    y,
+    scale,
+    isMale,
+    mood,
+    pose = 'standing',
+    shot = 'full',
+    accessory = 'none',
+    t,
+    talkingIntensity,
+    shirtColor,
+    hairColor,
+    flipX
+  } = params;
 
-  const bob = Math.sin(t * 4.2) * (mood === 'celebrate' ? 6 : 2.5);
+  const isCloseup = shot === 'closeup';
+  const effectiveScale = isCloseup ? scale * 1.48 : shot === 'bust' ? scale * 1.18 : scale;
+  const isSeated = pose === 'sitting' || pose === 'desk-work';
+  const isRunning = pose === 'running';
+
+  ctx.save();
+  ctx.translate(x, isCloseup ? y + 18 * scale : y);
+  ctx.scale(flipX ? -effectiveScale : effectiveScale, effectiveScale);
+
+  const bobAmp = isRunning ? 6 : mood === 'celebrate' || pose === 'cheering' ? 5.5 : 2.2;
+  const bob = Math.sin(t * (isRunning ? 10 : 4.2)) * bobAmp;
+  const lean = isRunning ? 0.14 : pose === 'thinking' ? -0.05 : 0;
   ctx.translate(0, bob);
+  if (lean !== 0) ctx.rotate(lean);
 
   // Cute illustrated Cat mascot option (for Chuyện Gì Cũng Kể vibes)
   if (mood === 'cat') {
-    // Yellow hoodie torso
     ctx.fillStyle = '#facc15';
     rrect(ctx, -46, 22, 92, 90, 28);
     ctx.fill();
-    // Cat ears
     ctx.fillStyle = '#f97316';
     ctx.beginPath();
     ctx.moveTo(-36, -34);
@@ -392,24 +425,20 @@ function drawPersonCharacter(params: {
     ctx.lineTo(10, -50);
     ctx.closePath();
     ctx.fill();
-    // Head
     ctx.beginPath();
     ctx.arc(0, -18, 44, 0, Math.PI * 2);
     ctx.fill();
-    // Cool black sunglasses
     ctx.fillStyle = '#09090b';
     rrect(ctx, -34, -32, 30, 18, 6);
     ctx.fill();
     rrect(ctx, 4, -32, 30, 18, 6);
     ctx.fill();
     ctx.fillRect(-4, -26, 8, 4);
-    // Talking mouth
     ctx.fillStyle = '#7c2d12';
     const open = 3 + talkingIntensity * 8;
     ctx.beginPath();
     ctx.ellipse(0, 4, 9, open, 0, 0, Math.PI * 2);
     ctx.fill();
-    // Waving paw
     ctx.save();
     ctx.translate(46, 36);
     ctx.rotate(-0.6 + Math.sin(t * 7) * 0.25);
@@ -421,20 +450,81 @@ function drawPersonCharacter(params: {
     return;
   }
 
+  // Legs & shoes when full shot and standing/running/pointing
+  if (!isCloseup && !isSeated && shot === 'full') {
+    const stride = isRunning ? Math.sin(t * 10) * 0.55 : 0;
+    const drawLeg = (lx: number, ang: number, tint: string) => {
+      ctx.save();
+      ctx.translate(lx, 96);
+      ctx.rotate(ang);
+      ctx.fillStyle = tint;
+      rrect(ctx, -11, 0, 22, 46, 10);
+      ctx.fill();
+      ctx.fillStyle = '#f8fafc';
+      rrect(ctx, -12, 40, 28, 12, 6);
+      ctx.fill();
+      ctx.restore();
+    };
+    drawLeg(-18, stride, '#1e293b');
+    drawLeg(18, -stride, '#0f172a');
+  }
+
   // Torso / Hoodie or Shirt
   ctx.fillStyle = shirtColor;
-  rrect(ctx, -42, 24, 84, 86, 26);
+  rrect(ctx, -40, 24, 80, isCloseup ? 64 : 80, 24);
   ctx.fill();
-  // Collar detail
   ctx.fillStyle = 'rgba(255,255,255,0.22)';
   ctx.beginPath();
   ctx.arc(0, 24, 18, 0, Math.PI);
   ctx.fill();
 
-  // Left arm (resting or raised in celebration)
+  // Left arm pose variations
   ctx.save();
-  ctx.translate(-42, 38);
-  ctx.rotate(mood === 'celebrate' ? -2.2 + Math.sin(t * 6) * 0.2 : mood === 'stressed' ? 0.35 : 0.25 + Math.sin(t * 3) * 0.08);
+  ctx.translate(-40, 38);
+  const leftArmAngle =
+    mood === 'celebrate' || pose === 'cheering'
+      ? -2.2 + Math.sin(t * 6) * 0.2
+      : pose === 'shrug'
+        ? 0.85
+        : isRunning
+          ? -0.4 - Math.sin(t * 10) * 0.65
+          : pose === 'desk-work'
+            ? -0.75
+            : mood === 'stressed'
+              ? 0.35
+              : 0.25 + Math.sin(t * 3) * 0.08;
+  ctx.rotate(leftArmAngle);
+  ctx.fillStyle = shirtColor;
+  rrect(ctx, -9, 0, 18, 46, 9);
+  ctx.fill();
+  ctx.fillStyle = '#fdba74';
+  ctx.beginPath();
+  ctx.arc(0, 48, 9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Right arm pose variations (pointing, holding-phone, thinking, cheering, running, shrug)
+  ctx.save();
+  ctx.translate(40, 38);
+  const rightArmAngle =
+    mood === 'celebrate' || pose === 'cheering'
+      ? -2.3 - Math.sin(t * 6) * 0.2
+      : pose === 'pointing'
+        ? -1.35 + Math.sin(t * 5) * 0.1
+        : pose === 'holding-phone'
+          ? -2.05 + Math.sin(t * 3) * 0.05
+          : pose === 'thinking'
+            ? -2.45
+            : pose === 'shrug'
+              ? -0.85
+              : isRunning
+                ? -0.4 + Math.sin(t * 10) * 0.65
+                : pose === 'desk-work'
+                  ? 0.75
+                  : mood === 'stressed'
+                    ? -0.4
+                    : -0.95 + Math.sin(t * 4.5) * 0.18;
+  ctx.rotate(rightArmAngle);
   ctx.fillStyle = shirtColor;
   rrect(ctx, -9, 0, 18, 48, 9);
   ctx.fill();
@@ -442,32 +532,52 @@ function drawPersonCharacter(params: {
   ctx.beginPath();
   ctx.arc(0, 50, 9, 0, Math.PI * 2);
   ctx.fill();
+
+  // Smartphone held directly in hand for 'holding-phone' pose
+  if (pose === 'holding-phone') {
+    ctx.save();
+    ctx.translate(4, 54);
+    ctx.rotate(0.45);
+    ctx.fillStyle = '#0f172a';
+    rrect(ctx, -11, -20, 22, 36, 5);
+    ctx.fill();
+    ctx.fillStyle = '#38bdf8';
+    rrect(ctx, -8, -16, 16, 28, 3);
+    ctx.fill();
+    ctx.restore();
+  }
   ctx.restore();
 
-  // Right arm (actively gesturing towards props)
-  ctx.save();
-  ctx.translate(42, 38);
-  const armAngle =
-    mood === 'celebrate'
-      ? -2.3 - Math.sin(t * 6) * 0.2
-      : mood === 'stressed'
-        ? -0.4
-        : -0.95 + Math.sin(t * 4.5) * 0.18;
-  ctx.rotate(armAngle);
-  ctx.fillStyle = shirtColor;
-  rrect(ctx, -9, 0, 18, 52, 9);
-  ctx.fill();
-  ctx.fillStyle = '#fdba74';
-  ctx.beginPath();
-  ctx.arc(0, 54, 9, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+  // Speed trails for running pose
+  if (isRunning) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-58, 12);
+    ctx.lineTo(-86, 12);
+    ctx.moveTo(-52, 42);
+    ctx.lineTo(-76, 42);
+    ctx.stroke();
+  }
+
+  // Laptop + desk edge cleanly positioned below shoulders for 'desk-work'
+  if (pose === 'desk-work' && !isCloseup) {
+    ctx.fillStyle = '#334155';
+    rrect(ctx, -74, 86, 148, 12, 6);
+    ctx.fill();
+    ctx.fillStyle = '#0f172a';
+    rrect(ctx, -26, 56, 52, 32, 5);
+    ctx.fill();
+    ctx.fillStyle = '#38bdf8';
+    rrect(ctx, -21, 60, 42, 24, 3);
+    ctx.fill();
+  }
 
   // Neck + Head
   ctx.fillStyle = '#fb923c';
   ctx.fillRect(-10, 6, 20, 22);
 
-  // Long hair back layer for female character
   if (!isMale) {
     ctx.fillStyle = hairColor;
     rrect(ctx, -40, -56, 80, 74, 34);
@@ -544,7 +654,7 @@ function drawPersonCharacter(params: {
   }
   ctx.stroke();
 
-  // Animated talking mouth driven by speech activity
+  // Animated talking mouth
   ctx.fillStyle = '#9f1239';
   if (mood === 'stressed' && talkingIntensity < 0.2) {
     ctx.strokeStyle = '#9f1239';
@@ -559,7 +669,52 @@ function drawPersonCharacter(params: {
     ctx.fill();
   }
 
-  // Sweat drop when stressed
+  // Character Accessories (glasses, headphones, cap)
+  if (accessory === 'glasses') {
+    ctx.strokeStyle = '#09090b';
+    ctx.lineWidth = 2.8;
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+    rrect(ctx, -26, -30, 22, 16, 5);
+    ctx.fill();
+    ctx.stroke();
+    rrect(ctx, 4, -30, 22, 16, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-4, -23);
+    ctx.lineTo(4, -23);
+    ctx.stroke();
+  } else if (accessory === 'headphones') {
+    ctx.strokeStyle = '#f97316';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(0, -24, 41, Math.PI * 1.02, Math.PI * 1.98);
+    ctx.stroke();
+    ctx.fillStyle = '#18181b';
+    rrect(ctx, -45, -30, 12, 24, 6);
+    ctx.fill();
+    rrect(ctx, 33, -30, 12, 24, 6);
+    ctx.fill();
+  } else if (accessory === 'cap') {
+    ctx.fillStyle = '#6366f1';
+    ctx.beginPath();
+    ctx.arc(0, -34, 37, Math.PI, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#4f46e5';
+    rrect(ctx, -8, -42, 48, 9, 4);
+    ctx.fill();
+  }
+
+  // Thinking dots or Sweat drop
+  if (pose === 'thinking') {
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    [0, 1, 2].forEach((di) => {
+      const pulse = Math.sin(t * 4 + di) * 2;
+      ctx.beginPath();
+      ctx.arc(38 + di * 10, -48 - di * 10 + pulse, 3 + di * 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
   if (mood === 'stressed') {
     ctx.fillStyle = '#38bdf8';
     ctx.beginPath();
@@ -952,48 +1107,316 @@ function drawAmbianceParticles(
   ctx.restore();
 }
 
+const ILLUSTRATOR_KIND_MAP: Record<string, SceneArtworkElement['kind']> = {
+  glow: 'glow',
+  rect: 'rect',
+  rectangle: 'rect',
+  box: 'rect',
+  roundedrect: 'roundedRect',
+  'rounded-rect': 'roundedRect',
+  rounded_rect: 'roundedRect',
+  card: 'roundedRect',
+  circle: 'circle',
+  ellipse: 'ellipse',
+  oval: 'ellipse',
+  polygon: 'polygon',
+  poly: 'polygon',
+  shape: 'polygon',
+  line: 'line',
+  path: 'line',
+  character: 'character',
+  person: 'character',
+  human: 'character',
+  avatar: 'character',
+  symbol: 'symbol',
+  emoji: 'symbol',
+  icon: 'symbol',
+  sticker: 'symbol',
+  prop: 'symbol',
+  badge: 'badge',
+  pill: 'badge',
+  label: 'badge',
+  tag: 'badge',
+  text: 'badge',
+  chart: 'chart',
+  graph: 'chart',
+  speechbubble: 'speechBubble',
+  'speech-bubble': 'speechBubble',
+  speech_bubble: 'speechBubble',
+  bubble: 'speechBubble',
+  chatcard: 'chatCard',
+  'chat-card': 'chatCard',
+  chat_card: 'chatCard',
+  comment: 'chatCard',
+  counter: 'counter',
+  stat: 'counter',
+  number: 'counter',
+  splitpanel: 'splitPanel',
+  'split-panel': 'splitPanel',
+  split_panel: 'splitPanel',
+  split: 'splitPanel',
+  desk: 'desk'
+};
+
 function resolveElementKind(el: SceneArtworkElement): SceneArtworkElement['kind'] | null {
   const rawKind = String(el.kind ?? (el as unknown as { type?: string }).type ?? '')
     .trim()
     .toLowerCase();
-  const map: Record<string, SceneArtworkElement['kind']> = {
-    glow: 'glow',
-    rect: 'rect',
-    rectangle: 'rect',
-    box: 'rect',
-    roundedrect: 'roundedRect',
-    'rounded-rect': 'roundedRect',
-    rounded_rect: 'roundedRect',
-    card: 'roundedRect',
-    circle: 'circle',
-    ellipse: 'ellipse',
-    oval: 'ellipse',
-    polygon: 'polygon',
-    poly: 'polygon',
-    shape: 'polygon',
-    line: 'line',
-    path: 'line',
-    character: 'character',
-    person: 'character',
-    human: 'character',
-    avatar: 'character',
-    symbol: 'symbol',
-    emoji: 'symbol',
-    icon: 'symbol',
-    sticker: 'symbol',
-    prop: 'symbol',
-    badge: 'badge',
-    pill: 'badge',
-    label: 'badge',
-    tag: 'badge',
-    text: 'badge'
-  };
-  return map[rawKind] || null;
+  return ILLUSTRATOR_KIND_MAP[rawKind] || null;
 }
 
 function resolveElementText(el: SceneArtworkElement): string {
   const anyEl = el as unknown as { text?: string; emoji?: string; icon?: string; label?: string; content?: string };
   return String(anyEl.text ?? anyEl.emoji ?? anyEl.icon ?? anyEl.label ?? anyEl.content ?? '').trim();
+}
+
+function drawEditorialSplitPanel(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  leftColor: string,
+  rightColor: string,
+  leftLabel: string,
+  rightLabel: string,
+  spokenProgress: number
+): void {
+  const splitX = W * (0.48 + Math.sin(spokenProgress * Math.PI) * 0.03);
+  ctx.save();
+  ctx.fillStyle = leftColor || 'rgba(24, 24, 27, 0.72)';
+  ctx.fillRect(0, 0, splitX, H * 0.78);
+  ctx.fillStyle = rightColor || 'rgba(16, 185, 129, 0.24)';
+  ctx.fillRect(splitX, 0, W - splitX, H * 0.78);
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(splitX, H * 0.08);
+  ctx.lineTo(splitX, H * 0.72);
+  ctx.stroke();
+
+  ctx.fillStyle = '#facc15';
+  ctx.beginPath();
+  ctx.arc(splitX, H * 0.14, 18, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#09090b';
+  ctx.font = '900 12px "Be Vietnam Pro", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('VS', splitX, H * 0.14 + 1);
+
+  if (leftLabel) {
+    ctx.fillStyle = 'rgba(244, 63, 94, 0.9)';
+    rrect(ctx, splitX * 0.5 - 66, H * 0.2, 132, 28, 9);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 12px "Be Vietnam Pro", sans-serif';
+    ctx.fillText(leftLabel.slice(0, 14), splitX * 0.5, H * 0.2 + 15);
+  }
+  if (rightLabel) {
+    ctx.fillStyle = 'rgba(16, 185, 129, 0.95)';
+    rrect(ctx, splitX + (W - splitX) * 0.5 - 66, H * 0.2, 132, 28, 9);
+    ctx.fill();
+    ctx.fillStyle = '#09090b';
+    ctx.font = '800 12px "Be Vietnam Pro", sans-serif';
+    ctx.fillText(rightLabel.slice(0, 14), splitX + (W - splitX) * 0.5, H * 0.2 + 15);
+  }
+  ctx.restore();
+}
+
+function drawEditorialChart(
+  ctx: CanvasRenderingContext2D,
+  bw: number,
+  bh: number,
+  chartKind: SceneArtworkElement['chartKind'],
+  values: number[] | undefined,
+  color: string,
+  progress: number
+): void {
+  const pts =
+    Array.isArray(values) && values.length >= 2
+      ? values
+      : chartKind === 'line-down'
+        ? [88, 72, 48, 25, 12]
+        : [18, 32, 54, 78, 96];
+  const strokeCol = color || (chartKind === 'line-down' ? '#f43f5e' : '#10b981');
+
+  ctx.fillStyle = 'rgba(9, 13, 28, 0.86)';
+  rrect(ctx, -bw / 2, -bh / 2, bw, bh, 14);
+  ctx.fill();
+  ctx.strokeStyle = `${strokeCol}88`;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  const padX = bw * 0.12;
+  const padY = bh * 0.18;
+  const plotW = bw - padX * 2;
+  const plotH = bh - padY * 2;
+  const x0 = -bw / 2 + padX;
+  const y0 = bh / 2 - padY;
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.lineWidth = 1;
+  for (let g = 0; g <= 2; g++) {
+    const gy = y0 - (plotH * g) / 2;
+    ctx.beginPath();
+    ctx.moveTo(x0, gy);
+    ctx.lineTo(x0 + plotW, gy);
+    ctx.stroke();
+  }
+
+  const maxV = Math.max(100, ...pts);
+  const drawProg = Math.max(0.55, Math.min(1, 0.55 + progress * 0.45));
+
+  if (chartKind === 'bars') {
+    const barW = (plotW / pts.length) * 0.62;
+    const gap = plotW / pts.length;
+    pts.forEach((v, i) => {
+      const h = (v / maxV) * plotH * drawProg;
+      ctx.fillStyle = strokeCol;
+      rrect(ctx, x0 + i * gap + (gap - barW) / 2, y0 - h, barW, h, 4);
+      ctx.fill();
+    });
+    return;
+  }
+
+  ctx.strokeStyle = strokeCol;
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const count = Math.max(2, Math.ceil(pts.length * drawProg));
+  ctx.beginPath();
+  let lastX = x0;
+  let lastY = y0;
+  for (let i = 0; i < count; i++) {
+    const px = x0 + (i / (pts.length - 1)) * plotW;
+    const py = y0 - (pts[i] / maxV) * plotH;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+    lastX = px;
+    lastY = py;
+  }
+  ctx.stroke();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(lastX, lastY, 5.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = strokeCol;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+}
+
+function drawEditorialCounter(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  text: string,
+  subtext: string,
+  color: string,
+  progress: number
+): void {
+  const numMatch = text.match(/^([^\d]*)(\d+(?:\.\d+)?)(.*)$/);
+  let display = text;
+  if (numMatch) {
+    const targetNum = parseFloat(numMatch[2]);
+    const frac = Math.max(0.35, Math.min(1, 0.35 + progress * 0.65));
+    const cur = numMatch[2].includes('.') ? (targetNum * frac).toFixed(1) : String(Math.round(targetNum * frac));
+    display = `${numMatch[1]}${cur}${numMatch[3]}`;
+  }
+  const accent = color || '#facc15';
+  ctx.font = `900 ${Math.round(Math.max(24, W * 0.068))}px "JetBrains Mono", "Be Vietnam Pro", monospace`;
+  const valW = ctx.measureText(display).width;
+  const subW = subtext ? subtext.length * 8 + 20 : 0;
+  const bw = Math.max(120, Math.min(W * 0.64, Math.max(valW, subW) + 38));
+  const bh = subtext ? 78 : 58;
+
+  ctx.fillStyle = 'rgba(9, 13, 28, 0.9)';
+  rrect(ctx, -bw / 2, -bh / 2, bw, bh, 16);
+  ctx.fill();
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  ctx.fillStyle = accent;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(display, 0, subtext ? -10 : 0);
+
+  if (subtext) {
+    ctx.fillStyle = '#e4e4e7';
+    ctx.font = `700 ${Math.round(Math.max(11, W * 0.025))}px "Be Vietnam Pro", sans-serif`;
+    ctx.fillText(subtext.slice(0, 22), 0, 20);
+  }
+}
+
+function drawEditorialSpeechOrChat(
+  ctx: CanvasRenderingContext2D,
+  kind: 'speechBubble' | 'chatCard',
+  W: number,
+  text: string,
+  subtext: string,
+  color: string
+): void {
+  const label = text.slice(0, 28);
+  ctx.font = `700 ${Math.round(Math.max(12, W * 0.03))}px "Be Vietnam Pro", sans-serif`;
+  const bw = Math.max(130, Math.min(W * 0.72, ctx.measureText(label).width + (kind === 'chatCard' ? 56 : 34)));
+  const bh = kind === 'chatCard' ? 52 : 42;
+
+  if (kind === 'speechBubble') {
+    ctx.fillStyle = 'rgba(255,255,255,0.96)';
+    rrect(ctx, -bw / 2, -bh / 2, bw, bh, 16);
+    ctx.fill();
+    ctx.strokeStyle = color || '#6366f1';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.96)';
+    ctx.beginPath();
+    ctx.moveTo(-bw * 0.16, bh / 2 - 1);
+    ctx.lineTo(-bw * 0.24, bh / 2 + 12);
+    ctx.lineTo(-bw * 0.04, bh / 2 - 1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#09090b';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, 0, 1);
+    return;
+  }
+
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+  rrect(ctx, -bw / 2, -bh / 2, bw, bh, 14);
+  ctx.fill();
+  ctx.strokeStyle = color || 'rgba(255,255,255,0.22)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = color || '#22c55e';
+  ctx.beginPath();
+  ctx.arc(-bw / 2 + 22, 0, 12, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, -bw / 2 + 42, subtext ? -8 : 0);
+  if (subtext) {
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = `600 ${Math.round(Math.max(10, W * 0.022))}px "Be Vietnam Pro", sans-serif`;
+    ctx.fillText(subtext.slice(0, 26), -bw / 2 + 42, 11);
+  }
+}
+
+function drawEditorialDesk(ctx: CanvasRenderingContext2D, bw: number, color: string, t: number): void {
+  const col = color || '#334155';
+  ctx.fillStyle = col;
+  rrect(ctx, -bw / 2, -8, bw, 16, 8);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.12)';
+  ctx.fillRect(-bw * 0.45, -8, bw * 0.9, 3);
+  ctx.fillStyle = '#0f172a';
+  rrect(ctx, -bw * 0.14, -42, bw * 0.28, 34, 6);
+  ctx.fill();
+  const pulse = 0.7 + 0.3 * Math.sin(t * 3);
+  ctx.fillStyle = `rgba(56, 189, 248, ${pulse})`;
+  rrect(ctx, -bw * 0.12, -39, bw * 0.24, 28, 4);
+  ctx.fill();
 }
 
 function renderAiSceneArtwork(params: {
@@ -1030,6 +1453,24 @@ function renderAiSceneArtwork(params: {
   const isSpeaking = spokenProgress > 0.02 && spokenProgress < 0.97;
   const talkingIntensity = isSpeaking ? 0.35 + 0.65 * Math.abs(Math.sin(t * 15)) : 0.12;
 
+  ctx.save();
+  const cam = artwork.cameraMove || 'none';
+  if (cam === 'zoomIn') {
+    const s = 1 + spokenProgress * 0.07;
+    ctx.translate(W * 0.5, H * 0.42);
+    ctx.scale(s, s);
+    ctx.translate(-W * 0.5, -H * 0.42);
+  } else if (cam === 'zoomOut') {
+    const s = 1.07 - spokenProgress * 0.07;
+    ctx.translate(W * 0.5, H * 0.42);
+    ctx.scale(s, s);
+    ctx.translate(-W * 0.5, -H * 0.42);
+  } else if (cam === 'panLeft') {
+    ctx.translate(-spokenProgress * W * 0.04, 0);
+  } else if (cam === 'panRight') {
+    ctx.translate(spokenProgress * W * 0.04, 0);
+  }
+
   // 2. Render every AI-composed element in exact layer order
   const pxX = (v = 50) => (Math.max(-10, Math.min(110, v)) / 100) * W;
   const pxY = (v = 50) => (Math.max(-10, Math.min(110, v)) / 100) * H;
@@ -1040,29 +1481,43 @@ function renderAiSceneArtwork(params: {
     const kind = resolveElementKind(el);
     if (!kind) continue;
     const textVal = resolveElementText(el);
+    const subVal = String(el.subtext || '').trim();
 
     const revealAt = Math.max(0, Math.min(0.85, el.revealAt ?? 0));
-    const revealDelta = (spokenProgress - revealAt) / 0.18;
-    // Always keep stage visible at t=0 (minPop >= 0.78) while still popping dynamically as speech advances
+    const exitAt = el.exitAt !== undefined ? Math.max(revealAt + 0.15, Math.min(1, el.exitAt)) : null;
+
+    let exitAlpha = 1;
+    let exitShiftY = 0;
+    if (exitAt !== null && spokenProgress > exitAt - 0.12) {
+      const fadeOut = Math.max(0, Math.min(1, (spokenProgress - (exitAt - 0.12)) / 0.14));
+      exitAlpha = 1 - fadeOut;
+      exitShiftY = -fadeOut * 22;
+      if (exitAlpha <= 0.04) continue;
+    }
+
+    const revealDelta = (spokenProgress - revealAt) / 0.16;
     const pop =
       revealAt <= 0.05
         ? 1
         : spokenProgress < 0.01
-          ? 0.9
-          : easeOutBack(Math.max(0.68, Math.min(1, revealDelta + 0.68)));
+          ? revealAt > 0.4
+            ? 0.01
+            : 0.9
+          : easeOutBack(Math.max(revealAt > 0.4 ? 0 : 0.72, Math.min(1, revealDelta + (revealAt > 0.4 ? 0 : 0.72))));
+    if (pop <= 0.03) continue;
 
     let dx = 0;
-    let dy = 0;
+    let dy = exitShiftY;
     let sc = pop * (el.scale ?? 1);
     let rot = (el.rotate ?? 0) * (Math.PI / 180);
 
     switch (el.anim) {
       case 'bob':
-        dy = Math.sin(t * 3.8 + idx) * 6;
+        dy += Math.sin(t * 3.8 + idx) * 6;
         break;
       case 'float':
-        dy = Math.sin(t * 2.2 + idx) * 8;
-        dx = Math.cos(t * 1.7 + idx) * 5;
+        dy += Math.sin(t * 2.2 + idx) * 8;
+        dx += Math.cos(t * 1.7 + idx) * 5;
         break;
       case 'pulse':
         sc *= 1 + 0.06 * Math.sin(t * 4.5 + idx);
@@ -1074,20 +1529,27 @@ function renderAiSceneArtwork(params: {
         rot += t * 1.5;
         break;
       case 'slideLeft':
-        dx = (1 - Math.min(1, pop)) * 50;
+        dx += (1 - Math.min(1, pop)) * 50;
         break;
       case 'slideRight':
-        dx = -(1 - Math.min(1, pop)) * 50;
+        dx -= (1 - Math.min(1, pop)) * 50;
         break;
       case 'rise':
-        dy = (1 - Math.min(1, pop)) * 40;
+        dy += (1 - Math.min(1, pop)) * 40;
         break;
       default:
         break;
     }
 
     ctx.save();
-    ctx.globalAlpha = Math.max(0.15, Math.min(1, (el.opacity ?? 1) * Math.min(1, pop + 0.2)));
+    ctx.globalAlpha = Math.max(0.08, Math.min(1, (el.opacity ?? 1) * exitAlpha * Math.min(1, pop + 0.2)));
+
+    if (kind === 'splitPanel') {
+      drawEditorialSplitPanel(ctx, W, H, el.color || '#18181b', el.color2 || '#064e3b', textVal, subVal, spokenProgress);
+      renderedForegroundCount++;
+      ctx.restore();
+      continue;
+    }
 
     if (kind === 'polygon' && Array.isArray(el.points) && el.points.length >= 3) {
       ctx.fillStyle = el.color || '#334155';
@@ -1151,7 +1613,6 @@ function renderAiSceneArtwork(params: {
     } else if (kind === 'rect' || kind === 'roundedRect') {
       const bw = ((el.w ?? 30) / 100) * W * sc;
       const bh = ((el.h ?? 16) / 100) * H * sc;
-      // If AI mistakenly used top-left anchor on huge backdrop rects (e.g. x=10, w=80), center them cleanly
       const anchorShiftX = (el.x ?? 50) <= 20 && (el.w ?? 30) >= 60 ? W * 0.5 - cx : 0;
       const anchorShiftY = (el.y ?? 50) <= 20 && (el.h ?? 16) >= 45 ? H * 0.44 - cy : 0;
       ctx.translate(anchorShiftX, anchorShiftY);
@@ -1162,6 +1623,23 @@ function renderAiSceneArtwork(params: {
       } else {
         ctx.fillRect(-bw / 2, -bh / 2, bw, bh);
       }
+    } else if (kind === 'desk') {
+      const bw = ((el.w ?? 72) / 100) * W * sc;
+      drawEditorialDesk(ctx, bw, el.color || '#334155', t);
+      renderedForegroundCount++;
+    } else if (kind === 'chart') {
+      const bw = ((el.w ?? 40) / 100) * W * sc;
+      const bh = ((el.h ?? 24) / 100) * H * sc;
+      drawEditorialChart(ctx, bw, bh, el.chartKind, el.values, el.color || palette.accent, Math.max(0, spokenProgress - revealAt));
+      renderedForegroundCount++;
+    } else if (kind === 'counter') {
+      drawEditorialCounter(ctx, W, textVal || '100%', subVal, el.color || palette.accent, Math.max(0, spokenProgress - revealAt));
+      renderedForegroundCount++;
+    } else if (kind === 'speechBubble' || kind === 'chatCard') {
+      if (textVal) {
+        drawEditorialSpeechOrChat(ctx, kind, W, textVal, subVal, el.color || palette.accent);
+        renderedForegroundCount++;
+      }
     } else if (kind === 'character') {
       const mappedMood: CharacterMood =
         el.mood === 'happy' || el.mood === 'celebrate'
@@ -1171,12 +1649,13 @@ function renderAiSceneArtwork(params: {
             : el.mood === 'surprised'
               ? 'surprised'
               : 'confident';
-      const charScale = (Math.min(W, H) / 460) * Math.max(0.75, Math.min(1.4, sc));
-      // Soft stage shadow beneath character
-      ctx.fillStyle = 'rgba(0,0,0,0.28)';
-      ctx.beginPath();
-      ctx.ellipse(0, 108 * charScale, 52 * charScale, 14 * charScale, 0, 0, Math.PI * 2);
-      ctx.fill();
+      const charScale = (Math.min(W, H) / 460) * Math.max(0.72, Math.min(1.35, sc));
+      if (el.shot !== 'closeup') {
+        ctx.fillStyle = 'rgba(0,0,0,0.28)';
+        ctx.beginPath();
+        ctx.ellipse(0, 108 * charScale, 50 * charScale, 13 * charScale, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
       drawPersonCharacter({
         ctx,
         x: 0,
@@ -1184,6 +1663,10 @@ function renderAiSceneArtwork(params: {
         scale: charScale,
         isMale: Boolean(el.isMale),
         mood: mappedMood,
+        pose: el.pose,
+        shot: el.shot,
+        accessory: el.accessory,
+        flipX: el.flipX,
         t: t + idx * 0.4,
         talkingIntensity: talkingIntensity * (el.pose === 'pointing' || el.mood === 'happy' ? 1 : 0.75),
         shirtColor: el.shirtColor || el.color || palette.accent,
@@ -1192,7 +1675,6 @@ function renderAiSceneArtwork(params: {
       renderedForegroundCount++;
     } else if (kind === 'symbol' && textVal) {
       const fontPx = Math.round(Math.min(W, H) * 0.115 * Math.max(0.85, Math.min(2.6, sc)));
-      // Subtle luminous glass orb behind icon so it pops against dark/bright backgrounds
       const haloR = fontPx * 0.72;
       const halo = ctx.createRadialGradient(0, 0, 2, 0, 0, haloR);
       halo.addColorStop(0, 'rgba(255,255,255,0.20)');
@@ -1226,6 +1708,8 @@ function renderAiSceneArtwork(params: {
     ctx.restore();
   }
 
+  ctx.restore();
+
   // Safety net: if AI returned empty/unrecognized foreground items, blend local illustrated cast & props
   if (renderedForegroundCount === 0) {
     const plan = analyzeIllustratedScene(scene, sceneIdx, totalScenes);
@@ -1237,6 +1721,8 @@ function renderAiSceneArtwork(params: {
       scale: charScale * 1.1,
       isMale: plan.isMalePrimary,
       mood: plan.mood,
+      pose: 'pointing',
+      shot: 'full',
       t,
       talkingIntensity,
       shirtColor: palette.accent,
@@ -1251,7 +1737,7 @@ function renderAiSceneArtwork(params: {
 /**
  * Full-canvas illustrated storytelling engine:
  * - Renders bespoke AI-directed Canvas composition (`scene.aiArtwork`) directly derived from script & dialogue when present
- * - Falls back to varied dynamic life-scene compositions + matched everyday symbols when offline/unbuilt
+ * - Falls back to varied dynamic life-scene compositions + matched everyday symbols & charts when offline/unbuilt
  */
 export function drawIllustratedStoryScene(params: {
   ctx: CanvasRenderingContext2D;
@@ -1287,11 +1773,22 @@ export function drawIllustratedStoryScene(params: {
   const isLight = visualStyle === 'minimal-swiss';
   const plan = analyzeIllustratedScene(scene, sceneIdx, totalScenes);
   const textHash = parseInt(hashString(`${scene?.text || ''}:${sceneIdx}`), 36) || sceneIdx;
-  const layoutVariant = textHash % 3;
+  const layoutVariant = textHash % 4;
 
-  // Determine live talking mouth intensity (high while voice is active 0.04..0.95)
+  const poseCycle: ArtworkPose[] = ['pointing', 'holding-phone', 'desk-work', 'thinking', 'running', 'cheering'];
+  const shotCycle: ArtworkShot[] = ['full', 'bust', 'closeup', 'full'];
+  const accCycle: ArtworkAccessory[] = ['none', 'glasses', 'headphones', 'cap'];
+  const activePose: ArtworkPose =
+    plan.mood === 'celebrate'
+      ? 'cheering'
+      : plan.setting === 'office-desk'
+        ? 'desk-work'
+        : poseCycle[(sceneIdx + textHash) % poseCycle.length];
+  const activeShot: ArtworkShot = plan.statText && sceneIdx % 2 === 1 ? 'bust' : shotCycle[sceneIdx % shotCycle.length];
+  const activeAcc: ArtworkAccessory = accCycle[(sceneIdx + layoutVariant) % accCycle.length];
+
   const isSpeaking = spokenProgress > 0.02 && spokenProgress < 0.97;
-  const talkingIntensity = isSpeaking ? 0.35 + 0.65 * Math.abs(Math.sin(currentTime * 15)) : 0.05;
+  const talkingIntensity = isSpeaking ? 0.35 + 0.65 * Math.abs(Math.sin(currentTime * 15)) : 0.12;
 
   // 1. Real-world stage environment backdrop
   drawLifeBackdrop(ctx, W, H, plan.setting, currentTime, palette, isLight);
@@ -1303,19 +1800,22 @@ export function drawIllustratedStoryScene(params: {
     drawAmbianceParticles(ctx, W, H, 'speed', currentTime);
   }
 
-  const stageCy = H > W ? H * 0.50 : H * 0.52;
+  const stageCy = H > W ? H * 0.49 : H * 0.51;
   const charScale = Math.min(W, H) / 480;
 
-  // 2. Character(s) staged dynamically with hash-varied position & facing
+  // 2. Character(s) staged dynamically with varied pose, framing shot & accessories
   const charX = layoutVariant === 1 ? W * 0.68 : layoutVariant === 2 ? W * 0.5 : W * 0.30;
   if (plan.mood === 'dialogue') {
     drawPersonCharacter({
       ctx,
       x: W * 0.28,
       y: stageCy + 14,
-      scale: charScale * 0.95,
+      scale: charScale * 0.92,
       isMale: false,
       mood: 'confident',
+      pose: 'pointing',
+      shot: 'full',
+      accessory: 'glasses',
       t: currentTime,
       talkingIntensity: talkingIntensity * 0.9,
       shirtColor: palette.accent,
@@ -1325,9 +1825,12 @@ export function drawIllustratedStoryScene(params: {
       ctx,
       x: W * 0.72,
       y: stageCy + 16,
-      scale: charScale * 0.95,
+      scale: charScale * 0.92,
       isMale: true,
       mood: 'surprised',
+      pose: 'shrug',
+      shot: 'full',
+      accessory: 'headphones',
       t: currentTime + 0.8,
       talkingIntensity: talkingIntensity * 0.3,
       shirtColor: palette.accent2,
@@ -1339,9 +1842,12 @@ export function drawIllustratedStoryScene(params: {
       ctx,
       x: charX,
       y: stageCy + 8,
-      scale: charScale * (layoutVariant === 2 ? 1.05 : 1.15),
+      scale: charScale * (layoutVariant === 2 ? 1.04 : 1.08),
       isMale: plan.isMalePrimary,
       mood: plan.mood,
+      pose: activePose,
+      shot: activeShot,
+      accessory: activeAcc,
       t: currentTime,
       talkingIntensity,
       shirtColor: sceneIdx % 2 === 0 ? palette.accent : palette.accent2,
@@ -1350,33 +1856,42 @@ export function drawIllustratedStoryScene(params: {
     });
   }
 
-  // 3. Real everyday objects matching the words spoken, popping in smoothly
+  // 3. When spoken text cites a statistic or metric, show an animated editorial counter
+  if (plan.statText && spokenProgress > 0.15) {
+    ctx.save();
+    ctx.translate(layoutVariant === 1 ? W * 0.28 : W * 0.72, H * 0.35);
+    drawEditorialCounter(ctx, W, plan.statText, 'ĐIỂM NHẤN', palette.accent2, spokenProgress);
+    ctx.restore();
+  }
+
+  // 4. Real everyday objects matching the words spoken, popping in smoothly
   const propSpots =
     plan.mood === 'dialogue' || layoutVariant === 2
       ? [
-          { x: W * 0.5, y: H * 0.26, sz: Math.min(W, H) * 0.14 },
+          { x: W * 0.5, y: H * 0.25, sz: Math.min(W, H) * 0.14 },
           { x: W * 0.18, y: H * 0.28, sz: Math.min(W, H) * 0.11 },
           { x: W * 0.82, y: H * 0.28, sz: Math.min(W, H) * 0.11 }
         ]
       : layoutVariant === 1
         ? [
-            { x: W * 0.28, y: H * 0.34, sz: Math.min(W, H) * 0.16 },
-            { x: W * 0.22, y: H * 0.54, sz: Math.min(W, H) * 0.13 },
-            { x: W * 0.48, y: H * 0.22, sz: Math.min(W, H) * 0.12 }
+            { x: W * 0.28, y: H * 0.34, sz: Math.min(W, H) * 0.15 },
+            { x: W * 0.22, y: H * 0.54, sz: Math.min(W, H) * 0.12 },
+            { x: W * 0.48, y: H * 0.22, sz: Math.min(W, H) * 0.11 }
           ]
         : [
-            { x: W * 0.72, y: H * 0.34, sz: Math.min(W, H) * 0.16 },
-            { x: W * 0.78, y: H * 0.54, sz: Math.min(W, H) * 0.13 },
-            { x: W * 0.54, y: H * 0.22, sz: Math.min(W, H) * 0.12 }
+            { x: W * 0.72, y: H * 0.34, sz: Math.min(W, H) * 0.15 },
+            { x: W * 0.78, y: H * 0.54, sz: Math.min(W, H) * 0.12 },
+            { x: W * 0.54, y: H * 0.22, sz: Math.min(W, H) * 0.11 }
           ];
 
   plan.props.forEach((prop, idx) => {
+    if (plan.statText && spokenProgress > 0.15 && idx === 0) return;
     const triggerAt = idx * 0.22;
     const pop = easeOutBack(Math.max(0.25, Math.min(1, (spokenProgress - triggerAt) / 0.22 + 0.35)));
     drawEverydayProp(ctx, prop, propSpots[idx].x, propSpots[idx].y, propSpots[idx].sz, currentTime + idx, pop);
   });
 
-  // 4. Floating Comic/Editorial Speech Callout Pill matching spoken focus
+  // 5. Floating Comic/Editorial Speech Callout Pill matching spoken focus
   const calloutPop = easeOutBack(Math.min(1, 0.3 + spokenProgress * 1.6));
   if (calloutPop > 0.1 && plan.calloutText) {
     ctx.save();
@@ -1384,7 +1899,7 @@ export function drawIllustratedStoryScene(params: {
     const by = H * 0.14;
     ctx.translate(bx, by);
     ctx.scale(calloutPop, calloutPop);
-    ctx.font = `800 ${Math.round(Math.max(14, W * (plan.statText ? 0.052 : 0.036)))}px "Be Vietnam Pro", sans-serif`;
+    ctx.font = `800 ${Math.round(Math.max(14, W * (plan.statText ? 0.05 : 0.036)))}px "Be Vietnam Pro", sans-serif`;
     const bw = Math.min(W * 0.82, ctx.measureText(plan.calloutText).width + 36);
     ctx.fillStyle = 'rgba(255,255,255,0.96)';
     rrect(ctx, -bw / 2, -22, bw, 44, 18);
@@ -1393,7 +1908,6 @@ export function drawIllustratedStoryScene(params: {
     ctx.lineWidth = 3;
     ctx.stroke();
 
-    // Small comic speech tail pointing down-left toward speaker
     ctx.fillStyle = 'rgba(255,255,255,0.96)';
     ctx.beginPath();
     ctx.moveTo(-bw * 0.18, 21);
