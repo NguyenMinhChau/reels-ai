@@ -483,7 +483,7 @@ function drawPersonCharacter(params: {
   ctx.translate(-40, 38);
   const leftArmAngle =
     mood === 'celebrate' || pose === 'cheering'
-      ? -2.2 + Math.sin(t * 6) * 0.2
+      ? 2.25 - Math.sin(t * 6) * 0.2
       : pose === 'shrug'
         ? 0.85
         : isRunning
@@ -1196,13 +1196,13 @@ function drawEditorialSplitPanel(
 
   ctx.fillStyle = '#facc15';
   ctx.beginPath();
-  ctx.arc(splitX, H * 0.14, 18, 0, Math.PI * 2);
+  ctx.arc(splitX, H * 0.42, 18, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = '#09090b';
   ctx.font = '900 12px "Be Vietnam Pro", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('VS', splitX, H * 0.14 + 1);
+  ctx.fillText('VS', splitX, H * 0.42 + 1);
 
   if (leftLabel) {
     ctx.fillStyle = 'rgba(244, 63, 94, 0.9)';
