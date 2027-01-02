@@ -411,6 +411,54 @@ Yêu cầu bắt buộc:
   };
 }
 
+function normalizeArtworkElement(raw: Record<string, unknown>): SceneArtworkElement | null {
+  const rawKind = String(raw.kind ?? raw.type ?? '')
+    .trim()
+    .toLowerCase();
+  const kindMap: Record<string, SceneArtworkElement['kind']> = {
+    glow: 'glow',
+    rect: 'rect',
+    rectangle: 'rect',
+    box: 'rect',
+    roundedrect: 'roundedRect',
+    'rounded-rect': 'roundedRect',
+    rounded_rect: 'roundedRect',
+    card: 'roundedRect',
+    circle: 'circle',
+    ellipse: 'ellipse',
+    oval: 'ellipse',
+    polygon: 'polygon',
+    poly: 'polygon',
+    shape: 'polygon',
+    line: 'line',
+    path: 'line',
+    character: 'character',
+    person: 'character',
+    human: 'character',
+    avatar: 'character',
+    symbol: 'symbol',
+    emoji: 'symbol',
+    icon: 'symbol',
+    sticker: 'symbol',
+    prop: 'symbol',
+    badge: 'badge',
+    pill: 'badge',
+    label: 'badge',
+    tag: 'badge',
+    text: 'badge'
+  };
+  const kind = kindMap[rawKind];
+  if (!kind) return null;
+
+  const textVal = raw.text ?? raw.emoji ?? raw.icon ?? raw.label ?? raw.content;
+  const normalized: SceneArtworkElement = {
+    ...(raw as Partial<SceneArtworkElement>),
+    kind,
+    ...(textVal !== undefined ? { text: String(textVal) } : {})
+  };
+  return normalized;
+}
+
 export async function generateSceneArtworksBatch(
   scenes: SceneItem[],
   title: string,
@@ -421,21 +469,24 @@ export async function generateSceneArtworksBatch(
     .map((s, i) => `Cảnh ${i + 1} (${s.voiceRole}): Thoại="${s.text}" | Gợi ý hình="${s.visualPrompt || ''}"`)
     .join('\n');
 
-  const prompt = `Bạn là Đạo diễn Mỹ thuật & Hoạt họa 2D. Dựa vào ĐÚNG lời thoại và kịch bản từng cảnh dưới đây, hãy thiết kế ${scenes.length} khung cảnh minh họa 2D hoàn toàn KHÁC NHAU (tuyệt đối KHÔNG lặp lại bố cục, màu nền hay cùng 1 kiểu nhân vật đứng yên).
+  const prompt = `Bạn là Đạo diễn Mỹ thuật & Hoạt họa 2D. Dựa vào ĐÚNG lời thoại và kịch bản từng cảnh dưới đây, hãy thiết kế ${scenes.length} khung cảnh minh họa 2D sinh động, đầy đủ bối cảnh + nhân vật + đồ vật đời thực (tuyệt đối KHÔNG trả cảnh trống chỉ có nền).
 Tiêu đề dự án: "${title}"
 Danh sách cảnh:
 ${sceneLines}
 
-Quy tắc thiết kế Canvas (tọa độ chuẩn hóa x: 0..100 từ trái sang phải, y: 0..84 vùng sân khấu phía trên phụ đề):
-- Mỗi cảnh có "bgTop", "bgBottom", "glow" (mã hex hài hòa, mỗi cảnh 1 tone sáng/tối/nóng/lạnh khác nhau khớp tâm trạng thoại), "ambiance" ("none"|"rain"|"snow"|"sparkles"|"hearts"|"speed"|"leaves").
-- Mỗi cảnh có 8–14 "elements" xếp lớp từ nền ra trước:
-  1. Nền & cảnh vật: "glow" (x,y,r,color), "polygon" (points:[[x,y],...],color — núi, mái nhà, tòa nhà, sóng biển, đường phố, bàn ghế), "roundedRect" (x,y,w,h,r,color — mặt đất, bàn, cửa sổ, màn hình), "circle" (x,y,r,color — mặt trời, trăng, đèn), "line" (x,y,x2,y2,color,strokeWidth).
-  2. Nhân vật ("character"): chỉ thêm nếu cảnh có con người/nhân vật, đặt ở vị trí/tỷ lệ khác nhau theo từng cảnh (x:20..80, y:40..66, scale:0.75..1.25, isMale:true|false, mood:"confident"|"happy"|"stressed"|"surprised"|"thinking"|"celebrate", pose:"standing"|"pointing"|"running"|"cheering"|"sitting", shirtColor, anim).
-  3. Đồ vật, sinh vật, món ăn, phương tiện đời thực ("symbol"): dùng emoji sắc nét cỡ lớn (ví dụ 🍜 🛵 🌧️ 🏠 🐶 🐱 ✈️ 🚗 ☕ 💻 📱 💰 🏥 🎓 ⚽ 🎨 🛍️ 🌴 🌊 🔥 ❤️ 💡 ⏰ 🎉 📚 📸), x:15..85, y:18..68, scale:1.3..2.8, revealAt:0..0.75 (khớp thứ tự từ xuất hiện trong câu thoại!), anim:"bob"|"float"|"pulse"|"sway"|"spin"|"slideLeft"|"slideRight"|"rise".
-  4. Thẻ nhấn ngắn ("badge"): tối đa 1-2 thẻ từ khóa/con số đắt giá nhất trong câu (text tối đa 16 ký tự, x, y, color, revealAt).
+QUY TẮC BẮT BUỘC VỀ SCHEMA JSON:
+- Mọi phần tử trong "elements" BẮT BUỘC dùng đúng tên field **"kind"** (KHÔNG dùng "type") và **"text"** (KHÔNG dùng "emoji").
+- Hệ tọa độ phần trăm: x từ 0..100 (trái->phải, tâm phần tử), y từ 0..76 (vùng sân khấu phía trên phụ đề; vùng y=78..100 dành cho phụ đề).
+- Mỗi cảnh có 7–14 phần tử xếp lớp từ sau ra trước:
+  1. Cảnh vật nền: "polygon" (points:[[x,y],...],color — núi, mái nhà, tòa nhà, sóng biển, bàn ghế), "rect"/"roundedRect" (tâm x,y,w,h,r,color — mặt đất y=68,h=28, tòa nhà, cửa sổ, màn hình), "circle" (x,y,r,color — mặt trời, trăng, đèn), "line" (x,y,x2,y2,color,strokeWidth), "glow" (x,y,r,color).
+  2. Nhân vật ("kind":"character"): đặt trong khoảng x:22..78, y:46..58, scale:0.85..1.25, isMale:true|false, mood:"confident"|"happy"|"stressed"|"surprised"|"thinking"|"celebrate", pose:"standing"|"pointing"|"running"|"cheering"|"sitting", shirtColor:"#hex", revealAt:0, anim:"bob"|"pulse".
+  3. Đồ vật / sinh vật / món ăn / phương tiện / biểu tượng ("kind":"symbol"): dùng "text":"🍜" (1 emoji rõ nét), đặt quanh nhân vật hoặc trọng tâm x:16..84, y:20..62, scale:1.4..2.4, revealAt:0..0.45, anim:"bob"|"float"|"pulse"|"sway"|"spin"|"slideLeft"|"slideRight"|"rise". Phải có ÍT NHẤT 2–3 symbol sát nghĩa từng câu thoại!
+  4. Thẻ nhấn ngắn ("kind":"badge"): 1 thẻ từ khóa đắt giá nhất ("text" <= 16 ký tự, x:50, y:16..24, color:"#hex", revealAt:0..0.25).
 
-Trả về duy nhất JSON:
-{"artworks": [{"bgTop":"#hex","bgBottom":"#hex","glow":"#hex","ambiance":"sparkles","elements":[...]}]}`;
+Ví dụ JSON chuẩn bắt buộc tuân theo:
+{"artworks":[{"bgTop":"#0f172a","bgBottom":"#1e1b4b","glow":"#38bdf8","ambiance":"sparkles","elements":[{"kind":"circle","x":80,"y":18,"r":9,"color":"#fde047","revealAt":0},{"kind":"rect","x":50,"y":70,"w":100,"h":26,"color":"#1e293b","revealAt":0},{"kind":"polygon","points":[[0,58],[28,36],[58,58]],"color":"#334155","revealAt":0},{"kind":"character","x":36,"y":52,"scale":1.05,"isMale":true,"mood":"surprised","pose":"pointing","shirtColor":"#6366f1","anim":"bob","revealAt":0},{"kind":"symbol","x":72,"y":36,"scale":2.0,"text":"📱","anim":"pulse","revealAt":0},{"kind":"symbol","x":74,"y":56,"scale":1.7,"text":"🔥","anim":"float","revealAt":0.2},{"kind":"badge","x":50,"y":18,"color":"#facc15","text":"BÍ QUYẾT #1","revealAt":0.1}]}]}
+
+Trả về duy nhất JSON:`;
 
   interface RawArtworkRes {
     artworks?: Array<{
@@ -443,7 +494,7 @@ Trả về duy nhất JSON:
       bgBottom?: string;
       glow?: string;
       ambiance?: AiSceneArtwork['ambiance'];
-      elements?: SceneArtworkElement[];
+      elements?: Array<Record<string, unknown>>;
     }>;
   }
 
@@ -453,13 +504,19 @@ Trả về duy nhất JSON:
   scenes.forEach((sc, idx) => {
     const a = list[idx];
     if (a && Array.isArray(a.elements) && a.elements.length > 0) {
-      result[sc.id] = {
-        bgTop: String(a.bgTop || '#0f172a'),
-        bgBottom: String(a.bgBottom || '#1e1b4b'),
-        glow: String(a.glow || '#6366f1'),
-        ambiance: a.ambiance || 'none',
-        elements: a.elements.slice(0, 18)
-      };
+      const normalized = a.elements
+        .map((el) => (el && typeof el === 'object' ? normalizeArtworkElement(el) : null))
+        .filter((el): el is SceneArtworkElement => Boolean(el))
+        .slice(0, 18);
+      if (normalized.length > 0) {
+        result[sc.id] = {
+          bgTop: String(a.bgTop || '#0f172a'),
+          bgBottom: String(a.bgBottom || '#1e1b4b'),
+          glow: String(a.glow || '#6366f1'),
+          ambiance: a.ambiance || 'none',
+          elements: normalized
+        };
+      }
     }
   });
   return result;

@@ -352,7 +352,7 @@ export function renderVideoFrame(params: {
     ctx.globalAlpha = 1;
     drawSpokenCalloutOverlay({ ctx, W, signals, spokenProgress, palette });
   } else {
-    ctx.globalAlpha = 0.45 + 0.55 * sceneEnterAlpha;
+    ctx.globalAlpha = 1;
     drawIllustratedStoryScene({
       ctx,
       W,
@@ -366,7 +366,10 @@ export function renderVideoFrame(params: {
       palette,
       visualStyle
     });
-    ctx.globalAlpha = 1;
+    if (sceneIdx > 0 && sceneEnterAlpha < 1) {
+      ctx.fillStyle = `rgba(9,9,11,${(1 - sceneEnterAlpha) * 0.28})`;
+      ctx.fillRect(0, 0, W, H);
+    }
   }
 
   // Scrim for crisp subtitle readability
